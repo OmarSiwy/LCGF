@@ -13,11 +13,32 @@
 
 ### Changed
 
+- `Frame.end` takes named options and replaces 28 ways to end a frame:
+  `f.end(.{ .text = font, .flex = &fx, .grids = &gs, .anchors = &an, .sticky = &st, .layers = &ly,
+  .directions = &rtl, .rounding = grid })`,
+  each compiled in only when named, in any combination (a real shaper with grids, rounding with
+  side tables). `f.end(.{})` is unchanged. `layout`, `arrange`, `finalizeLayout` and `finish` are
+  its halves. A real shaper is `stack.font(ascent)` or `stack.styledFont(...)`.
+
 - The desktop examples are packages on `lcgf_app`, written as an application is: `main` calls `lcgf_app.run`, build.zig calls `lcgf.addApp` with the render back end left at its default. dashboard draws its charts with `Frame.canvas`; viewport's sphere is a `Surface` drawn by a WGSL shader, and a CPU-shaded `lcgf_app.Image` in the software window; texture gives its inner UI as an `lcgf_app.Image`. `ci/run.sh examples` builds and tests each package, `examples-x11` runs each window on the GPU and in software. [Examples](examples/README.md)
 - `zig build examples` tests the microcontroller demo and links it for a Cortex-M7; it no longer builds `example-<name>` X11 programs.
 - The window-resize comparison (bench/vs/window-resize) runs LCGF through `lcgf_app`'s X11 software window, where it ran on the example host.
 
 ### Removed
+
+- Runtime frame finishing overloads. Replace `end(font)`, `layoutWith`, `arrangeWith` and
+  `finish()` with `end`, `layout`, `arrange` and `finish` taking options (default `.{}`).
+  For `endParagraphs`, `layoutParagraphs` and `finishParagraphs`, pass the font as `text`.
+  For `endFlex`, `layoutFlex`, `endFlexParagraphs` and `layoutFlexParagraphs`, add `flex`;
+  for `endFlexOpts` and `layoutFlexOpts`, add `flex_options` too.
+  Spread the fields of `Frame.Sides` into `end` or `layout` for `endSides`, `layoutSides`
+  and `layoutSidesOpts` (also pass `flex_options`), or pass `layers` and the font to `finish`
+  for `finishSides`. For `endGrid` and `layoutGrid`, pass `grids`; for `endRounded` and
+  `layoutRounded`, pass `rounding`. For `endText`, `layoutText` and `arrangeText`, pass
+  `stack.font(ascent)` as `text`; for `endTextRounded` and `layoutTextRounded`, also pass
+  `rounding`. For `endTextStyled`, pass `stack.styledFont(ascent, styled, rows, rects)`.
+  Replace `style.locale.end`, `layoutWith`, `endText` and `layoutText` with the frame's
+  `end` or `layout` taking `directions`, `rounding` and the chosen font.
 
 - The software-only example host (src/example/host.zig: `Smoke`, the `under`, `drawCustom`, `images`, `glyphs` and `textImages` hooks, `Incremental`), its X11 runner (src/example/window.zig) and `buildDesktopExample`. An application copied from an example: build it with `lcgf.addApp` and run it with `lcgf_app.run`; draw what a hook drew with a `Surface`, `Frame.canvas` or an `lcgf_app.Image` (docs/guide/surface.md).
 

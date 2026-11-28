@@ -352,7 +352,7 @@ pub fn endInherited(f: *runtime_frame.Frame, font: Mono, in: Inherited) Output {
     layout.resolve(t, .y, f.in.viewport[1]);
     layout.place(t);
     layout.finalize(t);
-    return f.finish();
+    return f.finish(.{});
 }
 
 // ---- tests ----------------------------------------------------------------------------------
@@ -650,7 +650,7 @@ test "theme switch: at run time, by palette index, in both front ends" {
         const th = widgets(&withPalette(dark, palettes[active]));
         var f = ctx.begin(&in);
         app.build(&f, &th);
-        const rt = f.end(ui.font);
+        const rt = f.end(.{ .text = ui.font });
         // Comptime: compiled in Dark, recolored to the active palette.
         const cp = ui.frame(&in);
         recolor(&ui.tables.d, &palettes[0], &palettes[active]);

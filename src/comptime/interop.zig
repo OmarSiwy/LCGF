@@ -266,6 +266,7 @@ const Layout = @import("layout.zig").Layout;
 const Events = @import("events.zig").Events;
 const context = @import("../runtime/context.zig");
 const Context = context.Context;
+const Mono = @import("../text/protocol.zig").Mono;
 const Frame = @import("../runtime/frame.zig").Frame;
 
 /// A comptime page: a fixed 30 px header over a region that fills the rest.
@@ -309,7 +310,7 @@ test "regionInput: a runtime Frame hosted in a comptime UI's region" {
         const in = regionInput(&outer, rect);
         var f = ctx.begin(&in);
         buildList(&f, 5, &clicked);
-        const out = f.end(.{ .advance = 0.5, .line = 1.2 });
+        const out = f.end(.{ .text = Mono{ .advance = 0.5, .line = 1.2 } });
         try testing.expect(out.status.ok());
         // The hosted root is the region's size, and its rows are laid out from (0, 0).
         try testing.expectEqual(types.Rect{ .x0 = 0, .y0 = 0, .x1 = 400, .y1 = 270 }, out.tree.rect(0));
@@ -325,7 +326,7 @@ test "regionInput: a runtime Frame hosted in a comptime UI's region" {
         const in = regionInput(&outer, rectOf(&ram, list_row));
         var f = ctx.begin(&in);
         buildList(&f, 5, &clicked);
-        _ = f.end(.{ .advance = 0.5, .line = 1.2 });
+        _ = f.end(.{ .text = Mono{ .advance = 0.5, .line = 1.2 } });
     }
     try testing.expectEqual(@as(?u32, null), clicked);
 }
@@ -361,7 +362,7 @@ test "widgetRects: a comptime UI hosted in a runtime Frame's node" {
         var f = ctx.begin(&outer);
         _ = f.leaf(.from("toolbar"), .{ .size = .{ .fill, .px(40) } });
         _ = f.custom(panel_id, .{ .size = .{ .fill, .fill } }, 0);
-        const out = f.end(.{ .advance = 0.5, .line = 1.2 });
+        const out = f.end(.{ .text = Mono{ .advance = 0.5, .line = 1.2 } });
         const r = out.tree.rect(out.tree.find(panel_id));
         const rect: [4]f32 = .{ r.x0, r.y0, r.x1, r.y1 };
         try testing.expectEqual([4]f32{ 0, 40, 400, 300 }, rect);
@@ -422,7 +423,7 @@ test "compose: the comptime panel's draw list in the runtime page's, in the regi
     const panel_id: types.Id = .from("panel");
     _ = f.custom(panel_id, .{ .size = .{ .fill, .fill } }, 0);
     _ = f.leaf(.from("status"), .{ .size = .{ .fill, .px(20) }, .fill = .rgb(4, 4, 4) });
-    const host = f.end(.{ .advance = 0.5, .line = 1.2 }).draw;
+    const host = f.end(.{ .text = Mono{ .advance = 0.5, .line = 1.2 } }).draw;
     try testing.expectEqual(3, host.cmd_len); // toolbar, the region, status
 
     const r = host.customs[0].rect;

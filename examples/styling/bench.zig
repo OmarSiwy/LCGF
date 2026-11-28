@@ -80,9 +80,9 @@ fn frameBench(scene: Scene) !Result {
         var frame = ctx.begin(&.{ .viewport = .{ width, height }, .time = @as(f64, @floatFromInt(k)) / 60 });
         try build(&frame, scene, @intCast(k));
         times[1] = now();
-        try frame.layoutRounded(.{}, .{ .mode = .nearest, .scale = 1 });
+        try frame.layout(.{ .rounding = lcgf.rounding.Options{ .mode = .nearest, .scale = 1 } });
         times[2] = now();
-        const output = frame.finish();
+        const output = frame.finish(.{});
         if (!output.status.ok()) return error.InsufficientBenchmarkCapacity;
         _ = damage.frame(output.tree, output.texts, &ctx.customs[ctx.cur], "");
         const damaged = lcgf.damage.Region.scissor(damage.region.bounds(), .{ width, height }, 1);

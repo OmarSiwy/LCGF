@@ -1,6 +1,6 @@
 //! Styled two-axis viewport for known content extents (technical canvases and virtual lists).
 //! `bounds` is an explicit box in the open parent's content coordinates. Use open, build the
-//! content, close; normal Frame.end/endText performs layout and paint. Content extent and
+//! content, close; Frame.end performs layout and paint. Content extent and
 //! offset remain application data. The lower-level scroll_policy functions also work with
 //! measured content and any custom layout sequence.
 

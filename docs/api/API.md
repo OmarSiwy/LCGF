@@ -3616,7 +3616,7 @@ Fields: `limits`, `trees`, `texts`, `customs`, `strings`, `cur`, `draw`, `signal
 - `fn trackDamage(ctx: *Context) void`: From the next frame on, keeps in the draw list only the quads that reach what changed since the last frame, with `DrawList.damage` saying where: for a host that keeps last frame's pixels and redraws only that (`sw.Setup.draw`, the X11 and Wayland shells, the bare-metal flush).
 - `fn trackDamageWhole(ctx: *Context) void`: `trackDamage` without the cull: `DrawList.damage` says what changed and the list keeps every quad.
 - `fn enableSpans(ctx: *Context, s: *@import("spanned.zig").Spanned) void`: Collects, in `s`, the text leaves frames draw in several styles (`Frame.textSpans`), for the host to end each frame with (`Spanned.styled`, `Spanned.mono`).
-- `fn enableKept(ctx: *Context, k: *@import("kept.zig").Kept) void`: Keeps, in `k`, the runs widgets ask for (`Frame.keepText`) as a shaper lays them out (`Frame.endText`): an editable text that wraps follows the lines the font drew.
+- `fn enableKept(ctx: *Context, k: *@import("kept.zig").Kept) void`: Keeps, in `k`, the runs widgets ask for (`Frame.keepText`) as a shaper lays them out (`Frame.end` with a stack font): an editable text follows the lines the font drew.
 - `fn enableCanvas(ctx: *Context, rows: []draw_list.CanvasDraw) void`: Lets frames make canvas nodes (`Frame.canvas`): `rows` (at least `2 * limits.customs` of them, the caller's, alive as long as the context) hold `DrawList.canvases`, one per custom row, in two generations as the customs are, so `Frame.reuse` can carry a canvas over from the last frame.
 - `fn canvasRows(ctx: *Context) [2][]draw_list.CanvasDraw`: This frame's canvas rows and last frame's.
 - `fn redrawAll(ctx: *Context) void`: With `trackDamage`: the next frame's draw list covers the whole window, as for a host that has lost last frame's pixels (a new buffer).
@@ -3660,7 +3660,7 @@ Fields: `ctx`, `in`
 - `fn room(f: *const Frame) []u8`: The free end of the frame's strings, to write text into before `textWritten`: how a caller with its own formatter puts formatted text in the frame without a buffer of its own.
 - `fn textWritten(f: *Frame, n: usize, ts: TextStyle) Node`: A text leaf over the `n` bytes just written at `room()`, as `text` would push them; `n` past the room is cut to it, and reported (`Status.strings`).
 - `fn textfStyled(f: *Frame, comptime fmt: []const u8, args: anytype, ts: TextStyle, style: Style) Node`: `textf` with full control over the leaf, as `textStyled`.
-- `fn keepText(f: *Frame, node: Node, key: u64, guess: ?@import("kept.zig").Guess) void`: Asks for text leaf `node`'s run as the shaper lays it out at this frame's end, kept under `key` for the next frame (`keptRun`), when the host keeps runs (`Context.enableKept`) and draws with a shaper (`endText`).
+- `fn keepText(f: *Frame, node: Node, key: u64, guess: ?@import("kept.zig").Guess) void`: Asks for text leaf `node`'s run as the shaper lays it out at this frame's end, kept under `key` for the next frame (`keptRun`), when the host keeps runs (`Context.enableKept`) and ends with a shaper (`end(.{ .text = stack.font(ascent) })`).
 - `fn keepCaret(f: *Frame, node: Node, key: u64, at: u32) void`: Asks for float leaf `node` (a caret) to be moved, at this frame's end, onto the run asked under `key` at byte `at`, as laid out: at its x, on its line, that line tall.
 - `fn keptRun(f: *const Frame, key: u64, bytes: []const u8) ?@import("kept.zig").Kept.Run`: The run kept under `key` by the last frame (`keepText`), while its text is `bytes`.
 - `fn textSpans(f: *Frame, str: []const u8, ts: TextStyle, sp: []const Span_, s: Style) Node`: One text leaf in several styles: `str` in `ts`, and from each span's `start` on in its style (size, colour, font: `TextStyle.font` is the host's face).
@@ -3681,40 +3681,11 @@ Fields: `ctx`, `in`
 - `fn transition(f: *Frame, id: Id, target: Color, tr: Transition) Color`: A colour that moves to `target` along `tr` whenever `target` changes, instead of jumping: one tween per channel, keyed by `id.with(0..3)`.
 - `fn setFillAnimated(f: *Frame, node: Node, id: Id, color: Color, tr: Transition) void`: `setFill` with a transition: a fill that changes between frames (hover, press, theme) fades to the new colour along `tr`.
 - `fn tween(f: *Frame, id: Id, target: anytype, seconds: f32, ease: Ease) values.Of(@TypeOf(target))`: A value that moves to `target` over `seconds` along `ease`, keyed by `id`: when the target changes, a new leg starts from the current value.
-- `fn end(f: *Frame, font: Mono) Output`: Diagonal: measure with `font`, lay out, paint.
-- `fn layoutWith(f: *Frame, font: Mono) void`: Measure and arrange without painting: insert prepared textures or explicit passes, then call finish.
-- `fn endFlex(f: *Frame, font: Mono, fx: *Flex) Output`: `end` with the flex rules (margins, wrap, align-self, aspect, baselines) the caller wrote into `fx` this frame, one row per node: `fx.set(@backingInt(node), &.{ .margin = ...
-- `fn layoutFlex(f: *Frame, font: Mono, fx: *Flex) void`: The layout half of `endFlex`: `layout.runFlex`'s passes over the whole tree.
-- `fn endFlexOpts(f: *Frame, font: anytype, fx: *Flex, comptime opts: FlexOptions) Output`: `endFlex` with the flex features of `opts` compiled in (`FlexOptions`), over `font` or a `paragraphs` font.
-- `fn layoutFlexOpts(f: *Frame, font: anytype, fx: *Flex, comptime opts: FlexOptions) void`: The layout half of `endFlexOpts`.
-- `fn endParagraphs(f: *Frame, font: anytype) Output`: `end` with paragraph styles (line height, spacing, line clamp, ellipsis) and text decorations on some runs: `font` lists them (a `protocol.MonoParagraphsOf`, such as `MonoParagraphs`; its `strings` are set to this frame's).
-- `fn layoutParagraphs(f: *Frame, font: anytype) void`: The layout half of `endParagraphs`.
-- `fn endFlexParagraphs(f: *Frame, font: anytype, fx: *Flex) Output`: `endFlex` with paragraph styles, as `endParagraphs`.
-- `fn layoutFlexParagraphs(f: *Frame, font: anytype, fx: *Flex) void`: The layout half of `endFlexParagraphs`.
-- `fn finishParagraphs(f: *Frame, font: anytype) Output`: The paint half of `endParagraphs`: `finish`, with `font`'s decorations painted after their runs, before the host reads the draw list.
-- `fn endSides(f: *Frame, font: anytype, sides: Sides) Output`: `end` with the side tables in `sides`.
-- `fn layoutSides(f: *Frame, font: anytype, sides: Sides) void`: The layout half of `endSides`: `grid.run`'s passes when there are grids, else `layout.run`'s (with flex rules, `runFlex`'s), with the font's measure and wrap; then the anchors and the sticky nodes.
-- `fn layoutSidesOpts(f: *Frame, font: anytype, sides: Sides, comptime opts: FlexOptions) void`: `layoutSides` with the flex features of `opts` compiled in (`layoutFlexOpts`).
-- `fn finishSides(f: *Frame, font: anytype, sides: Sides) Output`: The paint half of `endSides`: in layer order when `sides.layers` is given, then a `protocol.MonoParagraphsOf` font's decorations.
-- `fn endGrid(f: *Frame, font: Mono, gs: *grid.Grids) Output`: `endSides` with grids only.
-- `fn layoutGrid(f: *Frame, font: Mono, gs: *grid.Grids) void`: `layoutSides` with grids only.
-- `fn endRounded(f: *Frame, font: Mono, options: rounding.Options) error{InvalidScale}!Output`: A frame on a caller-selected device grid; no second arrangement or finalization pass.
-- `fn layoutRounded(f: *Frame, font: Mono, options: rounding.Options) error{InvalidScale}!void`
-- `fn arrangeWith(f: *Frame, font: Mono) void`: Measure and place, leaving original fractional positions available for explicit RTL, grid, sticky or custom placement passes.
+- `fn end(f: *Frame, with: anytype) Result(@TypeOf(with), Output)`: Ends the frame: measure the text, lay out, paint.
+- `fn layout(f: *Frame, with: anytype) Result(@TypeOf(with), void)`: The layout half of `end`: `arrange`, then `finalizeLayout` on `with.rounding`'s grid (the default grid when it is not named).
+- `fn arrange(f: *Frame, with: anytype) Arranged(@TypeOf(with))`: Measures and places, leaving positions fractional for the caller's own placement passes.
+- `fn finish(f: *Frame, with: anytype) Output`: The paint half of `end`, for callers who ran `layout` themselves: paint (in layer order when `layers` is named, whose rows go back to layer 0), bookkeeping, then the font's decorations after their runs, before the host reads the draw list.
 - `fn finalizeLayout(f: *Frame, options: rounding.Options) error{InvalidScale}!void`: Apply layout transitions after all placement passes, then snap, transform and clip.
-- `fn endText(f: *Frame, stack: *TextStack, ascent: []f32) Output`: Font-backed counterpart of `end`.
-- `fn endTextStyled(f: *Frame, stack: *TextStack, ascent: []f32, s: protocol.Styled, rows: text_stack.StyledRows, rects: []types.Rect) Output`: Font-backed measurement and arrangement only, the public half of endText.
-- `fn layoutText(f: *Frame, stack: *TextStack, ascent: []f32) void`
-- `fn endTextRounded(f: *Frame, stack: *TextStack, ascent: []f32, options: rounding.Options) error{InvalidScale}!Output`
-- `fn layoutTextRounded(f: *Frame, stack: *TextStack, ascent: []f32, options: rounding.Options) error{InvalidScale}!void`
-- `fn arrangeText(f: *Frame, stack: *TextStack, ascent: []f32) void`: Font-backed measurement and placement before caller passes and finalizeLayout.
-- `fn finish(f: *Frame) Output`
-
-### `Frame.Sides` (struct)
-Caller-owned side tables for `endSides`, each null when the frame uses none.
-
-Fields: `grids`, `anchors`, `sticky`, `layers`, `flex`
-
 
 ## `lcgf.kept` (src/runtime/kept.zig)
 
@@ -3760,7 +3731,7 @@ Fields: `rows`, `styles`, `table`, `spans`, `len`, `overflow`
 - `fn init(carver: *mem.Carver, n: u32) Spanned`
 - `fn add(s: *Spanned, row: u32, spans: []const protocol.Span) bool`: Text row `row` takes `spans` over its base style; false when there is no room.
 - `fn styled(s: *Spanned, p: Paragraph) protocol.Styled`: The frame's styled runs, every one with the paragraph `p` (the host's default).
-- `fn mono(s: *Spanned) protocol.MonoParagraphs`: The bundled font over the frame's styled runs (`Frame.endParagraphs`, and its `quads`).
+- `fn mono(s: *Spanned) protocol.MonoParagraphs`: The bundled font over the frame's styled runs (pass it to `Frame.end` as `text`).
 
 ## `lcgf.text_lines` (src/text/layout/lines.zig)
 
@@ -3919,6 +3890,18 @@ Fields: `shapers`, `cache`, `extents`, `font_ids`, `font_generations`, `run`, `g
 - `fn quads(st: *const Stack, run: @import("../../draw/draw_list.zig").TextRun, images: emit.Images, out: []@import("../../draw/draw_list.zig").Quad) emit.Error…`: Run-aware rendering convenience over the same public emission pass and caller images.
 - `fn measure(st: *Stack, tx: *Texts, strings: *const Strings, ascent: []f32) void`: Step 1 of the protocol: every run's extent unbroken (newlines still break): `w` the widest line, `h` the stacked lines, `ascent` the first baseline.
 - `fn wrap(st: *Stack, tx: *Texts, strings: *const Strings, ascent: []f32) void`: Step 2: runs flagged `wrap` broken at `avail` (written by `layout.textAvail`); `w`, `h` and `ascent` rewritten.
+- `fn font(st: *Stack, ascent: []f32) Font`: The stack as a frame's font: the measure and wrap protocol `Frame.end` takes (`f.end(.{ .text = stack.font(ascent) })`), over the frame's strings.
+- `fn styledFont(st: *Stack, ascent: []f32, s: Styled, rows: StyledRows, rects: []Rect) Font`: `font` over styled runs (`protocol.Styled`: the paragraph styles, decorations and spans a `MonoParagraphs` gives `Mono`): `style` points the stack at them through the caller's `rows`, and `decorate` paints the decorations after the runs, laid out again in `rects` scratch (at least the glyph rows).
+
+### `Stack.Font` (struct)
+`Stack.font`'s result.
+
+Fields: `stack`, `ascent`, `styled`, `strings`
+
+- `StyledRuns = struct { s: protocol.Styled, rows: StyledRows, rects: []Rect }`
+- `fn measure(f: Font, tx: *Texts) void`: Step 1 of the protocol, for every run of `tx` (`Stack.measure`).
+- `fn wrap(f: Font, tx: *Texts) void`: Step 2 (`Stack.wrap`).
+- `fn decorate(f: Font, d: *DrawList, tx: *const Texts) void`: After paint: the styled runs' decorations (`Stack.decorate`).
 
 ## `lcgf.text_layout_tests` (src/text/layout/tests.zig)
 
@@ -4078,7 +4061,7 @@ Fields: `buf`, `tokens`, `seen`, `tables`, `signals`, `springs`, `pointer`, `rec
 - `fn animated(ui: *const Self, comptime target: S.Field) f32`: The displayed value of a bool/f32 field, interpolated if State declares a spring for it.
 - `fn frame(ui: *Self, in: *const Input) Output`: Steps input against last frame's rects, applies each widget's behaviour to the state, then builds, lays out and paints the frame.
 - `fn frameWithSettings(ui: *Self, in: *const Input, settings: *const @import("../a11y/settings_data.zig").Settings) Output`: Uses the same accessibility settings as the runtime context.
-- `fn frameWithPresentation(ui: *Self, in: *const Input, settings: *const @import("../a11y/settings_data.zig").Settings, presentation: @import("../style/locale.…`: Optional caller-owned direction rows and device grid, sequenced at the same points as style.locale.end.
+- `fn frameWithPresentation(ui: *Self, in: *const Input, settings: *const @import("../a11y/settings_data.zig").Settings, presentation: @import("../style/locale.…`: Optional caller-owned direction rows and device grid, sequenced at the same points as in `Frame.end`.
 - `fn rebuild(ui: *Self, in: *const Input) Output`: Builds, lays out and paints the frame again from the state as it is now, applying no input: for a caller that changed what the layout reads after `frame` (a fit region's kept size, `ct_interop.setFit`), so the frame shows it without waiting for the next.
 - `fn recordDamage(ui: *Self, dm: *damage.Damage) void`: Records what the frame just built changed since the last one recorded into `dm` (the caller's, `Damage.init(carver, nodes)`, kept across frames), as `Context.trackDamageWhole` does: the frame's `draw.damage` becomes that region and its list stays whole, for `ct_interop.compose` to join with a region's.
 - `fn frameText(ui: *Self, in: *const Input, text: Shaped) Output`
@@ -4094,7 +4077,7 @@ Fields: `buf`, `tokens`, `seen`, `tables`, `signals`, `springs`, `pointer`, `rec
 - `fn field(comptime name: []const u8) S.Field`
 
 ### `Shaped` (struct)
-A real shaper for `ComptimeUi.frameText`: the caller's stack, `ascent` scratch (a row per label), and for a page with styled labels the rows `Stack.style` points the stack at and `rects` scratch for `Stack.decorate` (at least the glyph rows), as `Frame.endTextStyled`.
+A real shaper for `ComptimeUi.frameText`: the caller's stack, `ascent` scratch (a row per label), and for a page with styled labels the rows `Stack.style` points the stack at and `rects` scratch for `Stack.decorate` (at least the glyph rows), as in `Stack.styledFont`.
 
 Fields: `stack`, `ascent`, `rows`, `rects`
 

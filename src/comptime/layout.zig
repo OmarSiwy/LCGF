@@ -1029,7 +1029,7 @@ fn expectSameAsContext(comptime e: examples.Example, viewport: [2]f32) !void {
     var f = ctx.begin(&in);
     var next_label: usize = 0;
     build(&f, e.spec, &next_label);
-    const out = f.end(test_font);
+    const out = f.end(.{ .text = test_font });
     try testing.expect(out.status.ok());
     const t = out.tree;
 
@@ -1093,7 +1093,7 @@ test "rounded runtime, plain and folded layouts retain shared fractional geometr
         try L.runRounded(&ls, &lr, .{ 100, 100 }, grid);
         var f = ctx.begin(&.{ .viewport = .{ 100, 100 } });
         Build.add(&f, spec);
-        const out = try f.endRounded(.{}, grid);
+        const out = try f.end(.{ .rounding = grid });
         try testing.expect(out.status.ok());
         for (0..P.Cols.node_count) |i| inline for (0..4) |a| {
             try testing.expectApproxEqAbs(pr.rect[a][i], lr.rect[a][i], 0.0001);

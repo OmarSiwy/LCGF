@@ -252,7 +252,7 @@ complete example.
 - `ComptimeUi` keeps 1,024 bytes for strings. `frame` measures labels with the monospace `Mono`
   font. `frameText(in, shaped)` measures them on a real shaper instead: `widgets_base.Shaped`
   holds the caller's `text_stack.Stack`, ascent scratch, and the rows and rects that styled
-  labels need, as `Frame.endTextStyled` takes them.
+  labels need, as `stack.styledFont` takes them for `Frame.end`.
 
 ## Choosing a front end
 

@@ -10,10 +10,6 @@ const resolution = @import("resolve.zig");
 const match = @import("../text/font/match.zig");
 const rtl = @import("../layout/rtl.zig");
 const rounding = @import("../layout/rounding.zig");
-const Frame = @import("../runtime/frame.zig").Frame;
-const Mono = @import("../text/protocol.zig").Mono;
-const TextStack = @import("../text/layout/stack.zig").Stack;
-const Output = @import("../runtime/context.zig").Output;
 
 pub const Label = struct { id: types.Id, text: []const u8 };
 pub const Locale = struct {
@@ -144,37 +140,6 @@ pub fn beforeLayout(tree: *const @import("../core/tree.zig").Tree, directions: *
     // startEnd writes physical padding; the tree is mutable in the caller's layout stage.
 }
 
-/// Optional diagonal over the ordinary Frame passes. Populate directions while building;
-/// the source/semantic/keyboard row order stays stable while physical boxes mirror.
-pub fn layoutWith(frame: *Frame, font: Mono, presentation: Presentation) LayoutError!void {
-    try presentation.rounding.validate();
-    if (presentation.directions) |directions| {
-        try beforeLayout(frame.tree(), directions);
-        rtl.startEnd(frame.tree(), directions);
-    }
-    frame.arrangeWith(font);
-    if (presentation.directions) |directions| rtl.mirror(frame.tree(), directions);
-    try frame.finalizeLayout(presentation.rounding);
-}
-pub fn end(frame: *Frame, font: Mono, presentation: Presentation) LayoutError!Output {
-    try layoutWith(frame, font, presentation);
-    return frame.finish();
-}
-pub fn layoutText(frame: *Frame, stack: *TextStack, ascent: []f32, presentation: Presentation) LayoutError!void {
-    try presentation.rounding.validate();
-    if (presentation.directions) |directions| {
-        try beforeLayout(frame.tree(), directions);
-        rtl.startEnd(frame.tree(), directions);
-    }
-    frame.arrangeText(stack, ascent);
-    if (presentation.directions) |directions| rtl.mirror(frame.tree(), directions);
-    try frame.finalizeLayout(presentation.rounding);
-}
-pub fn endText(frame: *Frame, stack: *TextStack, ascent: []f32, presentation: Presentation) LayoutError!Output {
-    try layoutText(frame, stack, ascent, presentation);
-    return frame.finish();
-}
-
 test "locale numeric data maps exact integers groups digits and decimal punctuation" {
     const arabic: Numbers = .{ .digits = .{ "٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩" }, .decimal = "٫", .group = "٬", .minus = "−" };
     var out: [128]u8 = undefined;
@@ -255,7 +220,10 @@ test "runtime and comptime locale layout mirror boxes while Tab keeps source rea
         _ = try controls.button(&f, .from("first"), "First", .{});
         _ = try controls.button(&f, .from("second"), "Second", .{});
         f.close();
-        const runtime = try end(&f, .{}, .{ .directions = &rt_directions, .rounding = .{ .scale = 1.25 } });
+        const runtime = try f.end(.{
+            .directions = &rt_directions,
+            .rounding = rounding.Options{ .scale = 1.25 },
+        });
         const comptime_output = try Saved.ui.frameWithPresentation(&input, &.{}, .{ .directions = &ct_directions, .rounding = .{ .scale = 1.25 } });
         try std.testing.expect(base.sameDraw(runtime.draw, comptime_output.draw));
         const first = runtime.tree.find(.from("first"));

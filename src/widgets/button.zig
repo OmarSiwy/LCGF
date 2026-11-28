@@ -384,7 +384,7 @@ const Raised = struct {
             return r.clicked;
         }
         pub fn end(app: *App, f: *Frame, font: Mono) context.Output {
-            return f.endSides(font, .{ .anchors = &app.an.?, .layers = &app.ly });
+            return f.end(.{ .text = font, .anchors = &app.an.?, .layers = &app.ly });
         }
     };
     var h: base.Harness(App, Ui, .{ .nodes = 16, .texts = 4, .strings = 64, .depth = 8 }) = undefined;

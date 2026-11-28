@@ -643,10 +643,10 @@ const nested = struct {
         /// `Frame.end` with each region's twin snapped as `ct_interop.compose` places a region:
         /// its rect on the grid, then its content from that corner (`layout.snapSubtree`).
         pub fn end(_: *App, f: *Frame) context.Output {
-            f.layoutWith(.{});
+            f.layout(.{});
             const t = f.tree();
             inline for (.{ "status", "parts_region" }) |name| layout.snapSubtree(t, t.find(.from(name)));
-            return f.finish();
+            return f.finish(.{});
         }
     };
 

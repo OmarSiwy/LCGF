@@ -124,9 +124,11 @@ if (ctx.needsFrame(&in)) {
 
 - `begin` steps interaction against last frame's geometry, so a widget's `Response` this frame
   answers for the rectangles it had last frame.
-- `end` takes a `Mono` font, measures text, runs the layout passes and paints. Its body is a list
-  of public tier-0 calls; copy it to put your own shaper or pass between two of them, and call
-  `finish` to paint.
+- `f.end(.{})` measures with `Mono`, lays out and paints. Name the features the frame uses
+  together, for example `f.end(.{ .text = stack.font(ascent), .grids = &gs })`. The `rounding`
+  and `directions` options make the result an error union. For a custom placement pass, call
+  `arrange`, run your pass, then call `finalizeLayout` and `finish`. For a pass between
+  layout and paint, call `layout`, run the pass, then call `finish`.
 - `Output` is data: the draw list, the laid-out tree (also what an accessibility bridge reads),
   `platform` (cursor, IME rectangle, clipboard request), `wake` (seconds until a frame is due
   without input: 0 now, `inf` sleep until the next event) and `pace` (why).
@@ -383,6 +385,6 @@ region), as the test "regions in a comptime page's dock and toolbar ..." in
 src/widgets/dock.zig does against the same page built all at run time. A region's rect is
 snapped to the pixel grid and its content laid out from that corner, so a runtime page that
 builds the same content in place calls `layout.snapSubtree` on the content's node between
-`layoutWith` and `finish` to paint the same pixels at any origin. bench/scenes/data.zig
+`layout` and `finish` to paint the same pixels at any origin. bench/scenes/data.zig
 times a 450-node table of all 25 kinds (`data`, `data-idle`) and the same table in a comptime
 page's region (`mixed`).

@@ -528,7 +528,7 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
         }
 
         /// Optional caller-owned direction rows and device grid, sequenced at the same
-        /// points as style.locale.end. Tree/keyboard/semantic order is never reversed.
+        /// points as in `Frame.end`. Tree/keyboard/semantic order is never reversed.
         pub fn frameWithPresentation(ui: *Self, in: *const Input, settings: *const @import("../a11y/settings_data.zig").Settings, presentation: @import("../style/locale.zig").Presentation) @import("../style/locale.zig").LayoutError!Output {
             return ui.frameAs(false, in, settings, presentation, {});
         }
@@ -557,7 +557,7 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
             tb.d.damage = dm.region;
         }
 
-        /// `frame` on a real shaper (`Frame.endText`, or `endTextStyled` when the page has
+        /// `frame` on a real shaper (`Frame.end` with `stack.font`, or `stack.styledFont` for
         /// styled labels): `text.stack` measures and wraps every label, and the page's
         /// paragraph styles, spans and decorations reach it through `text.rows` and
         /// `text.rects`, as a runtime page's `Ui.styled()` does. Styles that do not fit the
@@ -1038,7 +1038,7 @@ fn styledLabel(comptime n: Spec) bool {
 
 /// A real shaper for `ComptimeUi.frameText`: the caller's stack, `ascent` scratch (a row per
 /// label), and for a page with styled labels the rows `Stack.style` points the stack at and
-/// `rects` scratch for `Stack.decorate` (at least the glyph rows), as `Frame.endTextStyled`.
+/// `rects` scratch for `Stack.decorate` (at least the glyph rows), as in `Stack.styledFont`.
 pub const Shaped = struct {
     stack: *text_stack.Stack,
     ascent: []f32,
@@ -1046,7 +1046,7 @@ pub const Shaped = struct {
     rects: []types.Rect = &.{},
 };
 
-/// A `Stack` as a font of the text protocol: `measure` and `wrap` as `Frame.arrangeText`
+/// A `Stack` as a font of the text protocol: `measure` and `wrap` as `Frame.arrange`
 /// calls them.
 const StackFont = struct {
     stack: *text_stack.Stack,
@@ -1357,8 +1357,8 @@ pub fn expectReplayAgrees(h: anytype, src: []const u8) !u32 {
 
 /// Runs one UI through both front ends, frame by frame, and checks they agree. `App` is the
 /// runtime side: plain data with defaults and `pub fn build(*App, *Frame) void`, and optionally
-/// `pub fn end(*App, *Frame, Mono) context.Output` to end the frame itself (`Frame.endFlex`
-/// over flex columns the App owns); otherwise the harness calls `Frame.end`. Likewise an
+/// `pub fn end(*App, *Frame, Mono) context.Output` to end the frame itself (passing its own
+/// flex columns in the `flex` option); otherwise the harness calls `Frame.end`. Likewise an
 /// optional `pub fn begin(*App, *context.Context, *const Input) Frame` starts it (a hit in
 /// layer order, `Context.beginWithHit`). `Ui` is the
 /// comptime side, a `ComptimeUi`. The harness owns both and the runtime context's buffer, so
@@ -1394,7 +1394,10 @@ pub fn Harness(comptime App: type, comptime Ui: type, comptime caps: context.Lim
         pub fn frame(h: *Self, in: *const Input) error{FrontEndsDiffer}!Pair {
             var f = if (@hasDecl(App, "begin")) h.app.begin(&h.ctx, in) else h.ctx.begin(in);
             h.app.build(&f);
-            const rt = if (@hasDecl(App, "end")) h.app.end(&f, h.ui.font) else f.end(h.ui.font);
+            const rt = if (@hasDecl(App, "end"))
+                h.app.end(&f, h.ui.font)
+            else
+                f.end(.{ .text = h.ui.font });
             const cp = h.ui.frame(in);
             h.frames += 1;
             const a = rt.tree;
@@ -2146,7 +2149,7 @@ test "flexed: margins, wrap and align-self lay out the same in both front ends" 
             f.close();
         }
         pub fn end(app: *@This(), f: *Frame, font: Mono) context.Output {
-            return f.endFlex(font, &app.fx.?);
+            return f.end(.{ .text = font, .flex = &app.fx.? });
         }
     };
     var h: Harness(App, Ui, .{ .nodes = 16, .texts = 4, .strings = 64, .depth = 8 }) = undefined;
@@ -2204,7 +2207,7 @@ test "grid and flex on one page: margins inside a cell and beside the grid, in b
             f.close();
         }
         pub fn end(app: *@This(), f: *Frame, font: Mono) context.Output {
-            return f.endSides(font, .{ .grids = &app.gs, .flex = &app.fx.? });
+            return f.end(.{ .text = font, .grids = &app.gs, .flex = &app.fx.? });
         }
     };
     var h: Harness(App, Ui, .{ .nodes = 16, .texts = 4, .strings = 64, .depth = 8 }) = undefined;
@@ -2263,7 +2266,7 @@ test "grid: tracks, spans, placed cells and implicit rows lay out the same in bo
             f.close();
         }
         pub fn end(app: *@This(), f: *Frame, font: Mono) context.Output {
-            return f.endGrid(font, &app.gs.?);
+            return f.end(.{ .text = font, .grids = &app.gs.? });
         }
     };
     var h: Harness(App, Ui, .{ .nodes = 16, .texts = 4, .strings = 64, .depth = 8 }) = undefined;
@@ -2324,7 +2327,12 @@ test "anchored, sticky, layer: placed and painted the same in both front ends" {
             f.close();
         }
         pub fn end(app: *@This(), f: *Frame, font: Mono) context.Output {
-            return f.endSides(font, .{ .anchors = &app.an.?, .sticky = &app.st, .layers = &app.ly });
+            return f.end(.{
+                .text = font,
+                .anchors = &app.an.?,
+                .sticky = &app.st,
+                .layers = &app.ly,
+            });
         }
     };
     var h: Harness(App, Ui, .{ .nodes = 16, .texts = 4, .strings = 64, .depth = 8 }) = undefined;
@@ -2376,7 +2384,13 @@ test "paragraph: line height, spacing and an ellipsis lay out the same in both f
             f.close();
         }
         pub fn end(app: *@This(), f: *Frame, font: Mono) context.Output {
-            return f.endParagraphs(@import("../text/protocol.zig").MonoParagraphs{ .mono = font, .rows = &app.rows, .styles = &.{ 0, 1, 0 }, .table = &table });
+            const paragraphs = @import("../text/protocol.zig").MonoParagraphs{
+                .mono = font,
+                .rows = &app.rows,
+                .styles = &.{ 0, 1, 0 },
+                .table = &table,
+            };
+            return f.end(.{ .text = paragraphs });
         }
     };
     var h: Harness(App, Ui, .{ .nodes = 16, .texts = 8, .strings = 128, .depth = 8 }) = undefined;
@@ -2410,7 +2424,14 @@ test "decorated: one bar per line, painted right after its run, in both front en
             f.close();
         }
         pub fn end(app: *@This(), f: *Frame, font: Mono) context.Output {
-            return f.endParagraphs(@import("../text/protocol.zig").MonoParagraphs{ .mono = font, .rows = &app.rows, .styles = &.{0}, .table = &.{.{}}, .decorations = &.{under} });
+            const paragraphs = @import("../text/protocol.zig").MonoParagraphs{
+                .mono = font,
+                .rows = &app.rows,
+                .styles = &.{0},
+                .table = &.{.{}},
+                .decorations = &.{under},
+            };
+            return f.end(.{ .text = paragraphs });
         }
     };
     var h: Harness(App, Ui, .{ .nodes = 8, .texts = 2, .strings = 64, .depth = 4 }) = undefined;
@@ -2485,7 +2506,7 @@ test "frameText: styled labels on a real shaper lay out and draw the same in bot
     _ = f.textStyled("AVTa", labelText(&th), .{});
     f.close();
     const styled: protocol.Styled = .{ .rows = &.{ 0, 1 }, .styles = &.{ 0, 1 }, .table = &.{ tall, .{} }, .decorations = &.{ .{}, under }, .spans = &.{ &.{}, &big } };
-    const rt = f.endTextStyled(&stack, &ascent, styled, rows, &rects);
+    const rt = f.end(.{ .text = stack.styledFont(&ascent, styled, rows, &rects) });
     try std.testing.expect(!stack.overflow);
 
     var ui: Ui = .{};
@@ -2514,7 +2535,14 @@ test "spans: one paragraph in two sizes and colours lays out the same in both fr
             f.close();
         }
         pub fn end(app: *@This(), f: *Frame, font: Mono) context.Output {
-            return f.endParagraphs(@import("../text/protocol.zig").MonoParagraphs{ .mono = font, .rows = &app.rows, .styles = &.{0}, .table = &.{.{}}, .spans = &.{&runs} });
+            const paragraphs = @import("../text/protocol.zig").MonoParagraphs{
+                .mono = font,
+                .rows = &app.rows,
+                .styles = &.{0},
+                .table = &.{.{}},
+                .spans = &.{&runs},
+            };
+            return f.end(.{ .text = paragraphs });
         }
     };
     var h: Harness(App, Ui, .{ .nodes = 8, .texts = 2, .strings = 64, .depth = 4 }) = undefined;

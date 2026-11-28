@@ -224,7 +224,7 @@ fn runIncremental(io: std.Io, gpa: std.mem.Allocator, atlas: *const Atlas, pool:
             in.pointer = .{ @floatFromInt((40 + k * 37) % size[0]), @floatFromInt((20 + k * 53) % size[1]) };
             var f = ctx.begin(&in);
             scene.build(&f, &th);
-            const d = f.end(font).draw;
+            const d = f.end(.{ .text = font }).draw;
             const n = font.quads(d, glyph_quads, .{ .first = &first, .count = &count });
             const t0 = now();
             setup.draw(&fb, d, .{ .quads = glyph_quads[0..n], .first = first[0..d.run_len], .count = count[0..d.run_len], .texture = atlas_tex }, .hex(0x0d0d0fff), 1);
@@ -257,7 +257,7 @@ fn runtimeScene(gpa: std.mem.Allocator, scene: scenes.Scene, size: [2]u32) !Scen
     in.viewport = .{ @floatFromInt(size[0]), @floatFromInt(size[1]) };
     var f = ctx.begin(&in);
     scene.build(&f, &th);
-    const d = f.end(font).draw;
+    const d = f.end(.{ .text = font }).draw;
     const glyph_quads = try gpa.alloc(Quad, @max(d.strings.len, 1));
     const first = try gpa.alloc(u32, @max(d.run_len, 1));
     const count = try gpa.alloc(u32, @max(d.run_len, 1));

@@ -1,5 +1,5 @@
 //! The window layer's text service (src/app/text.zig) over a frame of 300 text runs: what
-//! `Frame.endText` and `Text.glyphs` cost on the first frame, on a frame where nothing changed,
+//! `Frame.end` with a stack font and `Text.glyphs` cost on the first frame, on an unchanged frame,
 //! and on a frame where one run's text changed; and, for scale, the same frame ended with the
 //! bitmap font (`Frame.end` with `Mono`, glyph quads by `Mono.quadsForCommands`).
 //! `zig build app-text-bench`, ReleaseFast, Linux.
@@ -75,7 +75,7 @@ fn frame(ctx: *Context, t: *text.Text, kind: Kind, i: u32) [2]u64 {
         std.debug.assert(n > 4000);
         return .{ t1 - t0, now() - t1 };
     }
-    const out = f.endText(&t.stack, t.ascent);
+    const out = f.end(.{ .text = t.stack.font(t.ascent) });
     const t1 = now();
     const g = t.glyphs(out.draw, out.texts, 1.25);
     const t2 = now();

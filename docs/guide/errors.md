@@ -122,6 +122,15 @@ label 'volume' needs a []const u8 field, not f32
 In `ComptimeUi` a label shows a string field. Bind it to a string field of the state, or show
 the number with a widget that takes it, such as a slider.
 
+## Runtime frame options
+
+```text
+Frame.end: unknown option 'grid'
+```
+
+A frame option names the feature it supplies. Pass the grid table with
+`f.end(.{ .grids = &gs })`. The diagnostic lists all accepted names.
+
 ## Memory
 
 ```text

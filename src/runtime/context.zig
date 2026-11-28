@@ -259,7 +259,7 @@ pub const Context = struct {
     }
 
     /// Keeps, in `k`, the runs widgets ask for (`Frame.keepText`) as a shaper lays them out
-    /// (`Frame.endText`): an editable text that wraps follows the lines the font drew.
+    /// (`Frame.end` with a stack font): an editable text follows the lines the font drew.
     pub fn enableKept(ctx: *Context, k: *@import("kept.zig").Kept) void {
         std.debug.assert(k.ask_key.len > 0);
         k.ask_len = 0;

@@ -1,7 +1,7 @@
 {
  "build.zig": {
   "function-too-long": 1,
-  "line-too-long": 366
+  "line-too-long": 331
  },
  "src/a11y/accesskit/bridge.zig": {
   "compound-assertion": 1,
@@ -72,9 +72,8 @@
   "recursion": 3
  },
  "src/app/app.zig": {
-  "function-too-long": 1,
   "large-generic-function": 1,
-  "line-too-long": 16,
+  "line-too-long": 15,
   "missing-assertion": 2
  },
  "src/assets/embed.zig": {
@@ -277,10 +276,10 @@
  },
  "src/core/tree.zig": {
   "compound-assertion": 3,
-  "fixed-vector-width": 6,
+  "fixed-vector-width": 4,
   "function-too-long": 1,
   "large-generic-function": 1,
-  "line-too-long": 34,
+  "line-too-long": 32,
   "missing-assertion": 2
  },
  "src/core/types.zig": {
@@ -328,7 +327,7 @@
   "fixed-vector-width": 9,
   "inline-always-large": 1,
   "large-generic-function": 1,
-  "line-too-long": 47,
+  "line-too-long": 45,
   "missing-assertion": 6,
   "recursion": 1
  },
@@ -418,7 +417,7 @@
  },
  "src/draw/paint.zig": {
   "bool-parameters": 1,
-  "fixed-vector-width": 2,
+  "fixed-vector-width": 1,
   "inline-always-large": 2,
   "line-too-long": 30,
   "missing-assertion": 4,
@@ -594,16 +593,14 @@
  },
  "src/layout/layout.zig": {
   "compound-assertion": 4,
-  "fixed-vector-width": 1,
   "inline-always-large": 2,
-  "large-generic-function": 4,
+  "large-generic-function": 3,
   "line-too-long": 24,
   "swallowed-error": 2
  },
  "src/layout/levels.zig": {
   "inline-always-large": 1,
-  "line-too-long": 8,
-  "missing-assertion": 1,
+  "line-too-long": 7,
   "unbounded-loop": 1
  },
  "src/layout/logical.zig": {
@@ -661,11 +658,8 @@
  "src/render/custom_draw_scene.zig": {
   "missing-assertion": 1
  },
- "src/render/d3d12/c_linux.h": {
-  "line-too-long": 1
- },
  "src/render/d3d12/com.zig": {
-  "line-too-long": 82
+  "line-too-long": 81
  },
  "src/render/d3d12/device.zig": {
   "compound-assertion": 1,
@@ -675,7 +669,7 @@
  },
  "src/render/d3d12/frame.zig": {
   "compound-assertion": 1,
-  "line-too-long": 6
+  "line-too-long": 5
  },
  "src/render/d3d12/gpu.zig": {
   "compound-assertion": 2,
@@ -700,7 +694,7 @@
  },
  "src/render/d3d12/renderer.zig": {
   "function-too-long": 1,
-  "line-too-long": 28,
+  "line-too-long": 27,
   "missing-assertion": 2
  },
  "src/render/d3d12/scenes.zig": {
@@ -765,7 +759,7 @@
   "compound-assertion": 1,
   "fixed-vector-width": 3,
   "function-too-long": 1,
-  "line-too-long": 30,
+  "line-too-long": 29,
   "member-accumulator": 2,
   "missing-assertion": 4,
   "too-many-parameters": 2
@@ -829,15 +823,15 @@
  },
  "src/render/metal/present.zig": {
   "compound-assertion": 1,
-  "line-too-long": 17
+  "line-too-long": 16
  },
  "src/render/metal/probe_webgpu.zig": {
   "line-too-long": 10
  },
  "src/render/metal/renderer.zig": {
   "function-too-long": 1,
-  "line-too-long": 36,
-  "missing-assertion": 2
+  "line-too-long": 35,
+  "missing-assertion": 1
  },
  "src/render/metal/setup.zig": {
   "line-too-long": 1
@@ -902,7 +896,7 @@
  "src/render/sw/play.zig": {
   "allocation-in-loop": 17,
   "function-too-long": 2,
-  "line-too-long": 21,
+  "line-too-long": 20,
   "missing-assertion": 2,
   "missing-reserve": 1,
   "too-many-parameters": 1,
@@ -929,7 +923,7 @@
  },
  "src/render/vk/frame.zig": {
   "compound-assertion": 1,
-  "line-too-long": 22,
+  "line-too-long": 20,
   "missing-assertion": 2
  },
  "src/render/vk/gpu.zig": {
@@ -977,7 +971,7 @@
  "src/render/vk/renderer.zig": {
   "function-too-long": 2,
   "line-too-long": 57,
-  "missing-assertion": 4
+  "missing-assertion": 3
  },
  "src/render/vk/scenes.zig": {
   "compound-assertion": 1,
@@ -985,7 +979,7 @@
   "missing-assertion": 3
  },
  "src/render/vk/setup.zig": {
-  "line-too-long": 9,
+  "line-too-long": 8,
   "missing-assertion": 1,
   "too-many-parameters": 1
  },
@@ -1055,10 +1049,9 @@
   "missing-assertion": 4
  },
  "src/runtime/frame.zig": {
-  "large-generic-function": 1,
-  "line-too-long": 61,
-  "missing-assertion": 4,
-  "swallowed-error": 6
+  "line-too-long": 51,
+  "missing-assertion": 2,
+  "swallowed-error": 2
  },
  "src/runtime/reuse.zig": {
   "fixed-vector-width": 3,
@@ -1152,7 +1145,7 @@
   "line-too-long": 1
  },
  "src/shell/macos/macos.zig": {
-  "line-too-long": 74,
+  "line-too-long": 73,
   "missing-assertion": 4
  },
  "src/shell/macos/translate.zig": {
@@ -1193,11 +1186,11 @@
  "src/shell/wayland/wayland.zig": {
   "bool-heavy-struct": 1,
   "function-too-long": 1,
-  "line-too-long": 41,
-  "missing-assertion": 7
+  "line-too-long": 40,
+  "missing-assertion": 6
  },
  "src/shell/wayland/wire.zig": {
-  "line-too-long": 8,
+  "line-too-long": 7,
   "member-accumulator": 2,
   "missing-assertion": 3
  },
@@ -1223,7 +1216,7 @@
   "unbounded-loop": 1
  },
  "src/shell/win32/win32.zig": {
-  "line-too-long": 45,
+  "line-too-long": 44,
   "missing-assertion": 2
  },
  "src/shell/x11/example.zig": {
@@ -1277,7 +1270,7 @@
   "missing-assertion": 1
  },
  "src/style/locale.zig": {
-  "line-too-long": 28,
+  "line-too-long": 25,
   "swallowed-error": 1
  },
  "src/style/paragraph.zig": {
@@ -1444,7 +1437,7 @@
   "too-many-parameters": 1
  },
  "src/text/layout/stack.zig": {
-  "line-too-long": 34,
+  "line-too-long": 32,
   "missing-assertion": 1,
   "swallowed-error": 2,
   "too-many-parameters": 1
@@ -1645,7 +1638,7 @@
   "function-too-long": 3,
   "inline-always-large": 1,
   "large-generic-function": 1,
-  "line-too-long": 146,
+  "line-too-long": 140,
   "missing-assertion": 2,
   "recursion": 16,
   "swallowed-error": 4

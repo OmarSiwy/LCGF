@@ -791,7 +791,10 @@ Profile boundaries:
 
 **P1 · Implemented profile**
 
-Paragraph rows, rich spans, font-backed metrics, explicit fallback, wrapping, bidi, ellipsis and real transformed glyph emission are consumed by Stack and root's normal Frame.endText path. First/last baseline source is also consumed through the normal Paragraph/Stack path.
+Paragraph rows, rich spans, font-backed metrics, explicit fallback, wrapping, bidi, ellipsis and
+real transformed glyph emission are consumed by Stack and the runtime frame through `f.end(.{ .text
+= stack.font(ascent) })`. First/last baseline source is also consumed through the normal
+Paragraph/Stack path.
 
 Implementation: [src/text/layout/stack.zig](../../src/text/layout/stack.zig), [src/text/protocol.zig](../../src/text/protocol.zig), [src/text/layout/emit.zig](../../src/text/layout/emit.zig), [src/runtime/frame.zig](../../src/runtime/frame.zig), [src/text/layout/metrics.zig](../../src/text/layout/metrics.zig).
 

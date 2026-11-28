@@ -3,7 +3,7 @@
 //! raster, raster_atlas; docs/guide/text.md) into the three calls a window makes:
 //!
 //!     var text = try Text.init(buffer, .{}, &.{.{ .bytes = @embedFile("Inter.ttf") }});
-//!     const out = f.endText(&text.stack, text.ascent);       // measure and wrap, logical px
+//!     const out = f.end(.{ .text = text.stack.font(text.ascent) }); // measure in logical px
 //!     const frame = text.glyphs(out.draw, out.texts, scale);  // quads at physical pixels
 //!     // upload frame.dirty of frame.atlas (or sample it: sw.Image.alpha8), then draw with
 //!     // frame.glyphs, its `texture` set to the handle the atlas is registered as.
@@ -163,11 +163,11 @@ pub fn bitmapGlyphs(
 
 pub const Text = struct {
     /// Shapes, measures and wraps every run whose font is a face here, in logical pixels: the
-    /// stack `Frame.endText` takes.
+    /// stack passed to `Frame.end` through `stack.font(ascent)`.
     stack: text_stack.Stack,
-    /// One row per run: its first baseline, written by measure and wrap (`Frame.endText`).
+    /// One row per run: its first baseline, written by measure and wrap in `Frame.end`.
     ascent: []f32,
-    /// The rows `Frame.endTextStyled` points the stack at for a frame's leaves with spans,
+    /// The rows `stack.styledFont` points the stack at for a frame's leaves with spans,
     /// and its scratch for their decorations (`end`).
     styled: text_stack.StyledRows,
     rects: []lcgf.types.Rect,
@@ -269,21 +269,21 @@ pub const Text = struct {
         t.extents.generation +%= 1;
     }
 
-    /// Ends frame `f` with the service's stack: `Frame.endTextStyled` when the frame has
+    /// Ends frame `f` with the service's stack: `stack.styledFont` when the frame has
     /// leaves with spans (`Frame.textSpans`, each span's `TextStyle.font` a face here), else
-    /// `Frame.endText`, the stack's styles of an earlier frame dropped.
+    /// `stack.font`, the stack's styles of an earlier frame dropped.
     pub fn end(t: *Text, f: *lcgf.frame.Frame) lcgf.context.Output {
         if (f.ctx.spanned) |s| if (s.len > 0) {
             const styled = s.styled(t.stack.default_paragraph);
-            return f.endTextStyled(&t.stack, t.ascent, styled, t.styled, t.rects);
+            return f.end(.{ .text = t.stack.styledFont(t.ascent, styled, t.styled, t.rects) });
         };
         t.stack.paragraphs = &.{};
         t.stack.rich = &.{};
-        return f.endText(&t.stack, t.ascent);
+        return f.end(.{ .text = t.stack.font(t.ascent) });
     }
 
     /// The glyph quads of every text run `d` draws (draw-list run k is `tx` row k, as
-    /// `Frame.endText` left them), placed at `scale` physical pixels per logical pixel.
+    /// `Frame.end` left them), placed at `scale` physical pixels per logical pixel.
     /// Rasterises the images no earlier frame left in the atlas. Asserts `scale` is positive
     /// and finite and `d` has no more runs than `Options.texts`.
     pub fn glyphs(t: *Text, d: *const DrawList, tx: *const Texts, scale: f32) Frame {
@@ -345,7 +345,7 @@ pub const Text = struct {
     /// (`Discovery.find`), so the next frame draws it instead of a box. A character the system
     /// has no face for is remembered and not asked again. Returns the faces added. Reads each
     /// new file from `gpa`, freed by `deinit`. Call it with a frame's strings before its
-    /// `endText`: ASCII costs a byte compare, other text a cmap lookup per face.
+    /// `Frame.end`: ASCII costs a byte compare, other text a cmap lookup per face.
     pub fn cover(t: *Text, gpa: Allocator, io: Io, d: *Discovery, text: []const u8) !u32 {
         comptime std.debug.assert(can_discover);
         const before = t.face_len;
@@ -669,7 +669,7 @@ pub const Bitmap = struct {
     /// Ends frame `f` in the bundled font: its leaves with spans (`Frame.textSpans`) through
     /// `MonoParagraphs`, in their spans' sizes and colours.
     pub fn end(_: *Bitmap, f: *lcgf.frame.Frame) lcgf.context.Output {
-        if (f.ctx.spanned) |s| if (s.len > 0) return f.endParagraphs(s.mono());
+        if (f.ctx.spanned) |s| if (s.len > 0) return f.end(.{ .text = s.mono() });
         return f.end(.{});
     }
 
@@ -975,14 +975,14 @@ pub const test_options: Options = .{
 };
 const view = [2]f32{ 240, 120 };
 
-/// One frame of the test paragraph, laid out through `Frame.endText` with the service's stack.
+/// One frame of the test paragraph, laid out through `Frame.end` with the service's stack font.
 fn layOut(ctx: *Context, t: *Text) lcgf.context.Output {
     const in: lcgf.input.Input = .{ .viewport = view };
     var f = ctx.begin(&in);
     _ = f.open(.from("page"), .{ .size = .{ .px(view[0]), .px(view[1]) }, .pad = @splat(6) });
     _ = f.text(paragraph, .{ .px = 15, .wrap = true, .color = .white });
     f.close();
-    return f.endText(&t.stack, t.ascent);
+    return f.end(.{ .text = t.stack.font(t.ascent) });
 }
 
 test "a paragraph through the service and the software back end matches direct rasterising" {
@@ -1167,7 +1167,7 @@ fn labelled(ctx: *Context, t: *Text, changed: bool) lcgf.context.Output {
     _ = f.text(if (changed) "changed" else "second", .{ .px = 14 });
     _ = f.text("third \u{221e}", .{ .px = 14 });
     f.close();
-    return f.endText(&t.stack, t.ascent);
+    return f.end(.{ .text = t.stack.font(t.ascent) });
 }
 
 test "a full atlas starts again within the frame and reports it" {
@@ -1240,7 +1240,7 @@ test "the system's default faces and a face for each character they lack draw te
     _ = f.text(sample, .{ .px = 15, .wrap = true });
     _ = f.text("mono: \u{221e}", .{ .px = 15, .font = @fromBackingInt(1) });
     f.close();
-    const out = f.endText(&t.stack, t.ascent);
+    const out = f.end(.{ .text = t.stack.font(t.ascent) });
     const frame = t.glyphs(out.draw, out.texts, 1.5);
     try testing.expect(!t.overflow);
     try testing.expect(frame.glyphs.quads.len > 60);

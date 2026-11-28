@@ -61,7 +61,7 @@ test "two fonts on the measure protocol, then glyph quads" {
     layout.resolve(t, .y, in.viewport[1]);
     layout.place(t);
     layout.finalize(t);
-    const out = f.finish(); // paint and bookkeeping
+    const out = f.finish(.{}); // paint and bookkeeping
     // -- end
 
     // 4 squares of 20 px; 24 bytes of 5 px wrapped into 100 px: two lines of 12 px.

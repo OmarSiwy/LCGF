@@ -93,7 +93,7 @@ pub fn end(f: *Frame, font: Mono, c: *Clock, tm: *Timings) Output {
     c.lap(tm, .place);
     layout.finalize(t);
     c.lap(tm, .finalize);
-    const out = f.finish();
+    const out = f.finish(.{});
     c.lap(tm, .paint);
     return out;
 }

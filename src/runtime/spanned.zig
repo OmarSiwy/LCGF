@@ -3,7 +3,7 @@
 //! A paragraph with bold, italic and code in it is one text leaf and a list of
 //! `protocol.Span`s: from byte `start` of its text on, another `TextStyle` (size, colour,
 //! font). The core lays such runs out as `protocol.Styled` rows: `MonoParagraphs` for the
-//! bundled font, `Frame.endTextStyled` for a shaper. A frame collects them here, in rows the
+//! bundled font, `stack.styledFont` for a shaper. A frame collects them here, in rows the
 //! host carved once (`init`) and handed to the context (`Context.enableSpans`); the host ends
 //! the frame with `styled`. A frame past `rows` draws the rest in their base style.
 
@@ -67,7 +67,7 @@ pub const Spanned = struct {
         };
     }
 
-    /// The bundled font over the frame's styled runs (`Frame.endParagraphs`, and its `quads`).
+    /// The bundled font over the frame's styled runs (pass it to `Frame.end` as `text`).
     pub fn mono(s: *Spanned) protocol.MonoParagraphs {
         const st = s.styled(.{});
         return .{ .rows = st.rows, .styles = st.styles, .table = st.table, .spans = st.spans };

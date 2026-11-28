@@ -4,7 +4,7 @@
 //! measures it (the text protocol's wrap point, src/text/protocol.zig). A widget that edits
 //! the text needs those lines too: its caret, clicks, selection and Up and Down follow them. With
 //! `Mono` the widget breaks the bytes itself, as `Mono.wrap` does; with a shaper
-//! (`text_stack.Stack`, `Frame.endText`) it asks for the run here (`Frame.keepText`), and at
+//! (`Frame.end` with `stack.font(ascent)`) it asks for the run here (`Frame.keepText`), and at
 //! the frame's end the stack lays the run out once more and leaves, under the widget's key, each
 //! line's first byte and top and each byte's x. The next frame reads them (`Frame.keptRun`) while
 //! the run's text is the same. A caret the widget asks for (`Frame.keepCaret`) is placed on the

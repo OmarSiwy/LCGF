@@ -348,7 +348,7 @@ fn runScene(scene: scenes.Scene, polls: u32, buf: []align(lcgf.mem.column_align)
         if (!ctx.settings.reduced_motion) ctx.motion = @max(ctx.motion, lcgf.flip.apply(t, f.prevTree(), &ctx.flips, &ctx.anims, ctx.frame));
         lcgf.layout.finalize(t);
         m.mark(12);
-        const out = f.finish();
+        const out = f.finish(.{});
         m.mark(13);
         // The one-poll startup and idle probe uses only the measured context.
         if (r.built == 0 and polls > 1) try checkFirstFrame(scene, &in, out.draw);

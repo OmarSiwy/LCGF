@@ -33,6 +33,8 @@ const Direction = @import("../unicode/bidi.zig").Direction;
 const metrics_ = @import("metrics.zig");
 pub const emit = @import("emit.zig");
 const protocol = @import("../protocol.zig");
+const Styled = protocol.Styled;
+const Features = shape.Features;
 const decorations_ = @import("decorations.zig");
 const DrawList = @import("../../draw/draw_list.zig").DrawList;
 const Rect = @import("../../core/types.zig").Rect;
@@ -317,7 +319,8 @@ pub const Stack = struct {
     pub fn serves(st: *const Stack, tx: *const Texts, k: usize) bool {
         if (k < st.rich.len) if (st.rich[k]) |r| {
             if (r.spans.len == 0) return false;
-            for (r.spans.font[0..r.spans.len]) |font| if (font >= st.shapers.len) return false;
+            for (r.spans.font[0..r.spans.len]) |font_ix|
+                if (font_ix >= st.shapers.len) return false;
             return true;
         };
         return tx.c.font[k] < st.shapers.len;
@@ -334,13 +337,13 @@ pub const Stack = struct {
         return if (k < st.paragraphs.len) st.paragraphs[k] else st.default_paragraph;
     }
 
-    fn shapeRun(st: *Stack, font: u16, text: []const u8, features: shape.Features) error{NoSpace}!shape.Run {
-        const shaper = &st.shapers[font];
+    fn shapeRun(st: *Stack, ix: u16, text: []const u8, opts: Features) error{NoSpace}!shape.Run {
+        const shaper = &st.shapers[ix];
         if (st.cache) |cache| return cache.shapeVersioned(shaper, .{
-            .font = if (font < st.font_ids.len) st.font_ids[font] else font,
-            .generation = if (font < st.font_generations.len) st.font_generations[font] else 0,
-        }, text, features, &st.run);
-        try shaper.shape(text, &st.run, features);
+            .font = if (ix < st.font_ids.len) st.font_ids[ix] else ix,
+            .generation = if (ix < st.font_generations.len) st.font_generations[ix] else 0,
+        }, text, opts, &st.run);
+        try shaper.shape(text, &st.run, opts);
         return st.run;
     }
 
@@ -392,10 +395,11 @@ pub const Stack = struct {
             const chain = if (own) &fb.by_font[primary_font] else fb.chain;
             try fallback_.resolveClusters(chain, text, &fb.runs);
             var start: u32 = 0;
-            for (fb.runs.end[0..fb.runs.len], fb.runs.face[0..fb.runs.len]) |end, font| {
-                const f = &st.shapers[font];
-                const shaped = try st.shapeRun(font, text[start..end], features);
-                try st.g.append(&shaped, px / @as(f32, @floatFromInt(f.face.units_per_em)), start, font);
+            for (fb.runs.end[0..fb.runs.len], fb.runs.face[0..fb.runs.len]) |end, font_ix| {
+                const f = &st.shapers[font_ix];
+                const shaped = try st.shapeRun(font_ix, text[start..end], features);
+                const face_scale = px / @as(f32, @floatFromInt(f.face.units_per_em));
+                try st.g.append(&shaped, face_scale, start, font_ix);
                 start = end;
             }
             for (st.shapers, 0..) |f, j| fb.metrics[j] = p.metrics(.of(&f.face, px), px);
@@ -468,6 +472,62 @@ pub const Stack = struct {
             st.fill(tx, strings, k, tx.c.avail[k], ascent);
         }
     }
+
+    /// The stack as a frame's font: the measure and wrap protocol `Frame.end` takes
+    /// (`f.end(.{ .text = stack.font(ascent) })`), over the frame's strings. `ascent` is the
+    /// caller's scratch, one row per text run: each run's first baseline. The caller owns
+    /// the shapers, paragraph options and glyph and line scratch; `stack.paragraph` and
+    /// `stack.quads` use the same options when the host draws the runs. A scratch overflow
+    /// is reported in `Output.status.texts` as well as `stack.overflow`.
+    pub fn font(st: *Stack, ascent: []f32) Font {
+        return .{ .stack = st, .ascent = ascent };
+    }
+
+    /// `font` over styled runs (`protocol.Styled`: the paragraph styles, decorations and
+    /// spans a `MonoParagraphs` gives `Mono`): `style` points the stack at them through the
+    /// caller's `rows`, and `decorate` paints the decorations after the runs, laid out again
+    /// in `rects` scratch (at least the glyph rows). Styles that do not fit the rows are
+    /// dropped and the runs drawn plain.
+    pub fn styledFont(st: *Stack, ascent: []f32, s: Styled, rows: StyledRows, rects: []Rect) Font {
+        return .{
+            .stack = st,
+            .ascent = ascent,
+            .styled = .{ .s = s, .rows = rows, .rects = rects },
+        };
+    }
+
+    /// `Stack.font`'s result.
+    pub const Font = struct {
+        stack: *Stack,
+        ascent: []f32,
+        styled: ?StyledRuns = null,
+        /// The frame's strings; `Frame` sets it.
+        strings: *const Strings = undefined,
+
+        pub const StyledRuns = struct { s: protocol.Styled, rows: StyledRows, rects: []Rect };
+
+        /// Step 1 of the protocol, for every run of `tx` (`Stack.measure`).
+        pub fn measure(f: Font, tx: *Texts) void {
+            const st = f.stack;
+            if (f.styled) |y| st.style(tx, y.s, y.rows) catch {
+                st.overflow = true;
+                st.paragraphs = &.{};
+                st.rich = &.{};
+            };
+            st.overflow = false;
+            st.measure(tx, f.strings, f.ascent);
+        }
+
+        /// Step 2 (`Stack.wrap`).
+        pub fn wrap(f: Font, tx: *Texts) void {
+            f.stack.wrap(tx, f.strings, f.ascent);
+        }
+
+        /// After paint: the styled runs' decorations (`Stack.decorate`).
+        pub fn decorate(f: Font, d: *DrawList, tx: *const Texts) void {
+            if (f.styled) |y| f.stack.decorate(tx, f.strings, y.s, d, y.rects);
+        }
+    };
 
     fn fill(st: *Stack, tx: *Texts, strings: *const Strings, k: usize, at: f32, ascent: []f32) void {
         std.debug.assert(k < tx.len);

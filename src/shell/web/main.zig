@@ -136,7 +136,7 @@ export fn lcgf_frame(ms: f64) void {
         var f = ctx.begin(&ev.in);
         app.build(&f, &ev);
         if (test_blink > 0 and f.timer(.from("test-blink"), test_blink, .repeat)) blinks += 1;
-        const out = f.end(font);
+        const out = f.end(.{ .text = font });
         shell.apply(&withTestTextInput(out.platform));
         shell.present(&out);
     }

@@ -265,7 +265,8 @@ handles exact signed 64-bit values. Exponent, currency and percent syntax remain
 formatting choices. There is no embedded translation or locale database in this module.
 
 For physical RTL layout, populate a caller-owned `Rtl` side table while building, then call
-`locale.layoutWith`/`end` or the corresponding text-stack variants. They sequence direction
+`f.end(.{ .directions = &directions, .rounding = grid })`, optionally with a stack font in
+`text`. The frame sequences direction
 and logical padding, ordinary arrangement, physical mirroring, then finalization with the
 requested pixel rounding. `ComptimeUi.frameWithPresentation` accepts the same direction and
 rounding data. The source node order, semantics order and keyboard reading order remain

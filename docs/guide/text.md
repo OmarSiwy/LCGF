@@ -31,13 +31,15 @@ runs.
 2. **Wrap.** After the widths are resolved, layout has written `avail`. For runs whose `wrap` is
    1.0, rewrite `w` and `h` for that width; layout reads them for the vertical axis.
 
-`Frame.end(font)` does both with a `Mono` (`protocol.Mono`: every byte `advance` ems wide, every
-line `line` ems tall). `Mono` is the font that needs no font file: for tests, microcontrollers,
+With a `protocol.Mono` font, `f.end(.{ .text = font })` measures every byte `advance` ems wide
+and every line `line` ems tall. `Mono` needs no font file: it serves tests, microcontrollers,
 a host with no faces, and the bundled bitmap font that `lcgf_app` falls back to. It is a byte to
 a cell, so text past ASCII goes through `Mono.encode` first. Real fonts go in through the text
-stack below, and an `lcgf_app` window already does that for you. To put any other font in, run
-the passes yourself and call `Frame.finish`, which paints. These are the calls `end` makes when
-no subtree is reused:
+stack below, and an `lcgf_app` window already does that for you. Pass any font with `measure` and
+`wrap` in the `text` option.
+
+For direct control over the passes, this example measures selected runs with a second font
+and calls `f.finish(.{})` to paint:
 
 ```zig
 const t = f.tree();
@@ -56,7 +58,7 @@ layout.fit(t, .y);
 layout.resolve(t, .y, in.viewport[1]);
 layout.place(t);
 layout.finalize(t);
-const out = f.finish(); // paint and bookkeeping
+const out = f.finish(.{}); // paint and bookkeeping
 ```
 
 ## A font of your own
@@ -105,9 +107,9 @@ The test checks the result: the title is 80 x 20, and the body's 24 bytes of 5 p
 
 `protocol.MonoParagraphs` is `Mono` with paragraph styles on some runs: line height,
 letter and word spacing, a line clamp and an ellipsis from `text_stack.Paragraph`, for the texts
-rows it lists. `Frame.endParagraphs` and `spec.paragraph` use it; it rewrites only the listed
-rows after Mono's passes, and its `quads(draw, texts, out, glyphs)` places their glyphs by the
-same walk, from each run's wrap flag and width in the frame's `Texts`. Its `decorate`
+rows it lists. `f.end(.{ .text = paragraphs })` and `spec.paragraph` use it. After Mono's passes
+it rewrites only the listed rows. Its `quads(draw, texts, out, glyphs)` places their glyphs
+by the same walk, from each run's wrap flag and width in the frame's `Texts`. Its `decorate`
 puts their underlines, overlines and line-throughs (`spec.decorated`) into the draw list after
 `paint.emit`, as solid quads right after each run's text. Its `spans` give a run several styles
 (`protocol.Span`: from a byte on, another size, colour and font), as one paragraph.
@@ -115,8 +117,9 @@ puts their underlines, overlines and line-throughs (`spec.decorated`) into the d
 The same styled runs reach a real shaper. `protocol.Styled` is the description without the
 font (`MonoParagraphs.styled()`), `Stack.style(tx, styled, rows)` writes it into the stack's
 paragraph and rich rows (caller-owned `StyledRows`), and `Stack.decorate` paints the decorations
-from each run's laid-out lines with the face's metrics. `Frame.endTextStyled(stack, ascent,
-styled, rows, rects)` does all three around `endText`; on a comptime page,
+from each run's laid-out lines with the face's metrics. Pass
+`stack.styledFont(ascent, styled, rows, rects)` as the `text` option of `f.end` to measure,
+wrap and decorate those runs. On a comptime page,
 `ComptimeUi.frameText(in, .{ .stack = &stack, .ascent = &ascent, .rows = rows, .rects = &rects })`
 does the same for the page's styled labels.
 
@@ -181,7 +184,7 @@ never imports.
 
 `src/app/text.zig` is the text service the window layer runs: font files in, measured runs and
 each frame's glyph quads over one coverage atlas out. It joins the stack above into three calls
-(`Text.init`, `Frame.endText` with its stack, `Text.glyphs` at the window's scale), and its
+(`Text.init`, `Frame.end` with `stack.font(ascent)`, `Text.glyphs` at the window's scale), and its
 header shows them. A run's `TextStyle.font` k is file k; every face is in every run's fallback
 chain, its own first, and on a build that can ask the system (`can_discover`: not a Linux build
 without libc) `cover` adds a system face for a character no face has. Glyph images are
@@ -209,7 +212,7 @@ A paragraph with bold, italic and code in it is one text leaf and a list of span
 its own `TextStyle` (size, colour, and `font`: in an `lcgf_app` window, file k of
 `Options.fonts`). The leaf wraps, aligns and measures as one paragraph. A host that collects
 them (`Context.enableSpans`, src/runtime/spanned.zig) ends the frame with the styled runs:
-`Frame.endTextStyled` with a shaper, `Frame.endParagraphs` with `MonoParagraphs` for the bundled
+pass `stack.styledFont(...)` as `text` for a shaper, or a `MonoParagraphs` for the bundled
 font, which draws each span at its size and colour in its one face. `lcgf_app` does this for
 every window; a host that does not draws the leaf in its base style. A frame without spans
 ends as before.
@@ -222,11 +225,11 @@ its text at the box's width and grows with it. Each line between newlines is one
 lines between `rows.min` and `rows.max`, takes the new height in the same frame. The widget
 needs the same lines for its caret, clicks, selection, Up and Down, Home and End. With `Mono`
 it breaks the bytes as `Mono.wrap` does. With a shaper it asks for each line's run with
-`Frame.keepText`: at the frame's end, `Frame.endText` lays the run out once more and keeps each
-line's first byte and each byte's x (`src/runtime/kept.zig`) for the next frame, and moves the
-caret the widget asked for (`Frame.keepCaret`) onto its line as laid out, in the same frame. A
-host turns that on with `Context.enableKept` and its own buffers; `lcgf_app` does it whenever it
+`Frame.keepText`: when the frame ends with a stack font, it lays the run out once more and
+keeps each line's first byte and each byte's x (`src/runtime/kept.zig`) for the next frame.
+It moves the caret the widget asked for (`Frame.keepCaret`) onto its line in the same frame.
+A host turns that on with `Context.enableKept` and its own buffers; `lcgf_app` does it whenever it
 draws with the text service. In the frame of an edit the widget has no kept run for the changed line
-yet and lays it out in `Mono`'s lines; when the shaper breaks it otherwise, `Frame.endText`
+yet and lays it out in `Mono`'s lines; when the shaper breaks it otherwise, `Frame.end`
 asks for one more frame (`Context.waker`), in which the widget settles its scroll on the
 shaper's lines, and then none.

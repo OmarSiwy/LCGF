@@ -1433,7 +1433,7 @@ fn expectText(w: anytype, app: *FontApp, s: f32) !void {
     const in: lcgf.input.Input = .{ .viewport = view, .scale = s };
     var f = rctx.begin(&in);
     app.build(&f, &.{});
-    const out = f.endText(&t.stack, t.ascent);
+    const out = f.end(.{ .text = t.stack.font(t.ascent) });
     const img = Reference.img[0 .. @as(usize, pw) * ph];
     @memset(img, 0);
     _ = try text.drawReference(&t, out, s, img, pw);

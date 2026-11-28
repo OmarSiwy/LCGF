@@ -106,7 +106,7 @@ const PageA = struct {
             }
             f.close();
         }
-        const inner = f.end(font);
+        const inner = f.end(.{ .text = font });
         try interop.compose(&p.out.draw, top.draw, inner.draw, @backingInt(list_id), &p.out.strings);
         return &p.out.draw;
     }
@@ -144,7 +144,7 @@ const PageB = struct {
         _ = f.custom(panel_id, .{ .size = .{ .fill, .px(40) } }, 0);
         _ = w.label(&f, &th, "Channel 2");
         f.close();
-        const outer = f.end(font);
+        const outer = f.end(.{ .text = font });
         const region = rect4(outer.tree.rect(outer.tree.find(panel_id)));
         const sub = interop.regionInput(in, region);
         const inner = p.ui.frame(&sub);
@@ -250,13 +250,13 @@ const PageC = struct {
             .palette = &p.palette,
             .ranges = &p.ranges,
         });
-        const a = f.end(font).draw;
+        const a = f.end(.{ .text = font }).draw;
         try interop.compose(&p.mid.draw, top.draw, a, @backingInt(canvas_id), &p.mid.strings);
 
         sub = interop.regionInput(in, rect4(top.tree.rect(top.tree.find(side_id))));
         var g = p.side_ctx.begin(&sub);
         _ = g.leaf(.from("swatch"), .{ .size = .{ .px(40), .px(40) }, .fill = p.side_fill });
-        const b = g.end(font).draw;
+        const b = g.end(.{ .text = font }).draw;
         try interop.compose(&p.out.draw, &p.mid.draw, b, @backingInt(side_id), &p.out.strings);
         lcgf.damage.cull(&p.out.draw, &p.out.draw.damage);
         std.debug.assert(p.out.draw.cmd_len <= top.draw.cmd_len + a.cmd_len + b.cmd_len);
@@ -551,7 +551,7 @@ test "a floating region takes no share: .fill leaves it empty (NoRegion), .pct(1
     const in: Input = .{ .viewport = .{ 400, 300 } };
     var f = ctx.begin(&in);
     _ = f.leaf(.none, .{ .size = .{ .px(10), .px(10) }, .fill = .rgb(1, 2, 3) });
-    const inner = f.end(font).draw;
+    const inner = f.end(.{ .text = font }).draw;
     const view_id = @backingInt(Id.from("view"));
     // Sized .fill, the floating region is laid out at its natural size, 0: it paints no
     // custom command, and the host has no region to compose into.

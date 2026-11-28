@@ -34,7 +34,14 @@ The [recipe guide](recipes.md) gives concrete caller sequences, the adapter cata
 
 The legacy `layout.finalize`, `Frame.end` and ordinary text completion preserve nearest whole-pixel rounding at scale one. The new `rounding.Options` selects `none`, `nearest`, `floor` or `ceil`, a positive device scale and a logical grid origin. Cumulative endpoints are rounded together; independently rounding widths would accumulate gaps or overlaps.
 
-Use `Frame.endRounded` or `Frame.layoutRounded` for the common sequence. For custom passes, call `arrangeWith`, perform placement adjustments, call `finalizeLayout`, then `finish`. The text counterparts are `arrangeText`, `layoutTextRounded` and `endTextRounded`. `finalizeLayout` applies FLIP after the final placement, then derives snapped rects, world geometry, clips and visibility. This ordering lets RTL and custom layout agree with the previous frame's final arrangement. These frame calls round node/clip geometry. To snap text metrics too, run `rounding.text` after paragraph placement/bidi reorder and before glyph, decoration and caret emission.
+Use `f.end(.{ .rounding = grid })` or `f.layout(.{ .rounding = grid })` for the common sequence. For
+custom passes, call `f.arrange(with)`, perform placement adjustments, call `f.finalizeLayout(grid)`,
+then `f.finish(with)`. Pass a real shaper as `.text = stack.font(ascent)` in the same options.
+`finalizeLayout` applies FLIP after the final placement, then derives snapped rects, world geometry,
+clips and visibility. This ordering lets RTL and custom layout agree with the previous frame's final
+arrangement. These frame calls round node/clip geometry. To snap text metrics too, run
+`rounding.text` after paragraph placement/bidi reorder and before glyph, decoration and caret
+emission.
 
 Pure compile-time layout has `runRounded`, `runTextRounded`, `runLiveRounded` and `runLiveTextRounded`. A fixed viewport normally selects compact integer retained coordinates. Set `fractional_coordinates = true` when retaining fractional logical geometry; incompatible requests return `FractionalCoordinatesRequired` before mutating retained geometry. Resizable layouts already retain floating-point coordinates.
 
@@ -89,7 +96,18 @@ The native text stack supports font-backed measurement/native shaping, bidi/scri
 
 The optional HarfBuzz adapter supplies extended shaping, variations, CFF/CFF2, palette/color-glyph paint, COLRv1 composition, raster color glyphs and plain/gzip OpenType-SVG through the declared SVG profile. Synthetic emboldening/slant is explicit: shaping calls reset complete variation and synthesis state, and PNG extraction restores temporary ppem. Low-level `outline` intentionally uses the currently configured font; independent atlas callers should use `outlineStyled` or explicitly set synthesis before outlining. Font-size adjustment is the native `font_match.applySizeAdjust` operation over real metrics, not an implicit HarfBuzz shaping option. Font-generation changes invalidate cached shaping. Native and HarfBuzz profiles remain distinct and testable.
 
-Other public operations provide decorations and cluster-based emphasis marks, inline measured boxes, ruby, vertical orientation, source-to-display Unicode casing/full-width/password mappings, manual/pattern hyphenation, balanced wrapping, per-line widths for exclusions, drop caps, optical margins, text on paths and counters/list markers. `grid_names` lowers named lines/areas to real cells; `text_metrics` exposes first/last baselines and edge trim, and `Paragraph.baseline_source` is consumed by `Stack`. Balanced wrapping currently requires constant line widths; exclusion widths use the greedy profile, with incompatible requests reported as `UnsupportedPolicy`. Explicit trim/emphasis/ornament passes update `Lines`; use `text_metrics.commit` and apply the same policy consistently for measurement and emission. `Frame.endText` does not silently enable those optional passes. Mathematical layout consumes measured inline boxes and OpenType MATH constants/variants/assemblies, then emits ordinary text and rule geometry. It is a layout toolbox, not a TeX parser or symbolic-math engine.
+Other public operations provide decorations and cluster-based emphasis marks, inline measured boxes,
+ruby, vertical orientation, source-to-display Unicode casing/full-width/password mappings,
+manual/pattern hyphenation, balanced wrapping, per-line widths for exclusions, drop caps, optical
+margins, text on paths and counters/list markers. `grid_names` lowers named lines/areas to real
+cells; `text_metrics` exposes first/last baselines and edge trim, and `Paragraph.baseline_source` is
+consumed by `Stack`. Balanced wrapping currently requires constant line widths; exclusion widths use
+the greedy profile, with incompatible requests reported as `UnsupportedPolicy`. Explicit
+trim/emphasis/ornament passes update `Lines`; use `text_metrics.commit` and apply the same policy
+consistently for measurement and emission. `Frame.end` with a stack font does not silently enable
+those optional passes. Mathematical layout consumes measured inline boxes and OpenType MATH
+constants/variants/assemblies, then emits ordinary text and rule geometry. It is a layout toolbox,
+not a TeX parser or symbolic-math engine.
 
 Document layout is explicit: the caller owns items, page/column geometry, break opportunities and source mapping. The coverage record states which decisions are automatic and which are supplied by the caller. Unsupported combinations return an error instead of treating an unimplemented option as a successful paint operation.
 

@@ -9,6 +9,7 @@ const Template = @import("../core/tree.zig").Template;
 const Texts = @import("../core/texts.zig").Texts;
 const types = @import("../core/types.zig");
 const simd = @import("../core/simd.zig");
+const Axis = types.Axis;
 const Id = types.Id;
 const Node = types.Node;
 const Style = types.Style;
@@ -32,12 +33,14 @@ const Span_ = protocol.Span;
 const Transition = @import("../anim/tweens.zig").Transition;
 const keyframes = @import("../anim/keyframes.zig");
 const flip = @import("../anim/flip.zig");
-const layout = @import("../layout/layout.zig");
+const passes = @import("../layout/layout.zig");
 const Flex = @import("../layout/flex.zig").Flex;
 const FlexOptions = @import("../layout/flex.zig").FlexOptions;
 const grid = @import("../layout/grid.zig");
 const overlay = @import("../layout/overlay.zig");
 const scroll = @import("../layout/scroll.zig");
+const Strings = @import("../core/strings.zig").Strings;
+const rtl = @import("../layout/rtl.zig");
 const rounding = @import("../layout/rounding.zig");
 const incremental = @import("../layout/incremental.zig");
 const levels = @import("../layout/levels.zig");
@@ -203,7 +206,8 @@ pub const Frame = struct {
 
     /// Asks for text leaf `node`'s run as the shaper lays it out at this frame's end, kept
     /// under `key` for the next frame (`keptRun`), when the host keeps runs
-    /// (`Context.enableKept`) and draws with a shaper (`endText`). `guess`: the lines the
+    /// (`Context.enableKept`) and ends with a shaper
+    /// (`end(.{ .text = stack.font(ascent) })`). `guess`: the lines the
     /// widget laid it out in without a kept run; when the shaper breaks it otherwise, the
     /// frame asks for one more, for the widget to settle on the shaper's lines.
     pub fn keepText(f: *Frame, node: Node, key: u64, guess: ?@import("kept.zig").Guess) void {
@@ -397,9 +401,9 @@ pub const Frame = struct {
 
     /// Slides `node` (and its subtree) on a spring whenever its laid-out position changes,
     /// starting from where it was shown last frame. The node needs a stable, non-`none` id.
-    /// Position only: a size change still takes effect at once. `end` runs the slide
-    /// (`flip.apply` between `layout.place` and `layout.finalize`); callers running layout
-    /// themselves call it there too.
+    /// Position only: a size change still takes effect at once. `end` runs the slide,
+    /// including with a real shaper (`.text = stack.font(ascent)`). Callers running layout
+    /// themselves apply it through `finalizeLayout` after placement.
     /// Exhaustion keeps settled layout and reports Output.status.flips or .anims.
     pub fn animateLayout(f: *Frame, node: Node, spring: Spring) void {
         f.ctx.flips.reserve(node.ix(), @fromBackingInt(f.tree().c.id[node.ix()]), spring) catch {};
@@ -475,246 +479,114 @@ pub const Frame = struct {
 
     // ---- finishing ------------------------------------------------------------
 
-    /// Diagonal: measure with `font`, lay out, paint. Each line below is a public tier-0 call;
-    /// copy this body to put your own shaper, or your own pass, between any two of them.
-    pub fn end(f: *Frame, font: Mono) Output {
-        f.layoutWith(font);
-        return f.finish();
+    /// Ends the frame: measure the text, lay out, paint. `with` names what the frame uses
+    /// beyond the plain passes, and only what it names is compiled in:
+    ///
+    /// - `text`: the font, anything with `measure(*Texts)` and `wrap(*Texts)`: a `Mono` (the
+    ///   default), a `protocol.MonoParagraphsOf` for paragraph styles and decorations, or a
+    ///   real shaper's `text_stack.Stack.font(ascent)` and `styledFont(...)`.
+    /// - `flex`: a `*Flex` holding this frame's flex rules (margins, wrap, align-self, aspect,
+    ///   baselines), one row per node: `fx.set(@backingInt(node), &.{ .margin = ... })`.
+    ///   `Flex.init` once, for `Limits.nodes`. `flex_options`: the `FlexOptions` compiled in
+    ///   (comptime-known, written with its type: `FlexOptions{ ... }`; default every feature).
+    /// - `grids`: a `*grid.Grids`: `gs.declare` after opening a grid node, and `gs.place(k,
+    ///   @intCast(f.tree().len), item)` before pushing each of its children, which float
+    ///   (`.float = true`). With `flex`, the flex rules lay out around and inside the grids.
+    /// - `anchors`: a `*overlay.Anchors` of anchored floating nodes (`an.place(node, p,
+    ///   viewport)`), moved after placement.
+    /// - `sticky`: a `*scroll.Sticky` of nodes (`st.push`) held at their scroller's edge.
+    /// - `layers`: a `*overlay.Layers` (`ly.c.own[node] = z`): the frame paints in layer order.
+    /// - `directions`: a `*rtl.Rtl` filled while building: start and end padding become
+    ///   physical and the boxes mirror, while row order stays the source's. Fails with
+    ///   `error.NoSpace` when its columns are shorter than the tree.
+    /// - `rounding`: the device grid (`rounding.Options`). Fails with `error.InvalidScale`.
+    ///
+    /// A pointer may be optional (`?*grid.Grids`) and is then tested when the frame runs. Every
+    /// side table is the caller's, filled while the frame builds and reset by `arrange`, so each
+    /// frame states its own rows. `f.end(.{})` is the whole frame in the bundled font and
+    /// returns the `Output`; naming `rounding` or `directions` makes the result an error union.
+    /// A subtree `reuse` copied is laid out again whenever a side table is named.
+    ///
+    /// The body is three public calls, `arrange`, `finalizeLayout` and `finish`: call them
+    /// yourself to put a pass of your own between two of them.
+    pub fn end(f: *Frame, with: anytype) Result(@TypeOf(with), Output) {
+        if (comptime Result(@TypeOf(with), void) == void) f.layout(with) else try f.layout(with);
+        return f.finish(with);
     }
 
-    /// Measure and arrange without painting: insert prepared textures or explicit passes,
-    /// then call finish. This is exactly the layout half of end.
-    pub fn layoutWith(f: *Frame, font: Mono) void {
-        f.arrangeWith(font);
-        f.finalizeLayout(.{}) catch unreachable;
+    /// The layout half of `end`: `arrange`, then `finalizeLayout` on `with.rounding`'s grid
+    /// (the default grid when it is not named). Insert prepared textures or explicit passes,
+    /// then call `finish`.
+    pub fn layout(f: *Frame, with: anytype) Result(@TypeOf(with), void) {
+        const W = @TypeOf(with);
+        if (comptime @hasField(W, "rounding")) try with.rounding.validate();
+        if (comptime @hasField(W, "directions")) try f.arrange(with) else f.arrange(with);
+        if (comptime @hasField(W, "rounding")) {
+            try f.finalizeLayout(with.rounding);
+        } else {
+            f.finalizeLayout(.{}) catch unreachable; // the default grid always validates
+        }
     }
 
-    /// `end` with the flex rules (margins, wrap, align-self, aspect, baselines) the caller wrote
-    /// into `fx` this frame, one row per node: `fx.set(@backingInt(node), &.{ .margin = ... })`.
-    /// `fx` is caller-owned (`Flex.init` once, for `Limits.nodes`); every row it laid out goes
-    /// back to the defaults afterwards, so each frame states its own rules. A frame without
-    /// flex rules calls `end` and carves nothing.
-    pub fn endFlex(f: *Frame, font: Mono, fx: *Flex) Output {
-        f.layoutFlex(font, fx);
-        return f.finish();
+    /// Measures and places, leaving positions fractional for the caller's own placement
+    /// passes. Call `finalizeLayout` before `finish`. Takes what `end` takes; `rounding` and
+    /// `layers` are read by `layout` and `finish`.
+    pub fn arrange(f: *Frame, with: anytype) Arranged(@TypeOf(with)) {
+        const W = @TypeOf(with);
+        comptime checkOptions(W);
+        const dirs: ?*rtl.Rtl = if (comptime @hasField(W, "directions")) with.directions else null;
+        const t = f.tree();
+        if (dirs) |d| {
+            if (!directionsFit(d, t.len)) return error.NoSpace;
+            rtl.direction(t, d);
+            rtl.startEnd(t, d);
+        }
+        const font = f.withStrings(if (comptime @hasField(W, "text")) with.text else Mono{});
+        const shaped = comptime @hasField(@TypeOf(font), "stack");
+        const sided = comptime (@hasField(W, "flex") or @hasField(W, "grids") or
+            @hasField(W, "anchors") or @hasField(W, "sticky"));
+        const tx = f.texts();
+        t.seal(0);
+        std.debug.assert(t.c.end[0] == t.len);
+        if (sided) f.ctx.memos.kept_len = 0;
+        font.measure(tx);
+        if (comptime !sided and !shaped)
+            f.arrangePlain(t, tx, font)
+        else
+            f.arrangeSided(font, with);
+        if (shaped) f.recordShaped(font.stack);
+        if (dirs) |d| rtl.mirror(t, d);
+        if (sided) f.finishPlacement(with);
     }
 
-    /// The layout half of `endFlex`: `layout.runFlex`'s passes over the whole tree. Subtrees
-    /// `reuse` copied are laid out again, and their flex rows are the defaults unless the
-    /// caller writes them.
-    pub fn layoutFlex(f: *Frame, font: Mono, fx: *Flex) void {
-        f.layoutFlexWith(font, fx, .{});
-    }
-
-    /// `endFlex` with the flex features of `opts` compiled in (`FlexOptions`), over `font` or
-    /// a `paragraphs` font.
-    pub fn endFlexOpts(f: *Frame, font: anytype, fx: *Flex, comptime opts: FlexOptions) Output {
-        f.layoutFlexOpts(font, fx, opts);
-        return if (comptime isParagraphs(@TypeOf(font))) f.finishParagraphs(font) else f.finish();
-    }
-
-    /// The layout half of `endFlexOpts`.
-    pub fn layoutFlexOpts(f: *Frame, font: anytype, fx: *Flex, comptime opts: FlexOptions) void {
-        f.layoutFlexWith(if (comptime isParagraphs(@TypeOf(font))) f.withStrings(font) else font, fx, opts);
-    }
-
-    /// `end` with paragraph styles (line height, spacing, line clamp, ellipsis) and text
-    /// decorations on some runs: `font` lists them (a `protocol.MonoParagraphsOf`, such as
-    /// `MonoParagraphs`; its `strings` are set to this frame's). The host draws their glyphs
-    /// with the same font.
-    pub fn endParagraphs(f: *Frame, font: anytype) Output {
-        f.layoutParagraphs(font);
-        return f.finishParagraphs(font);
-    }
-
-    /// The layout half of `endParagraphs`.
-    pub fn layoutParagraphs(f: *Frame, font: anytype) void {
-        f.arrange(f.withStrings(font));
-        f.finalizeLayout(.{}) catch unreachable;
-    }
-
-    /// `endFlex` with paragraph styles, as `endParagraphs`.
-    pub fn endFlexParagraphs(f: *Frame, font: anytype, fx: *Flex) Output {
-        f.layoutFlexParagraphs(font, fx);
-        return f.finishParagraphs(font);
-    }
-
-    /// The layout half of `endFlexParagraphs`.
-    pub fn layoutFlexParagraphs(f: *Frame, font: anytype, fx: *Flex) void {
-        f.layoutFlexWith(f.withStrings(font), fx, .{});
-    }
-
-    /// The paint half of `endParagraphs`: `finish`, with `font`'s decorations painted after
-    /// their runs, before the host reads the draw list.
-    pub fn finishParagraphs(f: *Frame, font: anytype) Output {
-        const out = f.finish();
-        f.withStrings(font).decorate(&f.ctx.draw, f.texts());
+    /// The paint half of `end`, for callers who ran `layout` themselves: paint (in layer
+    /// order when `layers` is named, whose rows go back to layer 0), bookkeeping, then the
+    /// font's decorations after their runs, before the host reads the draw list.
+    pub fn finish(f: *Frame, with: anytype) Output {
+        const W = @TypeOf(with);
+        comptime checkOptions(W);
+        const ly: ?*overlay.Layers = if (comptime @hasField(W, "layers")) with.layers else null;
+        const out = if (ly) |layers| f.finishLayered(layers) else f.finishPlain();
+        if (comptime @hasField(W, "text")) {
+            const font = f.withStrings(with.text);
+            if (comptime @hasDecl(@TypeOf(font), "decorate"))
+                font.decorate(&f.ctx.draw, f.texts());
+        }
         return out;
     }
 
-    /// Whether `T` is a `protocol.MonoParagraphsOf` (its runs carry paragraph styles).
-    fn isParagraphs(comptime T: type) bool {
-        return @hasField(T, "table");
-    }
-
+    /// `font` over this frame's strings: a font with a `strings` field takes the bytes (a
+    /// `[]const u8`) or the table (a `*const Strings`); any other font is returned as it is.
     fn withStrings(f: *const Frame, font: anytype) @TypeOf(font) {
-        const s = &f.ctx.strings[f.ctx.cur];
+        const T = @TypeOf(font);
+        if (comptime !@hasField(T, "strings")) return font;
+        const s: *const Strings = &f.ctx.strings[f.ctx.cur];
         var p = font;
-        p.strings = s.buf[0..s.len];
+        p.strings = if (comptime @FieldType(T, "strings") == []const u8) s.buf[0..s.len] else s;
         return p;
     }
 
-    fn layoutFlexWith(f: *Frame, font: anytype, fx: *Flex, comptime opts: FlexOptions) void {
-        const t = f.tree();
-        const tx = f.texts();
-        t.seal(0);
-        std.debug.assert(fx.c.aspect.len >= simd.rows(t.cap));
-        // Nothing kept: the finalize below takes the complete pass too.
-        f.ctx.memos.kept_len = 0;
-        font.measure(tx);
-        // ponytail: Mono reports no ascent, so text baselines sit at the run's bottom edge.
-        @memset(fx.c.text_has, 0);
-        layout.prepare(t);
-        layout.applyText(t, tx, .x);
-        layout.fitFlexOpts(t, fx, .x, opts);
-        layout.resolveFlex(t, fx, .x, f.in.viewport[0]);
-        @import("../layout/wrap.zig").wrapOpts(t, fx, opts);
-        layout.textAvail(t, tx);
-        font.wrap(tx);
-        layout.applyText(t, tx, .y);
-        layout.fitFlexOpts(t, fx, .y, opts);
-        layout.resolveFlex(t, fx, .y, f.in.viewport[1]);
-        layout.placeFlexOpts(t, fx, opts);
-        f.finalizeLayout(.{}) catch unreachable;
-        for (0..t.len) |i| fx.set(@intCast(i), &.{});
-    }
-
-    /// Caller-owned side tables for `endSides`, each null when the frame uses none. Each is
-    /// filled while the frame builds and reset after it, so every frame states its own rows.
-    pub const Sides = struct {
-        /// Grids: `gs.declare` after opening a grid node, and `gs.place(k,
-        /// @intCast(f.tree().len), item)` before pushing each of its children, which float
-        /// (`.float = true`).
-        grids: ?*grid.Grids = null,
-        /// Anchored floating nodes (`an.place(node, p, viewport)`), moved after placement.
-        anchors: ?*overlay.Anchors = null,
-        /// Sticky nodes (`st.push`), held at their scroller's edge after placement.
-        sticky: ?*scroll.Sticky = null,
-        /// Stacking layers (`ly.c.own[node] = z`): the frame paints in layer order.
-        layers: ?*overlay.Layers = null,
-        /// Flex rules, as `endFlex` takes them, laid out around and inside the grids.
-        flex: ?*Flex = null,
-    };
-
-    /// `end` with the side tables in `sides`. `font` is a `Mono`, or a `MonoParagraphs` for
-    /// paragraph styles and decorations as `endParagraphs` takes them. A frame without side
-    /// tables calls `end`.
-    pub fn endSides(f: *Frame, font: anytype, sides: Sides) Output {
-        f.layoutSides(font, sides);
-        return f.finishSides(font, sides);
-    }
-
-    /// The layout half of `endSides`: `grid.run`'s passes when there are grids, else
-    /// `layout.run`'s (with flex rules, `runFlex`'s), with the font's measure and wrap; then
-    /// the anchors and the sticky nodes.
-    pub fn layoutSides(f: *Frame, font: anytype, sides: Sides) void {
-        f.layoutSidesOpts(font, sides, .{});
-    }
-
-    /// `layoutSides` with the flex features of `opts` compiled in (`layoutFlexOpts`).
-    pub fn layoutSidesOpts(f: *Frame, font: anytype, sides: Sides, comptime opts: FlexOptions) void {
-        if (comptime isParagraphs(@TypeOf(font))) f.layoutSidesWith(f.withStrings(font), sides, opts) else f.layoutSidesWith(font, sides, opts);
-    }
-
-    /// The paint half of `endSides`: in layer order when `sides.layers` is given, then a
-    /// `protocol.MonoParagraphsOf` font's decorations.
-    pub fn finishSides(f: *Frame, font: anytype, sides: Sides) Output {
-        const out = if (sides.layers) |ly| f.finishLayered(ly) else f.finish();
-        if (comptime isParagraphs(@TypeOf(font))) f.withStrings(font).decorate(&f.ctx.draw, f.texts());
-        return out;
-    }
-
-    fn layoutSidesWith(f: *Frame, font: anytype, sides: Sides, comptime opts: FlexOptions) void {
-        const t = f.tree();
-        const tx = f.texts();
-        t.seal(0);
-        f.ctx.memos.kept_len = 0;
-        font.measure(tx);
-        if (sides.flex) |fx| {
-            std.debug.assert(fx.c.aspect.len >= simd.rows(t.cap));
-            @memset(fx.c.text_has, 0);
-        }
-        layout.prepare(t);
-        layout.applyText(t, tx, .x);
-        inline for (.{ types.Axis.x, types.Axis.y }) |axis| {
-            const a = @backingInt(axis);
-            if (axis == .y) {
-                layout.textAvail(t, tx);
-                font.wrap(tx);
-                layout.applyText(t, tx, .y);
-            }
-            if (sides.grids) |gs| {
-                if (axis == .x) grid.autoPlace(gs);
-                if (sides.flex) |fx| {
-                    grid.fitWithOpts(t, gs, fx, axis, opts);
-                    grid.resolveWith(t, gs, fx, axis, f.in.viewport[a]);
-                } else {
-                    grid.fit(t, gs, axis);
-                    grid.resolve(t, gs, axis, f.in.viewport[a]);
-                }
-            } else if (sides.flex) |fx| {
-                layout.fitFlexOpts(t, fx, axis, opts);
-                layout.resolveFlex(t, fx, axis, f.in.viewport[a]);
-            } else {
-                layout.fit(t, axis);
-                layout.resolve(t, axis, f.in.viewport[a]);
-            }
-            if (axis == .x) if (sides.flex) |fx| @import("../layout/wrap.zig").wrapOpts(t, fx, opts);
-        }
-        if (sides.flex) |fx| layout.placeFlexOpts(t, fx, opts) else layout.place(t);
-        if (sides.anchors) |an| overlay.anchor(t, an, .{ .x1 = f.in.viewport[0], .y1 = f.in.viewport[1] });
-        if (sides.sticky) |st| scroll.stick(t, st);
-        f.finalizeLayout(.{}) catch unreachable;
-        if (sides.grids) |gs| gs.reset();
-        if (sides.anchors) |an| an.reset();
-        if (sides.sticky) |st| st.reset();
-        if (sides.flex) |fx| for (0..t.len) |i| fx.set(@intCast(i), &.{});
-    }
-
-    /// `endSides` with grids only.
-    pub fn endGrid(f: *Frame, font: Mono, gs: *grid.Grids) Output {
-        return f.endSides(font, .{ .grids = gs });
-    }
-
-    /// `layoutSides` with grids only.
-    pub fn layoutGrid(f: *Frame, font: Mono, gs: *grid.Grids) void {
-        f.layoutSides(font, .{ .grids = gs });
-    }
-
-    /// A frame on a caller-selected device grid; no second arrangement or finalization pass.
-    pub fn endRounded(f: *Frame, font: Mono, options: rounding.Options) error{InvalidScale}!Output {
-        try f.layoutRounded(font, options);
-        return f.finish();
-    }
-
-    pub fn layoutRounded(f: *Frame, font: Mono, options: rounding.Options) error{InvalidScale}!void {
-        try options.validate();
-        f.arrangeWith(font);
-        try f.finalizeLayout(options);
-    }
-
-    /// Measure and place, leaving original fractional positions available for explicit RTL,
-    /// grid, sticky or custom placement passes. Call finalizeLayout before finish.
-    pub fn arrangeWith(f: *Frame, font: Mono) void {
-        f.arrange(font);
-    }
-
-    /// `arrangeWith` for any font of the text protocol (`Mono`, `MonoParagraphs`).
-    fn arrange(f: *Frame, font: anytype) void {
-        const t = f.tree();
-        const tx = f.texts();
-        t.seal(0);
-        font.measure(tx);
+    fn arrangePlain(f: *Frame, t: *Tree, tx: *Texts, font: anytype) void {
         // Subtrees `reuse` copied behind a relayout boundary are not laid out again (with none,
         // each call is its `layout` form). A tree that ran out of rows may have lost them.
         const m = &f.ctx.memos;
@@ -730,7 +602,7 @@ pub const Frame = struct {
         const lv = &f.ctx.levels;
         if (kept.len == 0) levels.build(t, lv);
         resolve(t, lv, .x, f.in.viewport[0], kept);
-        layout.textAvail(t, tx);
+        passes.textAvail(t, tx);
         font.wrap(tx);
         incremental.applyTextKept(t, tx, .y, kept);
         incremental.fitKept(t, .y, kept);
@@ -739,89 +611,62 @@ pub const Frame = struct {
         if (t.wide) runs.place(t) else incremental.placeKept(t, kept);
     }
 
-    /// Apply layout transitions after all placement passes, then snap, transform and clip.
-    /// Calling this once preserves FLIP's comparison with the previous final arrangement.
-    pub fn finalizeLayout(f: *Frame, options: rounding.Options) error{InvalidScale}!void {
-        try options.validate();
+    fn arrangeSided(f: *Frame, font: anytype, with: anytype) void {
+        const W = @TypeOf(with);
+        const fx: ?*Flex = if (comptime @hasField(W, "flex")) with.flex else null;
+        const opts: FlexOptions = comptime if (@hasField(W, "flex_options"))
+            with.flex_options
+        else
+            .{};
         const t = f.tree();
-        if (!f.ctx.settings.reduced_motion) f.ctx.motion = @max(f.ctx.motion, flip.apply(t, f.prevTree(), &f.ctx.flips, &f.ctx.anims, f.ctx.frame));
-        // The copied interiors already contain finalized columns. Ancestor clip changes or
-        // fractional movement invalidate that shortcut; FLIP can edit descendant positions
-        // after placement, so its frames retain the complete reference pass. The shortcut is
-        // the default grid's: any other rounding takes the complete pass.
-        // ponytail: assumes last frame used the default grid too; track the previous options
-        // if an app alternates end and endRounded on reused subtrees.
-        const m = &f.ctx.memos;
-        const kept = m.kept[0..simd.selU(t.overflow, 0, m.kept_len)];
-        if (f.ctx.flips.len == 0 and std.meta.eql(options, rounding.Options{})) {
-            incremental.finalizeKept(t, f.prevTree(), kept, m.kept_source[0..kept.len]);
+        const tx = f.texts();
+        if (fx) |x| {
+            std.debug.assert(x.c.aspect.len >= simd.rows(t.cap));
+            @memset(x.c.text_has, 0);
+        }
+        passes.prepare(t);
+        passes.applyText(t, tx, .x);
+        inline for (.{ Axis.x, Axis.y }) |axis| {
+            if (axis == .y) {
+                passes.textAvail(t, tx);
+                font.wrap(tx);
+                passes.applyText(t, tx, .y);
+            }
+            f.fitResolve(axis, with, opts);
+            if (axis == .x) if (fx) |x| @import("../layout/wrap.zig").wrapOpts(t, x, opts);
+        }
+        if (fx) |x| passes.placeFlexOpts(t, x, opts) else passes.place(t);
+    }
+
+    fn fitResolve(f: *Frame, comptime axis: Axis, with: anytype, comptime opts: FlexOptions) void {
+        const W = @TypeOf(with);
+        const fx: ?*Flex = if (comptime @hasField(W, "flex")) with.flex else null;
+        const gs: ?*grid.Grids = if (comptime @hasField(W, "grids")) with.grids else null;
+        const t = f.tree();
+        const viewport = f.in.viewport[@backingInt(axis)];
+        if (gs) |g| {
+            std.debug.assert(g.len <= g.cap.grids);
+            if (axis == .x) grid.autoPlace(g);
+            if (fx) |x| {
+                grid.fitWithOpts(t, g, x, axis, opts);
+                grid.resolveWith(t, g, x, axis, viewport);
+            } else {
+                grid.fit(t, g, axis);
+                grid.resolve(t, g, axis, viewport);
+            }
+        } else if (fx) |x| {
+            passes.fitFlexOpts(t, x, axis, opts);
+            passes.resolveFlex(t, x, axis, viewport);
         } else {
-            try layout.finalizeWith(t, options);
+            passes.fit(t, axis);
+            passes.resolve(t, axis, viewport);
         }
     }
 
-    /// Font-backed counterpart of `end`. The caller owns the shapers, paragraph options,
-    /// glyph/line scratch and one ascent row per text. `stack.paragraph` and `stack.quads`
-    /// use these same options when the host draws the resulting runs. Copy these public
-    /// passes to insert a custom layout, grid or baseline pass at either measurement point.
-    /// A scratch overflow is reported in Output.status.texts as well as stack.overflow.
-    pub fn endText(f: *Frame, stack: *TextStack, ascent: []f32) Output {
-        f.layoutText(stack, ascent);
-        return f.finish();
-    }
-
-    /// Font-backed measurement and arrangement only, the public half of endText.
-    /// `endText` over styled runs (`protocol.Styled`: the paragraph styles, decorations and
-    /// spans `endParagraphs` gives `Mono`), for a real shaper: `stack.style` points the stack
-    /// at them through the caller's `rows`, and `stack.decorate` paints the decorations after
-    /// the runs, laid out again in `rects` scratch (at least the glyph rows). Styles that do
-    /// not fit the rows are dropped (`stack.overflow`) and the runs drawn plain.
-    pub fn endTextStyled(f: *Frame, stack: *TextStack, ascent: []f32, s: protocol.Styled, rows: text_stack.StyledRows, rects: []types.Rect) Output {
-        stack.style(f.texts(), s, rows) catch {
-            stack.overflow = true;
-            stack.paragraphs = &.{};
-            stack.rich = &.{};
-        };
-        f.layoutText(stack, ascent);
-        const out = f.finish();
-        stack.decorate(f.texts(), &f.ctx.strings[f.ctx.cur], s, &f.ctx.draw, rects);
-        return out;
-    }
-
-    pub fn layoutText(f: *Frame, stack: *TextStack, ascent: []f32) void {
-        f.arrangeText(stack, ascent);
-        f.finalizeLayout(.{}) catch unreachable;
-    }
-
-    pub fn endTextRounded(f: *Frame, stack: *TextStack, ascent: []f32, options: rounding.Options) error{InvalidScale}!Output {
-        try f.layoutTextRounded(stack, ascent, options);
-        return f.finish();
-    }
-
-    pub fn layoutTextRounded(f: *Frame, stack: *TextStack, ascent: []f32, options: rounding.Options) error{InvalidScale}!void {
-        try options.validate();
-        f.arrangeText(stack, ascent);
-        try f.finalizeLayout(options);
-    }
-
-    /// Font-backed measurement and placement before caller passes and finalizeLayout.
-    pub fn arrangeText(f: *Frame, stack: *TextStack, ascent: []f32) void {
+    fn recordShaped(f: *Frame, stack: *TextStack) void {
         const t = f.tree();
         const tx = f.texts();
         const strings = &f.ctx.strings[f.ctx.cur];
-        t.seal(0);
-        stack.overflow = false;
-        stack.measure(tx, strings, ascent);
-        layout.prepare(t);
-        layout.applyText(t, tx, .x);
-        layout.fit(t, .x);
-        layout.resolve(t, .x, f.in.viewport[0]);
-        layout.textAvail(t, tx);
-        stack.wrap(tx, strings, ascent);
-        layout.applyText(t, tx, .y);
-        layout.fit(t, .y);
-        layout.resolve(t, .y, f.in.viewport[1]);
-        layout.place(t);
         if (f.ctx.kept) |k| {
             const laid: @import("kept.zig").Laid = .{
                 .tx = tx,
@@ -837,7 +682,42 @@ pub const Frame = struct {
         tx.overflow = tx.overflow or stack.overflow;
     }
 
-    /// Paint and bookkeeping only, for callers who ran layout themselves.
+    fn finishPlacement(f: *Frame, with: anytype) void {
+        const W = @TypeOf(with);
+        const fx: ?*Flex = if (comptime @hasField(W, "flex")) with.flex else null;
+        const gs: ?*grid.Grids = if (comptime @hasField(W, "grids")) with.grids else null;
+        const an: ?*overlay.Anchors = if (comptime @hasField(W, "anchors")) with.anchors else null;
+        const st: ?*scroll.Sticky = if (comptime @hasField(W, "sticky")) with.sticky else null;
+        const t = f.tree();
+        if (an) |a| overlay.anchor(t, a, .{ .x1 = f.in.viewport[0], .y1 = f.in.viewport[1] });
+        if (st) |s| scroll.stick(t, s);
+        if (gs) |g| g.reset();
+        if (an) |a| a.reset();
+        if (st) |s| s.reset();
+        if (fx) |x| for (0..t.len) |i| x.set(@intCast(i), &.{});
+    }
+
+    /// Apply layout transitions after all placement passes, then snap, transform and clip.
+    /// Calling this once preserves FLIP's comparison with the previous final arrangement.
+    pub fn finalizeLayout(f: *Frame, options: rounding.Options) error{InvalidScale}!void {
+        try options.validate();
+        const t = f.tree();
+        if (!f.ctx.settings.reduced_motion) f.ctx.motion = @max(f.ctx.motion, flip.apply(t, f.prevTree(), &f.ctx.flips, &f.ctx.anims, f.ctx.frame));
+        // The copied interiors already contain finalized columns. Ancestor clip changes or
+        // fractional movement invalidate that shortcut; FLIP can edit descendant positions
+        // after placement, so its frames retain the complete reference pass. The shortcut is
+        // the default grid's: any other rounding takes the complete pass.
+        // ponytail: assumes last frame used the default grid too; track the previous options
+        // if an app alternates rounding grids on reused subtrees.
+        const m = &f.ctx.memos;
+        const kept = m.kept[0..simd.selU(t.overflow, 0, m.kept_len)];
+        if (f.ctx.flips.len == 0 and std.meta.eql(options, rounding.Options{})) {
+            incremental.finalizeKept(t, f.prevTree(), kept, m.kept_source[0..kept.len]);
+        } else {
+            try passes.finalizeWith(t, options);
+        }
+    }
+
     /// `finish`, painting in the stacking-layer order of `layers`, whose rows go back to layer
     /// 0 afterwards.
     // ponytail: a copy of `finish`. Folding the two into one function, even an inline one,
@@ -880,7 +760,8 @@ pub const Frame = struct {
         };
     }
 
-    pub fn finish(f: *Frame) Output {
+    /// Paint and bookkeeping only, for callers who ran layout themselves.
+    fn finishPlain(f: *Frame) Output {
         const ctx = f.ctx;
         const t = f.tree();
         const tx = f.texts();
@@ -917,6 +798,50 @@ pub const Frame = struct {
     }
 };
 
+const option_names = [_][]const u8{
+    "text",   "flex",   "flex_options", "grids",    "anchors",
+    "sticky", "layers", "directions",   "rounding",
+};
+
+/// Stops compilation on an option `Frame.end` does not know, so a misspelt one is not
+/// silently ignored, and on a font passed bare.
+fn checkOptions(comptime W: type) void {
+    if (@typeInfo(W) != .@"struct") @compileError(
+        "Frame.end takes named options, such as .{} or .{ .text = font }; found " ++ @typeName(W),
+    );
+    if (@hasDecl(W, "measure")) @compileError(
+        "Frame.end takes named options: pass the font as .{ .text = font }",
+    );
+    for (@typeInfo(W).@"struct".field_names) |name| {
+        var known = false;
+        for (option_names) |o| known = known or std.mem.eql(u8, name, o);
+        if (!known) @compileError("Frame.end: unknown option '" ++ name ++
+            "'\n(options: text, flex, flex_options, grids, anchors, sticky, layers, " ++
+            "directions, rounding)");
+    }
+}
+
+/// What `end` and `layout` return for the options `W`: `T`, or an error union when an
+/// option that can fail is named (`rounding`: `InvalidScale`; `directions`: `NoSpace`).
+fn Result(comptime W: type, comptime T: type) type {
+    checkOptions(W);
+    const E = (if (@hasField(W, "rounding")) error{InvalidScale} else error{}) ||
+        (if (@hasField(W, "directions")) error{NoSpace} else error{});
+    return if (E == error{}) T else E!T;
+}
+
+fn Arranged(comptime W: type) type {
+    checkOptions(W);
+    return if (@hasField(W, "directions")) error{NoSpace}!void else void;
+}
+
+fn directionsFit(d: *const rtl.Rtl, nodes: usize) bool {
+    inline for (@typeInfo(rtl.Rtl.Columns).@"struct".field_names) |name| {
+        if (@field(d.c, name).len < nodes) return false;
+    }
+    return true;
+}
+
 /// `incremental.resolveKept`, or `levels.resolve` (`lv` built) when nothing is kept. One
 /// branch per frame.
 pub fn resolve(t: *Tree, lv: *const levels.Levels, axis: types.Axis, viewport: f32, kept: []const u32) void {
@@ -951,7 +876,7 @@ fn Fixture(comptime limits: @import("context.zig").Limits) type {
     };
 }
 
-test "endTextStyled: paragraph styles, spans and decorations reach a real shaper" {
+test "end with a styled stack font: paragraph styles, spans and decorations reach a real shaper" {
     const golden = @import("../text/layout/golden.zig");
     const shape = @import("../text/shape/shape.zig");
     const lines = @import("../text/layout/lines.zig");
@@ -990,7 +915,7 @@ test "endTextStyled: paragraph styles, spans and decorations reach a real shaper
     _ = frame.text("AVTa", .{ .px = 20 });
     _ = frame.text("AVTa", .{ .px = 20 });
     frame.close();
-    const plain = frame.endText(&stack, &ascent).tree;
+    const plain = frame.end(.{ .text = stack.font(&ascent) }).tree;
     const plain_w = plain.rect(3).w();
     const plain_h = plain.rect(2).h();
     frame = ctx.begin(&input);
@@ -998,7 +923,7 @@ test "endTextStyled: paragraph styles, spans and decorations reach a real shaper
     const tall = frame.text("AVTa", .{ .px = 20 });
     const mixed = frame.text("AVTa", .{ .px = 20 });
     frame.close();
-    const out = frame.endTextStyled(&stack, &ascent, styled, rows, &rects);
+    const out = frame.end(.{ .text = stack.styledFont(&ascent, styled, rows, &rects) });
     try testing.expect(!stack.overflow);
     try testing.expectEqual(@as(f32, 30), out.tree.rect(tall.ix()).h());
     try testing.expect(plain_h != 30);
@@ -1023,7 +948,7 @@ test "endTextStyled: paragraph styles, spans and decorations reach a real shaper
     try testing.expect(struck);
 }
 
-test "endText consumes real paragraph metrics in an ordinary frame" {
+test "end with a stack font consumes real paragraph metrics in an ordinary frame" {
     const golden = @import("../text/layout/golden.zig");
     const shape = @import("../text/shape/shape.zig");
     const face = try @import("../text/font/opentype.zig").Face.parse(golden.font, 0);
@@ -1046,11 +971,114 @@ test "endText consumes real paragraph metrics in an ordinary frame" {
     _ = frame.open(.none, .{ .size = .{ .px(80), .fit }, .transform = .{ 1, 0, 0, 1, 5, 7 } });
     const label = frame.text("one two three four five six", .{ .px = 20, .wrap = true });
     frame.close();
-    const output = frame.endText(&stack, &ascent);
+    const output = frame.end(.{ .text = stack.font(&ascent) });
     try testing.expect(!output.status.texts);
     try testing.expectEqual(@as(f32, 60), output.tree.rect(label.ix()).h());
     try testing.expectEqual([6]f32{ 1, 0, 0, 1, 5, 7 }, output.draw.runs[0].xform);
     try testing.expect(ascent[0] > 0);
+}
+
+test "end: a real shaper with grids, the combination the old entry points lacked" {
+    const golden = @import("../text/layout/golden.zig");
+    const shape = @import("../text/shape/shape.zig");
+    const face = try @import("../text/font/opentype.zig").Face.parse(golden.font, 0);
+    const shapers = [_]shape.Shaper{.init(face)};
+    var para: golden.Para = .{};
+    para.bind();
+    var cols: golden.RunCols = .{};
+    var stack: TextStack = .{ .shapers = &shapers, .run = cols.run(), .g = para.g, .l = para.l };
+    var ascent: [2]f32 = undefined;
+
+    const Fx = Fixture(.{ .nodes = 16, .texts = 2, .customs = 1, .strings = 32, .depth = 4 });
+    var ctx = try Fx.context();
+    const cap: grid.Grids.Capacity = .{ .grids = 1, .tracks = 4, .items = 2, .cells = 4 };
+    var storage: [16 * 1024]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &storage };
+    var gs = grid.Grids.init(&carver, cap);
+    const decl: grid.Decl = .{ .columns = &.{ .fit, .fit } };
+    const in: Input = .{ .viewport = .{ 300, 100 } };
+    var mono_widths: [2]f32 = undefined;
+    for ([_]bool{ false, true }) |shaped| {
+        var f = ctx.begin(&in);
+        const g = f.open(.none, .{});
+        const k = gs.declare(g.ix(), decl, grid.implicitTracks(decl, &.{ .{}, .{} }));
+        var leaves: [2]Node = undefined;
+        for (&leaves, [_][]const u8{ "AVTa", "iii" }) |*leaf, str| {
+            _ = gs.place(k, f.tree().len, .{});
+            leaf.* = f.textStyled(str, .{ .px = 20 }, .{ .float = true });
+        }
+        f.close();
+        const out = if (shaped)
+            f.end(.{ .text = stack.font(&ascent), .grids = &gs })
+        else
+            f.end(.{ .grids = &gs });
+        try testing.expect(!out.status.texts);
+        const first = out.tree.rect(leaves[0].ix());
+        const second = out.tree.rect(leaves[1].ix());
+        try testing.expect(second.x0 >= first.x1);
+        for (&mono_widths, [2]f32{ first.w(), second.w() }) |*mono, width| {
+            if (shaped) try testing.expect(width != mono.*) else mono.* = width;
+        }
+    }
+}
+
+test "end: rounding and directions make the result an error union, nothing else does" {
+    const Fx = Fixture(.{ .nodes = 8, .texts = 1, .customs = 1, .strings = 16, .depth = 4 });
+    var ctx = try Fx.context();
+    var f = ctx.begin(&.{});
+    const grid_options = rounding.Options{};
+    const dirs: ?*rtl.Rtl = null;
+    comptime {
+        std.debug.assert(@TypeOf(f.end(.{})) == Output);
+        std.debug.assert(@TypeOf(f.end(.{ .rounding = grid_options })) ==
+            error{InvalidScale}!Output);
+        std.debug.assert(@TypeOf(f.end(.{ .directions = dirs })) == error{NoSpace}!Output);
+        std.debug.assert(@TypeOf(f.end(.{ .rounding = grid_options, .directions = dirs })) ==
+            error{ InvalidScale, NoSpace }!Output);
+    }
+    const invalid = rounding.Options{ .scale = 0 };
+    try testing.expectError(error.InvalidScale, f.end(.{ .rounding = invalid }));
+    var empty: rtl.Rtl = .{ .c = undefined };
+    inline for (@typeInfo(rtl.Rtl.Columns).@"struct".field_names) |name|
+        @field(empty.c, name) = &.{};
+    try testing.expectError(error.NoSpace, f.end(.{ .directions = &empty }));
+    var buf: [16 * 1024]u8 align(mem.column_align) = undefined;
+    var c: mem.Carver = .{ .buf = &buf };
+    var fx = Flex.init(&c, 8);
+    _ = try f.end(.{
+        .directions = dirs,
+        .flex = &fx,
+        .flex_options = FlexOptions{ .line_baseline = true },
+    });
+}
+
+test "arrange, finalizeLayout, finish: equal to end" {
+    const limits = @import("context.zig").Limits{
+        .nodes = 8,
+        .texts = 1,
+        .customs = 1,
+        .strings = 16,
+        .depth = 4,
+    };
+    var buffers: [2][Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    var contexts: [2]Context = undefined;
+    var outputs: [2]Output = undefined;
+    const in: Input = .{ .viewport = .{ 200, 100 } };
+    for (&contexts, &buffers, &outputs, 0..) |*ctx, *buf, *out, i| {
+        ctx.* = try Context.init(buf, limits);
+        var f = ctx.begin(&in);
+        _ = f.open(.none, .{ .pad = @splat(3.5), .fill = .rgb(20, 40, 60) });
+        _ = f.text("same frame", .{});
+        f.close();
+        if (i == 0) {
+            out.* = f.end(.{});
+        } else {
+            f.arrange(.{});
+            try f.finalizeLayout(.{});
+            out.* = f.finish(.{});
+        }
+    }
+    try testing.expect(@import("../widgets/base.zig").sameDraw(outputs[0].draw, outputs[1].draw));
 }
 
 test "open, close, leaf: children nest under the open node, in depth-first rows" {
@@ -1290,7 +1318,7 @@ fn twoButtons(f: *Frame) [2]Response {
     f.setFill(b, .rgb(1, 2, 3));
     f.close();
     f.tree().seal(0);
-    layout.run(f.tree(), f.texts(), f.in.viewport);
+    passes.run(f.tree(), f.texts(), f.in.viewport);
     return .{ ra, rb };
 }
 
@@ -1358,7 +1386,7 @@ test "end: the tier-0 pass sequence, then paint; equal to running layout and fin
     const view = f.custom(.from("view"), .{ .size = .{ .fill, .fill } }, 7);
     // Unbalanced on purpose: end seals the root anyway.
     _ = f.open(.none, .{});
-    const out = f.end(.{ .advance = 0.5, .line = 1.2 });
+    const out = f.end(.{ .text = Mono{ .advance = 0.5, .line = 1.2 } });
 
     const t = out.tree;
     try testing.expectEqual(f.tree(), t);
@@ -1387,18 +1415,18 @@ test "end: the tier-0 pass sequence, then paint; equal to running layout and fin
     const font: Mono = .{ .advance = 0.5, .line = 1.2 };
     font.measure(f.texts());
     f.tree().seal(0);
-    layout.prepare(f.tree());
-    layout.applyText(f.tree(), f.texts(), .x);
-    layout.fit(f.tree(), .x);
-    layout.resolve(f.tree(), .x, 400);
-    layout.textAvail(f.tree(), f.texts());
+    passes.prepare(f.tree());
+    passes.applyText(f.tree(), f.texts(), .x);
+    passes.fit(f.tree(), .x);
+    passes.resolve(f.tree(), .x, 400);
+    passes.textAvail(f.tree(), f.texts());
     font.wrap(f.texts());
-    layout.applyText(f.tree(), f.texts(), .y);
-    layout.fit(f.tree(), .y);
-    layout.resolve(f.tree(), .y, 300);
-    layout.place(f.tree());
-    layout.finalize(f.tree());
-    const again = f.finish();
+    passes.applyText(f.tree(), f.texts(), .y);
+    passes.fit(f.tree(), .y);
+    passes.resolve(f.tree(), .y, 300);
+    passes.place(f.tree());
+    passes.finalize(f.tree());
+    const again = f.finish(.{});
     try testing.expectEqual(Rect{ .x0 = 10, .y0 = 10, .x1 = 110, .y1 = 34 }, again.tree.rect(para.ix()));
     try testing.expectEqual(@as(u32, 3), again.draw.cmd_len);
     // Nothing changed and nothing moves: sleep until the next event.
@@ -1465,42 +1493,42 @@ test "wake: long press and hover intent wake the host when they fall due, once" 
     var in: Input = .{ .viewport = .{ 200, 100 } };
     var f = ctx.begin(&in);
     _ = twoButtons(&f);
-    _ = f.finish();
+    _ = f.finish(.{});
     f = ctx.begin(&in);
     _ = twoButtons(&f);
-    try testing.expectEqual(types.inf, f.finish().wake);
+    try testing.expectEqual(types.inf, f.finish(.{}).wake);
 
     // Pointer comes to rest on "a" at t = 1: hover intent is due at 1.5.
     in.pointer = .{ 20, 20 };
     in.time = 1;
     f = ctx.begin(&in);
     _ = twoButtons(&f);
-    try testing.expectEqual(@as(f32, 0), f.finish().wake); // settle frame
+    try testing.expectEqual(@as(f32, 0), f.finish(.{}).wake); // settle frame
     in.time = 1.2;
     f = ctx.begin(&in);
     _ = twoButtons(&f);
-    try testing.expectApproxEqAbs(@as(f32, 0.3), f.finish().wake, 1e-4);
+    try testing.expectApproxEqAbs(@as(f32, 0.3), f.finish(.{}).wake, 1e-4);
     in.time = 1.5;
     f = ctx.begin(&in);
     _ = twoButtons(&f);
     try testing.expectEqual(@backingInt(Id.from("a")), ctx.inter.hover_intent);
-    try testing.expectEqual(types.inf, f.finish().wake);
+    try testing.expectEqual(types.inf, f.finish(.{}).wake);
 
     // Press at t = 2: the long press is due at 2.5, then nothing is pending.
     in.buttons.left = true;
     in.time = 2;
     f = ctx.begin(&in);
     _ = twoButtons(&f);
-    try testing.expectEqual(@as(f32, 0), f.finish().wake);
+    try testing.expectEqual(@as(f32, 0), f.finish(.{}).wake);
     in.time = 2.1;
     f = ctx.begin(&in);
     _ = twoButtons(&f);
-    try testing.expectApproxEqAbs(@as(f32, 0.4), f.finish().wake, 1e-4);
+    try testing.expectApproxEqAbs(@as(f32, 0.4), f.finish(.{}).wake, 1e-4);
     in.time = 2.6;
     f = ctx.begin(&in);
     _ = twoButtons(&f);
     try testing.expectEqual(@backingInt(Id.from("a")), ctx.inter.long_pressed);
-    try testing.expectEqual(types.inf, f.finish().wake);
+    try testing.expectEqual(types.inf, f.finish(.{}).wake);
 }
 
 test "limits: a frame past every limit at once reports it and never crashes" {
