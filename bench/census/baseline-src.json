@@ -295,9 +295,9 @@
     "short_fwd": 0
   },
   "p_reuse": {
-    "back": 30,
-    "jcc": 67,
-    "short_fwd": 6
+    "back": 26,
+    "jcc": 60,
+    "short_fwd": 8
   },
   "p_runs_fit": {
     "back": 2,

@@ -177,28 +177,35 @@ pub fn reuse(f: *Frame, id: Id, deps: []const Signal) bool {
 }
 
 /// The insertion ranks of `low` and `high` in a column of owners, ascending (duplicates
-/// allowed): one binary search each, O(log len) per call whatever the frame holds.
-inline fn rangeRanks(nodes: []const u32, len: u32, low: u32, high: u32) [2]u32 {
-    return .{ lowerBound(nodes, len, low), lowerBound(nodes, len, high) };
-}
-
-/// Number of values of the ascending `col[0..len]` below `bound`. Each probe is a select, so
-/// the only jump is the loop's own.
-fn lowerBound(col: []const u32, len: u32, bound: u32) u32 {
-    var lo: u32 = 0;
+/// allowed): O(log len) per call whatever the frame holds. Both searches halve the same length,
+/// so they run in one loop as two independent load-compare-select chains that overlap, instead
+/// of one chain twice as long.
+fn rangeRanks(nodes: []const u32, len: u32, low: u32, high: u32) [2]u32 {
+    std.debug.assert(len <= nodes.len);
+    var lo_a: u32 = 0;
+    var lo_b: u32 = 0;
     var n = len;
+    // Bounded by len: n at least halves each pass (log2 len passes), whatever the column holds.
     while (n > 1) {
         const half = n / 2;
-        // Unpredictable: the compiler keeps the select a cmov (docs/CHECKS.md section 2).
-        if (col[lo + half - 1] < bound) {
+        // Unpredictable: the compiler keeps each select a cmov (docs/CHECKS.md section 2).
+        if (nodes[lo_a + half - 1] < low) {
             @branchHint(.unpredictable);
-            lo += half;
+            lo_a += half;
+        }
+        if (nodes[lo_b + half - 1] < high) {
+            @branchHint(.unpredictable);
+            lo_b += half;
         }
         n -= half;
     }
-    // One candidate left, or none for an empty column (whose row 0 is read and ignored).
-    std.debug.assert(lo + n <= len);
-    return lo + @intFromBool(andB(n == 1, col[lo] < bound));
+    // One candidate left each, or none for an empty column (whose row 0 is read and ignored).
+    std.debug.assert(lo_a + n <= len);
+    const one = n == 1;
+    return .{
+        lo_a + @intFromBool(andB(one, nodes[lo_a] < low)),
+        lo_b + @intFromBool(andB(one, nodes[lo_b] < high)),
+    };
 }
 
 /// Appends last frame's rows [a, b) of the tree, `ks` of the texts, `cs` of the customs and
@@ -413,11 +420,16 @@ test "reuse range ranks match independent ranks with duplicate owners and partia
     for (nodes[0..33], 0..) |*node, i| node.* = @intCast(i / 3);
     for (0..34) |n| {
         const len: u32 = @intCast(n);
-        for ([_][2]u32{ .{ 0, 0 }, .{ 0, 4 }, .{ 2, 7 }, .{ 10, 11 }, .{ 11, none } }) |bounds| {
-            const got = rangeRanks(&nodes, len, bounds[0], bounds[1]);
-            try testing.expectEqual(simd.rank(&nodes, len, bounds[0]), got[0]);
-            try testing.expectEqual(simd.rank(&nodes, len, bounds[1]), got[1]);
-        }
+        // Every pair of bounds over the owners present, below and past them (both searches of
+        // one call agree with the plain rank whichever ends first).
+        for (0..13) |low| for (low..14) |high| {
+            const lh: [2]u32 = .{ @intCast(low), @intCast(high) };
+            const got = rangeRanks(&nodes, len, lh[0], lh[1]);
+            try testing.expectEqual(simd.rank(&nodes, len, lh[0]), got[0]);
+            try testing.expectEqual(simd.rank(&nodes, len, lh[1]), got[1]);
+        };
+        const past = rangeRanks(&nodes, len, 11, none);
+        try testing.expectEqual(simd.rank(&nodes, len, none), past[1]);
     }
 }
 

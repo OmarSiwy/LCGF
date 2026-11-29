@@ -195,6 +195,12 @@ jump those merges added was removed). Each remaining jump was read in the disass
   In `flip`, the nearest registered ancestor is a masked `@max` over the registrations, which LLVM
   vectorizes 16-, 4- and 1-wide: the new jumps compare trip counts. `lowerBound`'s compare is an
   `if` with `@branchHint(.unpredictable)` (a `selU` compiled to `jb`), so it stays a cmov.
+- Then `p_reuse` jcc 67 -> 60, back 30 -> 26, short_fwd 6 -> 8: `rangeRanks` runs its two searches
+  in one loop (two independent load-compare-cmov chains, one back edge); the two new short forward
+  jumps are `test count, 8` remainder dispatches after the subtree copy's vectorized loops, which
+  LLVM unrolls differently around the merged loop. Measured alone (ReleaseFast, x86_64_v3, core 4,
+  best of 41 runs of 4,096 random queries): 1.09x at 8 rows to 1.24x at 2,048 rows over the two
+  sequential searches.
 
 ## 3. Benchmark
 
