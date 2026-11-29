@@ -57,6 +57,8 @@ pub const Kept = struct {
     /// and where its lines and bytes are in `starts`, `tops` and `xs`.
     key: []u64,
     hash: []u64,
+    /// The width each run was broken at.
+    width: []f32,
     /// The font broke the run otherwise than its widget guessed this frame.
     moved: []bool,
     height: []f32,
@@ -102,6 +104,7 @@ pub const Kept = struct {
             .ask_per = carver.slice(u32, runs),
             .key = carver.slice(u64, runs),
             .hash = carver.slice(u64, runs),
+            .width = carver.slice(f32, runs),
             .moved = carver.slice(bool, runs),
             .height = carver.slice(f32, runs),
             .line_first = carver.slice(u32, runs),
@@ -125,7 +128,9 @@ pub const Kept = struct {
         k.ask_len += 1;
     }
 
-    /// The run kept under `key` by the last frame, while its text was `text`.
+    /// The run kept under `key` by the last frame, while its text was `text`: the run as last
+    /// frame laid it out; a run whose width changed since is moved, and the frame after it is
+    /// asked for.
     pub fn get(k: *const Kept, key: u64, text: []const u8) ?Run {
         const h = std.hash.Wyhash.hash(0, text);
         for (0..k.len) |i| {
@@ -156,6 +161,7 @@ pub const Kept = struct {
         var len: u32 = 0;
         var lines: u32 = 0;
         var bytes: u32 = 0;
+        const old_len = k.len;
         k.moved_any = false;
         defer k.ask_len = 0;
         defer k.caret_node = types.none;
@@ -170,9 +176,19 @@ pub const Kept = struct {
             if (len == k.key.len or lines + l.len > k.starts.len) continue;
             if (bytes + text.len + 1 > k.xs.len) continue;
             const i = len;
+            const h = std.hash.Wyhash.hash(0, text);
+            // Last frame's run of this key, if not yet overwritten (those from `i` on are
+            // not): the widget read it, so another width or line count moves the run.
+            const widened = for (i..old_len) |j| {
+                if (k.key[j] != key or k.hash[j] != h) continue;
+                const old = k.width[j];
+                const same = old == width or (std.math.isNan(old) and std.math.isNan(width));
+                break !same or k.line_len[j] != l.len;
+            } else false;
             k.key[i] = key;
-            k.hash[i] = std.hash.Wyhash.hash(0, text);
-            k.moved[i] = guessed(l, k.ask_lines[a], k.ask_per[a]);
+            k.hash[i] = h;
+            k.width[i] = width;
+            k.moved[i] = widened or guessed(l, k.ask_lines[a], k.ask_per[a]);
             k.moved_any = k.moved_any or k.moved[i];
             k.height[i] = @import("../text/layout/lines.zig").stackHeight(l);
             k.line_first[i] = lines;
@@ -259,4 +275,49 @@ test "lineOf: the last line starting at or before a byte" {
     try std.testing.expectEqual(@as(u32, 0), lineOf(&starts, 4));
     try std.testing.expectEqual(@as(u32, 1), lineOf(&starts, 5));
     try std.testing.expectEqual(@as(u32, 2), lineOf(&starts, 12));
+}
+
+test "a kept run read back after its width changed is moved, and a frame is asked for" {
+    const golden = @import("../text/layout/golden.zig");
+    const shape = @import("../text/shape/shape.zig");
+    const face = try @import("../text/font/opentype.zig").Face.parse(golden.font, 0);
+    const shapers = [_]shape.Shaper{.init(face)};
+    var buf: [16 * 1024]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &buf };
+    var tx: Texts = .init(&carver, 1);
+    var bytes: [64]u8 = undefined;
+    var strings: Strings = .{ .buf = &bytes };
+    const text = "one two three one two three";
+    const row = tx.push(0, strings.add(text), &.{ .px = 20, .wrap = true });
+    var p: golden.Para = .{};
+    p.bind();
+    var cols: golden.RunCols = .{};
+    var st: text_stack.Stack = .{ .shapers = &shapers, .run = cols.run(), .g = p.g, .l = p.l };
+    var k: Kept = .init(&carver, 2, 16, 64);
+    var text_of = [_]u32{row};
+    var pos: [2][1]f32 = .{ .{0}, .{0} };
+    var size: [2][1]f32 = .{ .{0}, .{0} };
+    const laid: Laid = .{
+        .tx = &tx,
+        .strings = &strings,
+        .text_of = &text_of,
+        .pos = .{ &pos[0], &pos[1] },
+        .size = .{ &size[0], &size[1] },
+    };
+    // Frame 1: the box is 100 px wide.
+    tx.c.avail[row] = 100;
+    k.ask(7, 0, null);
+    k.record(&st, laid);
+    try std.testing.expect(k.get(7, text).?.starts.len > 1);
+    // Frame 2: the box is 1000 px wide and the text is the same, so the widget reads its
+    // kept run and guesses nothing (textarea.zig `Wrap.guess` returns null).
+    tx.c.avail[row] = 1000;
+    const read = k.get(7, text).?.starts.len;
+    k.ask(7, 0, null);
+    k.record(&st, laid);
+    const laid_out = k.get(7, text).?.starts.len;
+    try std.testing.expectEqual(1, laid_out);
+    // The widget built frame 2 on 3 lines the font no longer breaks: the frame asks for one more.
+    try std.testing.expect(read != laid_out);
+    try std.testing.expect(k.moved_any);
 }

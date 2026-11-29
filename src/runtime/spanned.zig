@@ -39,9 +39,14 @@ pub const Spanned = struct {
         };
     }
 
-    /// Text row `row` takes `spans` over its base style; false when there is no room.
+    /// Text row `row` takes `spans` over its base style; false when there is no room or `row`
+    /// does not come after the last.
     pub fn add(s: *Spanned, row: u32, spans: []const protocol.Span) bool {
-        std.debug.assert(s.len == 0 or s.rows[s.len - 1] < row);
+        // Past `Limits.texts` every leaf has the last row: the later ones are drawn plain.
+        if (s.len > 0 and row <= s.rows[s.len - 1]) {
+            s.overflow = true;
+            return false;
+        }
         if (s.len == s.rows.len) {
             s.overflow = true;
             return false;

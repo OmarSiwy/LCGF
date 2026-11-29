@@ -18,6 +18,17 @@
 - `levels` carves one more row at one lane; CI tests one lane (`lanes-1`).
 - `Limits.depth` below 2 is raised to 2.
 - The row-by-row resolve computes inner sizes as the level resolve does, bit for bit.
+- A span that starts past its leaf's text (or past the part of it the frame's strings kept) is cut to the text instead of panicking.
+- A text run's glyph quads are drawn again when only its spans or paragraph style changed, so a highlight that moves over the same text no longer keeps last frame's colours.
+- A Japanese paragraph of a hundred characters or more is measured and drawn instead of coming out empty: Han, Hiragana and Katakana in one face share a run.
+- Styles dropped for want of span rows, and styled leaves past the `Spanned` rows or a full `Texts` table, are reported in `status.texts`, and a second styled leaf past a full `Texts` table no longer panics.
+- A font file whose outlines reach past the integers the rasteriser holds draws no glyph instead of panicking.
+- A text area read back after its box changed width gets the frame that lays it out again, instead of last frame's lines until the next input.
+- One styled leaf no longer takes every other run of the frame out of the kept extents: plain labels keep costing a lookup each frame.
+- Delete or Backspace with nothing to remove no longer joins the next deletion to the typing before it in one undo step.
+- End on a CRLF line stops before the CR, not between CR and LF.
+- `shape.measure` of a run longer than its scratch measures the glyphs that fit instead of the run before it.
+
 - `Frame.end` takes named options and replaces 28 ways to end a frame:
   `f.end(.{ .text = font, .flex = &fx, .grids = &gs, .anchors = &an, .sticky = &st, .layers = &ly,
   .directions = &rtl, .rounding = grid })`,

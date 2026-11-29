@@ -250,7 +250,8 @@ pub fn measure(shaper: *const Shaper, font: u16, tx: *Texts, strings: *const Str
         // Shaping is per run and reads its bytes: not a row pass, so it may skip rows.
         if (c.font[k] != font) continue;
         const text = strings.get(.{ .start = c.start[k], .bytes = c.bytes[k] });
-        shaper.shape(text, run, .{}) catch {};
+        // A run past the scratch is measured over the glyphs that fit, by their nominal advances.
+        shaper.shape(text, run, .{}) catch advances(face, run);
         const scale = c.px[k] / em;
         c.w[k] = @as(f32, @floatFromInt(width(run))) * scale;
         c.h[k] = line * scale;
@@ -398,4 +399,76 @@ test "measure fills the extents of the runs in this font" {
     try std.testing.expectApproxEqAbs(3349.0 * 20 / @as(f32, @floatFromInt(face.units_per_em)), tx.c.w[a], 1e-3);
     try std.testing.expect(tx.c.h[a] > 20);
     try std.testing.expectEqual(0, tx.c.w[b]);
+}
+
+test "measure of a run longer than the scratch measures the glyphs that fit" {
+    const mem = @import("../../core/mem.zig");
+    const s: Shaper = .init(try Face.parse(test_font, 0));
+    var buf: [8 * 1024]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &buf };
+    var tx: Texts = .init(&carver, 2);
+    var bytes: [64]u8 = undefined;
+    var strings: Strings = .{ .buf = &bytes };
+    _ = tx.push(0, strings.add("oooo"), &.{ .px = 10 });
+    _ = tx.push(1, strings.add("iiiiiiii"), &.{ .px = 10 });
+    var t: TestRun = .{};
+    // Scratch for four glyphs: row 0 fits, row 1 is twice as long.
+    var run: Run = .{
+        .glyph = t.glyph[0..4],
+        .cluster = t.cluster[0..4],
+        .advance = t.advance[0..4],
+        .x_offset = t.x_offset[0..4],
+        .y_offset = t.y_offset[0..4],
+    };
+    measure(&s, 0, &tx, &strings, &run);
+    // "Measured as far as it fits": the four i that fit, shaped alone.
+    var want: TestRun = .{};
+    var fits = want.run();
+    try s.shape("iiii", &fits, .{});
+    const scale = 10 / @as(f32, @floatFromInt(s.face.units_per_em));
+    try std.testing.expectEqual(@as(f32, @floatFromInt(width(&fits))) * scale, tx.c.w[1]);
+}
+
+test "fuzz: mutated shaping fonts through the shaper (the font fuzzer stops at the face)" {
+    var prng = std.Random.DefaultPrng.init(3);
+    const r = prng.random();
+    var buf: [test_font.len]u8 = undefined;
+    var cols: TestRun = .{};
+    var run = cols.run();
+    const interesting = [_]u32{
+        0,      1,      2,      0x7f,     0x80,        0xff,
+        0x7fff, 0x8000, 0xffff, 0x1_0000, 0x7fff_ffff, 0xffff_ffff,
+    };
+    var shaped: u32 = 0;
+    for (0..20_000) |_| {
+        @memcpy(&buf, test_font);
+        var n: usize = buf.len;
+        for (0..r.intRangeAtMost(u32, 1, 8)) |_| {
+            if (n < 4) break;
+            const at = r.uintLessThan(usize, n - 3);
+            const edge = interesting[r.uintLessThan(usize, interesting.len)];
+            const v: u32 = if (r.boolean()) edge else r.int(u32);
+            switch (r.uintLessThan(u8, 5)) {
+                0 => buf[at] ^= @as(u8, 1) << r.int(u3),
+                1 => buf[at] = @truncate(v),
+                2 => std.mem.writeInt(u16, buf[at..][0..2], @truncate(v), .big),
+                3 => std.mem.writeInt(u32, buf[at..][0..4], v, .big),
+                else => n = r.uintAtMost(usize, n),
+            }
+        }
+        const face = Face.parse(buf[0..n], 0) catch continue;
+        const s: Shaper = .init(face);
+        const texts = [_][]const u8{
+            "office fluff fi", "e\u{301}a\u{300}o\u{323}", "Ta\u{301}\u{301}ffi AV",
+        };
+        for (texts) |text| {
+            s.shape(text, &run, .{}) catch continue;
+            shaped += 1;
+            try std.testing.expect(run.len <= text.len);
+            for (run.cluster[0..run.len]) |c| try std.testing.expect(c < text.len);
+        }
+        _ = @import("../layout/decorations.zig").Metrics.of(&face, 14);
+        _ = @import("../layout/lines.zig").Metrics.of(&face, 14);
+    }
+    try std.testing.expect(shaped > 1000);
 }

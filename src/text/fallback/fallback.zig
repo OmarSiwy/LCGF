@@ -125,7 +125,8 @@ pub fn resolveClusters(chain: *const Chain, text: []const u8, runs: *Runs) error
         const common = own == .Common or own == .Inherited;
         const keep = runs.len > 0 and common and covers(&chain.faces[cur], part);
         const f = if (keep) cur else chain.pickCluster(s, part) orelse chain.pick(s, cp) orelse cur;
-        const same = runs.len > 0 and runs.face[runs.len - 1] == f and runs.script[runs.len - 1] == s;
+        const same = runs.len > 0 and runs.face[runs.len - 1] == f and
+            joins(runs.script[runs.len - 1], s);
         if (!same) {
             if (runs.len == runs.end.len) return error.NoSpace;
             runs.face[runs.len] = f;
@@ -136,6 +137,17 @@ pub fn resolveClusters(chain: *const Chain, text: []const u8, runs: *Runs) error
         cur = f;
         start = end;
     }
+}
+
+/// Han, Hiragana and Katakana mix in one Japanese line and shape alike (their
+/// Script_Extensions overlap): they share a run when they share a face.
+fn joins(a: Script, b: Script) bool {
+    const kana = struct {
+        fn is(x: Script) bool {
+            return x == .Han or x == .Hiragana or x == .Katakana;
+        }
+    };
+    return a == b or (kana.is(a) and kana.is(b));
 }
 
 fn covers(face: *const Face, text: []const u8) bool {

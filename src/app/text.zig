@@ -274,6 +274,8 @@ pub const Text = struct {
     /// `stack.font`, the stack's styles of an earlier frame dropped.
     pub fn end(t: *Text, f: *lcgf.frame.Frame) lcgf.context.Output {
         if (f.ctx.spanned) |s| if (s.len > 0) {
+            // Leaves that did not fit the rows are drawn plain: say so in `status.texts`.
+            f.texts().overflow = f.texts().overflow or s.overflow;
             const styled = s.styled(t.stack.default_paragraph);
             return f.end(.{ .text = t.stack.styledFont(t.ascent, styled, t.styled, t.rects) });
         };
@@ -496,6 +498,7 @@ pub const Text = struct {
     /// font, transform), the width layout gave it, the scale, the atlas generation and the
     /// faces. Its place in `strings` is not part of it.
     fn runKey(t: *const Text, d: *const DrawList, tx: *const Texts, k: u32, row: u32) u64 {
+        std.debug.assert(k < d.run_len);
         var run = d.runs[k];
         const bytes = d.strings[run.start..][0..run.bytes];
         run.start = 0;
@@ -507,6 +510,15 @@ pub const Text = struct {
         hash.update(std.mem.asBytes(&words));
         hash.update(std.mem.asBytes(&run));
         hash.update(bytes);
+        // The run's spans and paragraph are not in the draw-list row: a moved highlight must miss.
+        if (row < t.stack.rich.len) if (t.stack.rich[row]) |rich| {
+            const sp = rich.spans;
+            hash.update(std.mem.sliceAsBytes(sp.start[0..sp.len]));
+            hash.update(std.mem.sliceAsBytes(sp.font[0..sp.len]));
+            hash.update(std.mem.sliceAsBytes(sp.px[0..sp.len]));
+            hash.update(std.mem.sliceAsBytes(sp.color[0..sp.len]));
+        };
+        if (row < t.stack.paragraphs.len) hash.update(std.mem.asBytes(&t.stack.paragraphs[row]));
         return hash.final() | 1;
     }
 
@@ -624,7 +636,11 @@ pub const Text = struct {
         const b = raster.box(&t.outline, scale, dx);
         if (b.w == 0 or b.h == 0) return .{};
         // The scratch is square and smaller than 2^16 on a side, so this bounds w and h too.
-        if (raster.accLen(b) > t.acc.len or raster.imageLen(b) > t.cov.len) {
+        // `Slot` keeps the box's corner in an i16.
+        const far = std.math.maxInt(i16);
+        if (@abs(b.left) > far or @abs(b.top) > far or
+            raster.accLen(b) > t.acc.len or raster.imageLen(b) > t.cov.len)
+        {
             t.overflow = true;
             return .{};
         }
@@ -669,7 +685,10 @@ pub const Bitmap = struct {
     /// Ends frame `f` in the bundled font: its leaves with spans (`Frame.textSpans`) through
     /// `MonoParagraphs`, in their spans' sizes and colours.
     pub fn end(_: *Bitmap, f: *lcgf.frame.Frame) lcgf.context.Output {
-        if (f.ctx.spanned) |s| if (s.len > 0) return f.end(.{ .text = s.mono() });
+        if (f.ctx.spanned) |s| if (s.len > 0) {
+            f.texts().overflow = f.texts().overflow or s.overflow;
+            return f.end(.{ .text = s.mono() });
+        };
         return f.end(.{});
     }
 
@@ -1254,4 +1273,232 @@ test "the system's default faces and a face for each character they lack draw te
 
 test {
     _ = @import("labels.zig");
+}
+
+const TestSpan = lcgf.protocol.Span;
+
+/// One frame: a leaf of `words` with `spans`, and two plain labels; ended through `Text.end`.
+fn spannedFrame(
+    ctx: *Context,
+    t: *Text,
+    words: []const u8,
+    spans: []const TestSpan,
+) lcgf.context.Output {
+    const in: lcgf.input.Input = .{ .viewport = view };
+    var f = ctx.begin(&in);
+    _ = f.open(.from("page"), .{ .dir = .y, .size = .{ .px(view[0]), .px(view[1]) } });
+    _ = f.textSpans(words, .{ .px = 14, .color = .white }, spans, .{});
+    _ = f.text("first label", .{ .px = 14 });
+    _ = f.text("second label", .{ .px = 14 });
+    f.close();
+    return t.end(&f);
+}
+
+test "a span that moves over the same bytes draws its own colours, not last frame's" {
+    const Spanned = lcgf.spanned.Spanned;
+    var ctx_buf: [2][Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    var sp_buf: [2][Spanned.requiredBytes(4)]u8 align(mem.column_align) = undefined;
+    var ctx = try Context.init(&ctx_buf[0], limits);
+    var fresh_ctx = try Context.init(&ctx_buf[1], limits);
+    var c0: mem.Carver = .{ .buf = &sp_buf[0] };
+    var c1: mem.Carver = .{ .buf = &sp_buf[1] };
+    var s0 = Spanned.init(&c0, 4);
+    var s1 = Spanned.init(&c1, 4);
+    ctx.enableSpans(&s0);
+    fresh_ctx.enableSpans(&s1);
+    var buf: [Text.requiredBytes(test_options)]u8 align(mem.column_align) = undefined;
+    var fresh_buf: [Text.requiredBytes(test_options)]u8 align(mem.column_align) = undefined;
+    var t = try Text.init(&buf, test_options, &test_files);
+    var fresh = try Text.init(&fresh_buf, test_options, &test_files);
+    const words = "find the word here";
+    const white: lcgf.types.TextStyle = .{ .px = 14, .color = .white };
+    const red: lcgf.types.TextStyle = .{ .px = 14, .color = .rgb(255, 0, 0) };
+    // A search highlight on "the", then on "word": the same bytes, face and size.
+    const on_the = [_]TestSpan{ .{ .start = 5, .style = red }, .{ .start = 8, .style = white } };
+    const on_word = [_]TestSpan{ .{ .start = 9, .style = red }, .{ .start = 13, .style = white } };
+    var out = spannedFrame(&ctx, &t, words, &on_the);
+    _ = t.glyphs(out.draw, out.texts, 1);
+    out = spannedFrame(&ctx, &t, words, &on_word);
+    const got = t.glyphs(out.draw, out.texts, 1);
+    // The second frame through a service that kept nothing.
+    const again = spannedFrame(&fresh_ctx, &fresh, words, &on_word);
+    const want = fresh.glyphs(again.draw, again.texts, 1);
+    try testing.expect(!t.overflow and !fresh.overflow);
+    try testing.expectEqual(want.glyphs.quads.len, got.glyphs.quads.len);
+    var stale: u32 = 0;
+    for (got.glyphs.quads, want.glyphs.quads) |a, b| stale += @intFromBool(a.fill != b.fill);
+    try testing.expectEqual(0, stale);
+}
+
+test "one leaf with spans leaves the plain runs of the frame in the kept extents" {
+    const Spanned = lcgf.spanned.Spanned;
+    var ctx_buf: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    var sp_buf: [Spanned.requiredBytes(4)]u8 align(mem.column_align) = undefined;
+    var ctx = try Context.init(&ctx_buf, limits);
+    var c0: mem.Carver = .{ .buf = &sp_buf };
+    var s0 = Spanned.init(&c0, 4);
+    ctx.enableSpans(&s0);
+    var buf: [Text.requiredBytes(test_options)]u8 align(mem.column_align) = undefined;
+    var t = try Text.init(&buf, test_options, &test_files);
+    const red: lcgf.types.TextStyle = .{ .px = 14, .color = .rgb(255, 0, 0) };
+    const spans = [_]TestSpan{.{ .start = 5, .style = red }};
+    // Without spans the two plain labels (and the leaf) are kept after one frame.
+    _ = spannedFrame(&ctx, &t, "find the word here", &.{});
+    var kept: u32 = 0;
+    for (t.extents.key) |k| kept += @intFromBool(k != 0);
+    try testing.expectEqual(3, kept);
+    // With spans on the first leaf, the two plain labels should still be kept.
+    @memset(t.extents.key, 0);
+    for (0..2) |_| _ = spannedFrame(&ctx, &t, "find the word here", &spans);
+    kept = 0;
+    for (t.extents.key) |k| kept += @intFromBool(k != 0);
+    try testing.expectEqual(2, kept);
+}
+
+test "a span that starts past the text's end is cut to the text" {
+    const Spanned = lcgf.spanned.Spanned;
+    var ctx_buf: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    var sp_buf: [Spanned.requiredBytes(4)]u8 align(mem.column_align) = undefined;
+    var ctx = try Context.init(&ctx_buf, limits);
+    var c0: mem.Carver = .{ .buf = &sp_buf };
+    var s0 = Spanned.init(&c0, 4);
+    ctx.enableSpans(&s0);
+    var buf: [Text.requiredBytes(test_options)]u8 align(mem.column_align) = undefined;
+    var t = try Text.init(&buf, test_options, &test_files);
+    const big: lcgf.types.TextStyle = .{ .px = 20, .color = .rgb(255, 0, 0) };
+    // The emphasis of a longer text, kept after the text was cut to "find".
+    const spans = [_]TestSpan{
+        .{ .start = 9, .style = big },
+        .{ .start = 13, .style = .{ .px = 14 } },
+    };
+    _ = spannedFrame(&ctx, &t, "find", &spans);
+}
+
+test "six Japanese sentences in one leaf are measured, Han and kana sharing a run" {
+    var ctx_buf: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    var ctx = try Context.init(&ctx_buf, limits);
+    var buf: [Text.requiredBytes(test_options)]u8 align(mem.column_align) = undefined;
+    var t = try Text.init(&buf, test_options, &test_files);
+    // Han, Hiragana, Han, Hiragana ...: twelve runs of one script a pair of sentences.
+    const pair = "私は東京に住んでいます。毎日電車で会社に行きます。";
+    const in: lcgf.input.Input = .{ .viewport = view };
+    var six: [6 * pair.len]u8 = undefined;
+    for (0..6) |i| @memcpy(six[i * pair.len ..][0..pair.len], pair);
+    for ([_][]const u8{ six[0 .. 5 * pair.len], &six }) |words| {
+        var f = ctx.begin(&in);
+        _ = f.open(.from("page"), .{ .size = .{ .px(view[0]), .px(view[1]) } });
+        _ = f.text(words, .{ .px = 14, .wrap = true });
+        f.close();
+        const out = f.end(.{ .text = t.stack.font(t.ascent) });
+        // 150 characters: within `run_glyphs` (256) and the frame's strings.
+        try testing.expect(out.texts.c.h[0] > 0);
+        try testing.expect(!t.stack.overflow);
+    }
+}
+
+test "a frame whose strings fill cuts a leaf short of its own spans without a panic" {
+    const Spanned = lcgf.spanned.Spanned;
+    var ctx_buf: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    var sp_buf: [Spanned.requiredBytes(4)]u8 align(mem.column_align) = undefined;
+    var ctx = try Context.init(&ctx_buf, limits);
+    var c0: mem.Carver = .{ .buf = &sp_buf };
+    var s0 = Spanned.init(&c0, 4);
+    ctx.enableSpans(&s0);
+    var buf: [Text.requiredBytes(test_options)]u8 align(mem.column_align) = undefined;
+    var t = try Text.init(&buf, test_options, &test_files);
+    const red: lcgf.types.TextStyle = .{ .px = 14, .color = .rgb(255, 0, 0) };
+    // Spans inside "find the word here" (18 bytes); the frame's 512 bytes of strings hold
+    // only 6 of them after a 506-byte label: `Strings.add` cuts the leaf to "find t".
+    // A size change (a heading word): spans of one font and size are shaped as one piece,
+    // and only a new piece slices the text at a span's start.
+    const spans = [_]TestSpan{
+        .{ .start = 9, .style = red },
+        .{ .start = 13, .style = .{ .px = 20 } },
+    };
+    const in: lcgf.input.Input = .{ .viewport = view };
+    var f = ctx.begin(&in);
+    _ = f.open(.from("page"), .{ .dir = .y, .size = .{ .px(view[0]), .px(view[1]) } });
+    const filler: [506]u8 = @splat('x');
+    _ = f.text(&filler, .{ .px = 14 });
+    _ = f.textSpans("find the word here", .{ .px = 14 }, &spans, .{});
+    f.close();
+    const out = t.end(&f);
+    // Documented as not fatal: the frame reports `status.strings`.
+    try testing.expect(out.status.strings);
+}
+
+test "styles dropped for want of rows are reported in the frame's status" {
+    const Spanned = lcgf.spanned.Spanned;
+    const few: Options = comptime blk: {
+        var o = test_options;
+        o.spans = 1;
+        break :blk o;
+    };
+    var ctx_buf: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    var sp_buf: [Spanned.requiredBytes(4)]u8 align(mem.column_align) = undefined;
+    var ctx = try Context.init(&ctx_buf, limits);
+    var c0: mem.Carver = .{ .buf = &sp_buf };
+    var s0 = Spanned.init(&c0, 4);
+    ctx.enableSpans(&s0);
+    var buf: [Text.requiredBytes(few)]u8 align(mem.column_align) = undefined;
+    var t = try Text.init(&buf, few, &test_files);
+    const red: lcgf.types.TextStyle = .{ .px = 14, .color = .rgb(255, 0, 0) };
+    // Three spans need four span rows and metrics; `Options.spans` 1 gives two metrics rows:
+    // `Stack.style` fails and `endTextStyled` drops every style (drawn plain).
+    const spans = [_]TestSpan{
+        .{ .start = 2, .style = red },
+        .{ .start = 5, .style = .{ .px = 14 } },
+        .{ .start = 9, .style = red },
+    };
+    const out = spannedFrame(&ctx, &t, "find the word here", &spans);
+    try testing.expect(out.status.texts);
+}
+
+test "a styled leaf past the Spanned rows is drawn plain and the status says so" {
+    const Spanned = lcgf.spanned.Spanned;
+    var ctx_buf: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    var sp_buf: [Spanned.requiredBytes(1)]u8 align(mem.column_align) = undefined;
+    var ctx = try Context.init(&ctx_buf, limits);
+    var c0: mem.Carver = .{ .buf = &sp_buf };
+    var s0 = Spanned.init(&c0, 1);
+    ctx.enableSpans(&s0);
+    var buf: [Text.requiredBytes(test_options)]u8 align(mem.column_align) = undefined;
+    var t = try Text.init(&buf, test_options, &test_files);
+    const red: lcgf.types.TextStyle = .{ .px = 14, .color = .rgb(255, 0, 0) };
+    const spans = [_]TestSpan{.{ .start = 2, .style = red }};
+    const in: lcgf.input.Input = .{ .viewport = view };
+    var f = ctx.begin(&in);
+    _ = f.open(.from("page"), .{ .dir = .y, .size = .{ .px(view[0]), .px(view[1]) } });
+    _ = f.textSpans("first", .{ .px = 14 }, &spans, .{});
+    _ = f.textSpans("second", .{ .px = 14 }, &spans, .{});
+    f.close();
+    const out = t.end(&f);
+    try testing.expect(s0.overflow);
+    try testing.expect(out.status.texts);
+}
+
+test "two styled leaves past a full Texts table do not panic and the status says so" {
+    // `Texts.push` puts every run past `Limits.texts` (4 here) in the last row, so both
+    // styled leaves get row 3: `Spanned.add` takes the second as an overflow.
+    const Spanned = lcgf.spanned.Spanned;
+    var ctx_buf: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    var sp_buf: [Spanned.requiredBytes(4)]u8 align(mem.column_align) = undefined;
+    var ctx = try Context.init(&ctx_buf, limits);
+    var c0: mem.Carver = .{ .buf = &sp_buf };
+    var s0 = Spanned.init(&c0, 4);
+    ctx.enableSpans(&s0);
+    var buf: [Text.requiredBytes(test_options)]u8 align(mem.column_align) = undefined;
+    var t = try Text.init(&buf, test_options, &test_files);
+    const red: lcgf.types.TextStyle = .{ .px = 14, .color = .rgb(255, 0, 0) };
+    const spans = [_]TestSpan{.{ .start = 1, .style = red }};
+    const in: lcgf.input.Input = .{ .viewport = view };
+    var f = ctx.begin(&in);
+    _ = f.open(.from("page"), .{ .dir = .y, .size = .{ .px(view[0]), .px(view[1]) } });
+    for (0..3) |_| _ = f.text("plain", .{ .px = 14 });
+    _ = f.textSpans("fourth", .{ .px = 14 }, &spans, .{});
+    _ = f.textSpans("fifth", .{ .px = 14 }, &spans, .{});
+    f.close();
+    const out = t.end(&f);
+    // Documented as not fatal: the frame reports `status.texts`.
+    try testing.expect(out.status.texts);
 }

@@ -321,3 +321,77 @@ test "selection: part of a ligature is its share of the glyph" {
     try testing.expectApproxEqAbs(caret(&t.l, &t.g, text, 2).x, out[0].x0, 1e-4);
     try testing.expectApproxEqAbs(caret(&t.l, &t.g, text, 5).x, out[0].x1, 1e-4);
 }
+
+test "fuzz: hostile bytes through break, ellipsize, place, reorder and the queries" {
+    const mem = @import("../../core/mem.zig");
+    var raw: [32 * 1024]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &raw };
+    const s = carver.columns(lines_.BidiScratch, 64);
+    var prng = std.Random.DefaultPrng.init(1);
+    const r = prng.random();
+    var t: golden.Para = .{};
+    const pool = [_][]const u8{
+        "a",            "b",        " ",        "\n",       "\r",        "\r\n",     "\t",
+        "\x00",         "\xff",     "\xc3",     "\xe2\x82", "\x80",      "\xc0\x80", "\xed\xa0\x80",
+        "\xf4\x90\x80", "\u{301}",  "\u{5d0}",  "\u{627}",  "\u{1F1E6}", "\u{200d}", "\u{1F468}",
+        "\u{2028}",     "\u{202e}", "\u{0915}", "\u{094d}", "\u{a0}",    "\u{ad}",   "\u{feff}",
+    };
+    const widths = [_]f32{ 0, -5, 15, 35, 1000, std.math.inf(f32), std.math.nan(f32) };
+    var rects: [8]Rect = undefined;
+    for (0..30_000) |round| {
+        var bytes: [40]u8 = undefined;
+        var n: usize = 0;
+        for (0..r.uintLessThan(u32, 14)) |_| {
+            const piece = pool[r.uintLessThan(usize, pool.len)];
+            if (n + piece.len > 28) break;
+            @memcpy(bytes[n..][0..piece.len], piece);
+            n += piece.len;
+        }
+        const text = bytes[0..n];
+        errdefer std.debug.print("query fuzz: round {d}, text {x}\n", .{ round, text });
+        t.fixed(text, 10);
+        lines_.graphemeClusters(&t.g, text);
+        const width = widths[r.uintLessThan(usize, widths.len)];
+        const flow: lines_.Flow = .{
+            .wrap = r.enumValue(lines_.Flow.Wrap),
+            .tab_width = if (r.boolean()) 0 else 25,
+        };
+        if (r.boolean()) lines_.spacing(&t.g, text, if (r.boolean()) -30 else 2, 3);
+        lines_.breakFlow(&t.g, text, width, &t.l, flow) catch continue;
+        try testing.expect(t.l.len >= 1);
+        if (r.boolean()) lines_.ellipsize(&t.l, &t.g, text, width, r.uintLessThan(u32, 4), 12);
+        for (0..t.l.len) |k| {
+            try testing.expect(t.l.first[k] <= t.l.ink[k]);
+            try testing.expect(t.l.ink[k] <= t.l.end[k]);
+            try testing.expect(t.l.end[k] <= t.g.len);
+            try testing.expect(t.l.start[k] <= text.len);
+        }
+        const a: lines_.Align = .{
+            .width = width,
+            .factor = if (r.boolean()) 0 else 0.5,
+            .justify = r.boolean(),
+            .direction = r.enumValue(@import("../unicode/bidi.zig").Direction),
+        };
+        lines_.place(&t.l, &t.g, text, &.{.{ .ascent = 8, .descent = 2 }}, a);
+        if (r.boolean()) lines_.reorder(&t.l, &t.g, text, a, s) catch continue;
+        for (0..text.len + 3) |i| {
+            const c = caret(&t.l, &t.g, text, @intCast(i));
+            try testing.expect(c.line < t.l.len);
+            try testing.expect(!std.math.isNan(c.x));
+        }
+        for ([_]f32{ -3, 4, 16, 500 }) |x| for ([_]f32{ -1, 5, 15, 900 }) |y| {
+            const h = hit(&t.l, &t.g, text, x, y);
+            try testing.expect(h <= text.len);
+            // A stop is a grapheme boundary of the text.
+            var it: Graphemes = .{ .text = text };
+            var boundary = h == 0;
+            while (it.next()) |e| boundary = boundary or e == h;
+            try testing.expect(boundary);
+        };
+        const from = r.uintAtMost(u32, @intCast(text.len + 1));
+        const to = r.uintAtMost(u32, @intCast(text.len + 1));
+        const count = selection(&t.l, &t.g, text, from, to, &rects);
+        try testing.expect(count <= rects.len);
+        for (rects[0..count]) |q| try testing.expect(q.x0 <= q.x1);
+    }
+}

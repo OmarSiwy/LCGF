@@ -462,8 +462,11 @@ pub const Editor = struct {
     /// Removes `[from, to)`, recorded in the last undo step when `join`; the caret goes to
     /// `from`, with nothing selected.
     fn remove(ed: *Editor, from: u32, to: u32, join: bool, r: *Result) void {
+        if (from == to) {
+            ed.run = .none;
+            return ed.place(from);
+        }
         ed.run = .deleting;
-        if (from == to) return ed.place(from);
         if (ed.history.push(.delete, from, to - from, ed.caret, ed.anchor, join)) |d| _ = ed.b.copy(from, to, d);
         ed.b.delete(from, to);
         ed.place(from);
@@ -1192,4 +1195,138 @@ test "replayed input: Right and Left follow the screen over right-to-left text" 
         \\press 80
     , .{ .bidi = bidi_cols });
     try testing.expectEqual(5, ed2.caret);
+}
+
+test "a Delete that removes nothing does not join the next Backspace to the typing before it" {
+    const mem = @import("../../core/mem.zig");
+    var cols: [4096]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &cols };
+    var raw: [64]u8 = undefined;
+    var ed = try Editor.init(&raw, "");
+    ed.history = History.init(&carver, 16, 64);
+    // Type "abc"; Delete at the end of the text (nothing to remove); Backspace removes "c".
+    _ = try replay(&ed,
+        \\frame
+        \\text abc
+        \\press 76
+        \\press 42
+    );
+    try testing.expectEqualStrings("ab", ed.text());
+    // One undo should bring the "c" back and leave the typing alone.
+    _ = try replay(&ed,
+        \\frame
+        \\press 29 ctrl
+    );
+    try testing.expectEqualStrings("abc", ed.text());
+}
+
+/// One frame for the focused `field`: `typed` as text (when not empty), then key `code` (when
+/// not 0) with `mods`.
+fn fuzzStep(ed: *Editor, typed: []const u8, code: u8, mods: Input.Mods) Result {
+    var ev: [2]Input.Event = undefined;
+    var n: usize = 0;
+    if (typed.len > 0) {
+        ev[n] = .{ .kind = .text, .at = 0, .len = @intCast(typed.len) };
+        n += 1;
+    }
+    if (code != 0) {
+        ev[n] = .{ .kind = .press, .code = code, .mods = mods };
+        n += 1;
+    }
+    const in: Input = .{ .text = typed, .events = ev[0..n] };
+    const it: Interaction = .{ .focus = @backingInt(field) };
+    const fo: Focus = .{};
+    const k = Keyboard.route(&it, &fo, &in);
+    return ed.update(&k, field, .{});
+}
+
+test "fuzz: typing, moves, deletes, selection, undo and redo against the bytes" {
+    const mem = @import("../../core/mem.zig");
+    var cols: [64 * 1024]u8 align(mem.column_align) = undefined;
+    var prng = std.Random.DefaultPrng.init(11);
+    const r = prng.random();
+    const pool = [_][]const u8{
+        "a",              "b",                          "c",                  " ",
+        "\n",             "\t",                         "\u{e9}",             "e\u{301}",
+        "\u{301}",
+        "日本",
+        "x y",            "\u{1F468}\u{200D}\u{1F469}", "\u{1F1E9}\u{1F1EA}", "\u{5d0}",
+        "\u{627}\u{644}", "abcdefghi",                  "\u{200d}",           "\u{a0}",
+        "\u{feff}",
+    };
+    const bad = [_][]const u8{
+        "\xff", "\xc3", "\xe2\x82", "\x80", "\xc0\x80", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\x00",
+        "\r",
+    };
+    const keys = [_]u8{ 0x2a, 0x4c, 0x50, 0x4f, 0x4a, 0x4d, 0x52, 0x51, 0x1d, 0x1c, 0x04, 0x28 };
+    for (0..3000) |round| {
+        var carver: mem.Carver = .{ .buf = &cols };
+        var raw: [24]u8 = undefined;
+        // An initial text, sometimes malformed.
+        var init_buf: [16]u8 = undefined;
+        var il: usize = 0;
+        const malformed = r.uintLessThan(u8, 4) == 0;
+        for (0..r.uintLessThan(u32, 5)) |_| {
+            const p = if (malformed and r.boolean())
+                bad[r.uintLessThan(usize, bad.len)]
+            else
+                pool[r.uintLessThan(usize, pool.len)];
+            if (il + p.len > init_buf.len) break;
+            @memcpy(init_buf[il..][0..p.len], p);
+            il += p.len;
+        }
+        const initial = init_buf[0..il];
+        var ed = try Editor.init(&raw, initial);
+        ed.mode.single_line = r.uintLessThan(u8, 4) == 0;
+        ed.history = History.init(&carver, 512, 8192);
+        if (r.boolean()) {
+            // A code point boundary (`place` takes any offset).
+            var at = r.uintAtMost(u32, @intCast(il));
+            while (at < il and initial[at] & 0xc0 == 0x80) at += 1;
+            ed.place(at);
+        }
+        errdefer std.debug.print("edit fuzz: round {d}, initial {x}\n", .{ round, initial });
+        for (0..30) |_| {
+            const typed: []const u8 = if (r.boolean())
+                pool[r.uintLessThan(usize, pool.len)]
+            else
+                "";
+            const pressed = keys[r.uintLessThan(usize, keys.len)];
+            const code: u8 = if (typed.len == 0 or r.boolean()) pressed else 0;
+            const mods: Input.Mods = .{
+                .shift = r.uintLessThan(u8, 3) == 0,
+                .ctrl = code == 0x1d or code == 0x1c or code == 0x04 or r.uintLessThan(u8, 5) == 0,
+            };
+            const before = ed.caret;
+            const sel_before = ed.selection();
+            const text_before_len = ed.text().len;
+            errdefer std.debug.print("  step typed {x} code {x} mods {} caret {d} text {x}\n", .{
+                typed, code, mods, before, ed.text(),
+            });
+            _ = fuzzStep(&ed, typed, code, mods);
+            const t = ed.text();
+            try testing.expect(ed.caret <= t.len and ed.anchor <= t.len);
+            if (!malformed) {
+                try testing.expect(std.unicode.utf8ValidateSlice(t));
+                try testing.expect(ed.caret == t.len or t[ed.caret] & 0xc0 != 0x80);
+                try testing.expect(ed.anchor == t.len or t[ed.anchor] & 0xc0 != 0x80);
+            }
+            // A plain Left or Right with nothing selected and no text typed always moves.
+            const plain = typed.len == 0 and !mods.shift and !mods.ctrl and
+                sel_before[0] == sel_before[1];
+            if (plain and code == 0x4f and before < text_before_len) {
+                try testing.expect(ed.caret > before);
+            }
+            if (plain and code == 0x50 and before > 0) try testing.expect(ed.caret < before);
+        }
+        // Every step redone, then undone, gives the initial text back; redone again, the same.
+        for (0..200) |_| _ = fuzzStep(&ed, "", 0x1c, .{ .ctrl = true });
+        var last: [24]u8 = undefined;
+        const final = last[0..ed.text().len];
+        @memcpy(final, ed.text());
+        for (0..200) |_| _ = fuzzStep(&ed, "", 0x1d, .{ .ctrl = true });
+        try testing.expectEqualSlices(u8, initial, ed.text());
+        for (0..200) |_| _ = fuzzStep(&ed, "", 0x1c, .{ .ctrl = true });
+        try testing.expectEqualSlices(u8, final, ed.text());
+    }
 }

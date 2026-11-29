@@ -94,7 +94,8 @@ pub fn lineStart(text: []const u8, at: u32) u32 {
 /// The end of the line holding `at`, before its newline.
 pub fn lineEnd(text: []const u8, at: u32) u32 {
     const nl = std.mem.indexOfScalarPos(u8, text, at, '\n') orelse return @intCast(text.len);
-    return @intCast(nl);
+    // CR LF is one grapheme: the line ends before both.
+    return @intCast(if (nl > at and text[nl - 1] == '\r') nl - 1 else nl);
 }
 
 /// A paragraph laid out by src/text/layout/ (`lines.place` has run) from `text`.
@@ -384,4 +385,11 @@ test "visual: Right and Left in screen order over mixed directions" {
     try testing.expectEqual(null, visual("abc", 1, 1, .ltr, null, s));
     try testing.expectEqual(2, visual("abc", 1, 1, .rtl, null, s).?);
     try testing.expectEqual(1, visual("a\nbc", 4, 1, .rtl, null, s).?);
+}
+
+test "lineEnd of a CRLF line is before the CR, not between CR and LF" {
+    const t = "ab\r\ncd";
+    // CR LF is one grapheme (GB3): the stops of the first line are 0, 1, 2 and then 4.
+    try std.testing.expectEqual(4, nextGrapheme(t, 2));
+    try std.testing.expectEqual(2, lineEnd(t, 0));
 }

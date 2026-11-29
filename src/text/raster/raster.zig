@@ -82,6 +82,7 @@ pub fn shift(bin: u32) f32 {
 /// The pixel box covering every point of `o` at `scale` pixels per font unit, shifted right by
 /// `dx` pixels. Control points bound a quadratic curve, so the box bounds the outline.
 pub fn box(o: *const Outline, scale: f32, dx: f32) Box {
+    std.debug.assert(std.math.isFinite(scale));
     if (o.points == 0) return .{};
     var lo: [2]f32 = .{ std.math.inf(f32), std.math.inf(f32) };
     var hi: [2]f32 = .{ -std.math.inf(f32), -std.math.inf(f32) };
@@ -93,6 +94,9 @@ pub fn box(o: *const Outline, scale: f32, dx: f32) Box {
     const x1 = @ceil(hi[0] * scale + dx);
     const y0 = @floor(lo[1] * scale);
     const y1 = @ceil(hi[1] * scale);
+    // A hostile font's outline can reach past what the integers below hold: no ink.
+    const limit: f32 = 1 << 30;
+    for ([_]f32{ x0, x1, y0, y1 }) |e| if (!(@abs(e) <= limit)) return .{};
     return .{ .left = @intFromFloat(x0), .top = @intFromFloat(y1), .w = @intFromFloat(x1 - x0), .h = @intFromFloat(y1 - y0) };
 }
 
@@ -550,4 +554,138 @@ test "a subpixel shift moves the image, not just its box" {
         }
     }
     try std.testing.expectApproxEqAbs(0.5, mass[1] / ink[1] - mass[0] / ink[0], 0.02);
+}
+
+/// A face of ten glyphs over `glyf` and `loca` only (what `Face.outline` reads): glyph 0 a
+/// simple glyph of 1024 points each 32767 units right of the last, glyphs 1 to 8 composites of
+/// the glyph before at scale 1.99994, glyph 9 a triangle 8 units a side at x 32767.
+fn hostileFace(glyf: *[2070 + 8 * 20 + 29]u8, loca: *[11 * 4]u8) opentype.Face {
+    @memset(glyf, 0);
+    glyf[1] = 1; // one contour
+    std.mem.writeInt(u16, glyf[10..12], 1023, .big); // its last point
+    // Flags: on curve, repeated 255 more times, x a 16-bit delta, y the same as before.
+    for (0..4) |i| glyf[14 + 2 * i ..][0..2].* = .{ 0x29, 0xff };
+    for (0..1024) |i| std.mem.writeInt(i16, glyf[22 + 2 * i ..][0..2], 32767, .big);
+    std.mem.writeInt(u32, loca[0..4], 0, .big);
+    std.mem.writeInt(u32, loca[4..8], 2070, .big);
+    for (1..9) |k| {
+        const at = 2070 + (k - 1) * 20;
+        const rec = glyf[at..][0..20];
+        std.mem.writeInt(i16, rec[0..2], -1, .big); // composite
+        std.mem.writeInt(u16, rec[10..12], 0x000b, .big); // words, x and y offsets, one scale
+        std.mem.writeInt(u16, rec[12..14], @intCast(k - 1), .big);
+        std.mem.writeInt(i16, rec[18..20], 0x7fff, .big);
+        std.mem.writeInt(u32, loca[(k + 1) * 4 ..][0..4], @intCast(at + 20), .big);
+    }
+    const tri = glyf[2070 + 8 * 20 ..][0..29];
+    tri[1] = 1;
+    std.mem.writeInt(u16, tri[10..12], 2, .big);
+    tri[14..17].* = .{ 1, 1, 1 }; // on curve, 16-bit deltas
+    for ([_]i16{ 32767, 8, -8 }, 0..) |d, i| {
+        std.mem.writeInt(i16, tri[17 + 2 * i ..][0..2], d, .big);
+    }
+    for ([_]i16{ 0, 0, 8 }, 0..) |d, i| std.mem.writeInt(i16, tri[23 + 2 * i ..][0..2], d, .big);
+    std.mem.writeInt(u32, loca[40..44], 2070 + 8 * 20 + 29, .big);
+    std.debug.assert(std.mem.readInt(u32, loca[40..44], .big) == glyf.len);
+    return .{
+        .dir = .{ .data = &.{}, .records = &.{} },
+        .cmap = .{ .format = 4, .table = &.{} },
+        .hmtx = &.{},
+        .loca = loca,
+        .glyf = glyf,
+        .kern = &.{},
+        .gpos_kern = &.{},
+        .gpos_lookups = &.{},
+        .units_per_em = 16,
+        .ascender = 12,
+        .descender = -4,
+        .line_gap = 0,
+        .bbox = @splat(0),
+        .mac_style = 0,
+        .loca_long = true,
+        .glyph_count = 10,
+        .hmetric_count = 1,
+    };
+}
+
+test "an outline past what box casts to its integers has no box" {
+    var glyf: [2070 + 8 * 20 + 29]u8 = undefined;
+    var loca: [11 * 4]u8 = undefined;
+    const face = hostileFace(&glyf, &loca);
+    // The window layer's outline scratch (app/text.zig Options: 2048 points, 256 contours).
+    const S = struct {
+        var x: [2048]f32 = undefined;
+        var y: [2048]f32 = undefined;
+        var on: [2048]bool = undefined;
+        var ends: [256]u32 = undefined;
+    };
+    var o: Outline = .{ .x = &S.x, .y = &S.y, .on = &S.on, .ends = &S.ends };
+    try face.outline(8, &o);
+    try std.testing.expectEqual(1024, o.points);
+    // 16 px in a 16 unit em (scale 1): the box would be 8.6 billion pixels wide.
+    const b = box(&o, 1, 0);
+    try std.testing.expectEqual(0, b.w);
+    try std.testing.expectEqual(0, b.h);
+}
+
+test "a small glyph far from its pen has a box left that no i16 holds" {
+    var glyf: [2070 + 8 * 20 + 29]u8 = undefined;
+    var loca: [11 * 4]u8 = undefined;
+    const face = hostileFace(&glyf, &loca);
+    var cols: TestOutline = .{};
+    var o = cols.outline();
+    try face.outline(9, &o);
+    // 32 px in a 16 unit em: the image is 16 x 16 px, which every scratch holds.
+    const b = box(&o, 2, 0);
+    try std.testing.expectEqual(16, b.w);
+    try std.testing.expectEqual(16, b.h);
+    // app/text.zig `rasterise` stores `.left` in an i16: it draws such a glyph as no ink.
+    try std.testing.expect(b.left > std.math.maxInt(i16));
+}
+
+test "fuzz: outlines of mutated fonts through box, fill and coverage" {
+    var prng = std.Random.DefaultPrng.init(5);
+    const r = prng.random();
+    var buf: [font.len]u8 = undefined;
+    var cols: TestOutline = .{};
+    const side = 2 * 96 + 2;
+    const S = struct {
+        var acc: [side * side + 2 + 64]f32 = undefined;
+        var cov: [side * side + 64]u8 = undefined;
+    };
+    const interesting = [_]u32{
+        0,      1,      2,      0x7f,     0x80,        0xff,
+        0x7fff, 0x8000, 0xffff, 0x1_0000, 0x7fff_ffff, 0xffff_ffff,
+    };
+    var filled: u32 = 0;
+    for (0..10_000) |_| {
+        @memcpy(&buf, font);
+        var n: usize = buf.len;
+        for (0..r.intRangeAtMost(u32, 1, 8)) |_| {
+            if (n < 4) break;
+            const at = r.uintLessThan(usize, n - 3);
+            const edge = interesting[r.uintLessThan(usize, interesting.len)];
+            const v: u32 = if (r.boolean()) edge else r.int(u32);
+            switch (r.uintLessThan(u8, 5)) {
+                0 => buf[at] ^= @as(u8, 1) << r.int(u3),
+                1 => buf[at] = @truncate(v),
+                2 => std.mem.writeInt(u16, buf[at..][0..2], @truncate(v), .big),
+                3 => std.mem.writeInt(u32, buf[at..][0..4], v, .big),
+                else => n = r.uintAtMost(usize, n),
+            }
+        }
+        const face = opentype.Face.parse(buf[0..n], 0) catch continue;
+        for (0..@min(face.glyph_count, 16)) |g| {
+            var o = cols.outline();
+            face.outline(@intCast(g), &o) catch continue;
+            const scale = 32.0 / @as(f32, @floatFromInt(face.units_per_em));
+            const b = box(&o, scale, 0.25);
+            if (b.w == 0 or b.h == 0) continue;
+            if (accLen(b) > S.acc.len or imageLen(b) > S.cov.len) continue;
+            fill(&o, scale, 0.25, b, &S.acc);
+            coverage(&S.acc, &S.cov, @as(usize, b.w) * b.h);
+            filled += 1;
+        }
+    }
+    try std.testing.expect(filled > 1000);
 }

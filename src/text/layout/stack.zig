@@ -256,7 +256,13 @@ pub const Stack = struct {
             const m = lead + list.len;
             var sp: spans_.Spans = .{ .start = rows.start[used..][0..m], .font = rows.font[used..][0..m], .px = rows.px[used..][0..m], .color = rows.color[used..][0..m] };
             if (lead == 1) _ = sp.push(0, tx.c.font[k], tx.c.px[k], tx.c.color[k]) catch unreachable;
-            for (list) |x| _ = sp.push(x.start, @backingInt(x.style.font), x.style.px, x.style.color.bitsOf()) catch unreachable;
+            // Starts stay inside the leaf's stored text (`Strings` may have cut it) and ascend.
+            var prev: u32 = 0;
+            for (list) |x| {
+                prev = @max(prev, @min(x.start, tx.c.bytes[k]));
+                const ts = x.style;
+                _ = sp.push(prev, @backingInt(ts.font), ts.px, ts.color.bitsOf()) catch unreachable;
+            }
             rows.spans[r] = sp;
             rows.rich[k] = .{ .spans = &rows.spans[r], .metrics = rows.metrics };
             used += m;
@@ -509,12 +515,12 @@ pub const Stack = struct {
         /// Step 1 of the protocol, for every run of `tx` (`Stack.measure`).
         pub fn measure(f: Font, tx: *Texts) void {
             const st = f.stack;
+            st.overflow = false;
             if (f.styled) |y| st.style(tx, y.s, y.rows) catch {
                 st.overflow = true;
                 st.paragraphs = &.{};
                 st.rich = &.{};
             };
-            st.overflow = false;
             st.measure(tx, f.strings, f.ascent);
         }
 
@@ -532,8 +538,10 @@ pub const Stack = struct {
     fn fill(st: *Stack, tx: *Texts, strings: *const Strings, k: usize, at: f32, ascent: []f32) void {
         std.debug.assert(k < tx.len);
         const c = &tx.c;
-        // A row of its own (paragraph or spans) is not in the key: such rows are not kept.
-        const own = k < st.paragraphs.len or (k < st.rich.len and st.rich[k] != null);
+        // A row styled apart from the default (paragraph or spans) is not in the key: such rows
+        // are not kept.
+        const own = (k < st.rich.len and st.rich[k] != null) or
+            (k < st.paragraphs.len and !std.meta.eql(st.paragraphs[k], st.default_paragraph));
         const kept = if (own) null else st.extents;
         var key: u64 = 0;
         if (kept) |e| {
