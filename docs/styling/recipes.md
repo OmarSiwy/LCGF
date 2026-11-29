@@ -193,7 +193,7 @@ Hidden popup policy also removes its dismissal scrim. A focused read-only contro
 show its tooltip.
 
 The `overlays.ct` namespace composes the native `Menu`, `Popover`, `Tooltip` and `Toast`
-hooks with `ComptimePage`. The optional `popover.Part.text` seam applies recipe typography
+hooks with the recipe overlay page. The optional `OverlayPart.text` seam applies recipe typography
 only to opted-in labels. This specialized native page has no focus manager of its own:
 the host supplies the trigger's `focused`/`focus_visible` state while open-menu keys and
 Escape run through the existing behavior. The normal `base.ComptimeUi` is used for styled

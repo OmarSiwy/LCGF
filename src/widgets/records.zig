@@ -203,15 +203,17 @@ pub fn build(f: *Frame, th: *const Theme, id: Id, t: Table, looks: []const Look,
     for (0..t.len()) |i| {
         const r: u32 = @intCast(i);
         const look = looks[t.look[r]];
+        const rid = id.with(r);
         switch (t.kind[r]) {
-            // The row's look styles the trigger or the bar; the lists keep the theme's.
-            .menu => _ = menu.showFace(f, th, "menu", menu_def, st.menu, &menu_texts, menu.listStyle(th, .{}), look.text),
-            .menubar => menubar.menusFace(f, th, "bar", bar_def, st.bar, &bar_items, menu.listStyle(th, .{}), look.text),
-            .dialog => if (dialog.beginFace(f, th, "dialog", &st.on[r], look.style, dialog.dim)) {
+            // Every row is its own overlay, named by its row. The row's look styles the
+            // trigger or the bar; the lists keep the theme's.
+            .menu => _ = menu.showFace(f, th, rid, menu_def, st.menu, &menu_texts, menu.listStyle(th, .{}), look.text),
+            .menubar => menubar.menusFace(f, th, rid, bar_def, st.bar, &bar_items, menu.listStyle(th, .{}), look.text),
+            .dialog => if (dialog.beginFace(f, th, rid, &st.on[r], look.style, dialog.dim)) {
                 walk(f, th, id, t, looks, st, r + 1, t.subtreeEnd(r));
                 dialog.end(f);
             },
-            .popup => if (popover.beginFace(f, th, "popup", &st.on[r], look.style)) {
+            .popup => if (popover.beginFace(f, th, rid, &st.on[r], look.style)) {
                 walk(f, th, id, t, looks, st, r + 1, t.subtreeEnd(r));
                 popover.end(f);
             },
@@ -266,9 +268,9 @@ fn walk(f: *Frame, th: *const Theme, id: Id, t: Table, looks: []const Look, st: 
                 };
             },
             .dialog => {},
-            .popup => _ = popover.trigger(f, th, "popup", &st.on[r], str),
-            .menu => _ = button.buttonFace(f, th, .from("menu"), str, look.text, look.style),
-            .menubar => menubar.barFace(f, th, "bar", bar_def, st.bar, &bar_texts, look.style, look.text),
+            .popup => _ = popover.trigger(f, th, rid, &st.on[r], str),
+            .menu => _ = button.buttonFace(f, th, rid, str, look.text, look.style),
+            .menubar => menubar.barFace(f, th, rid, bar_def, st.bar, &bar_texts, look.style, look.text),
             .button => _ = button.buttonFace(f, th, rid, str, look.text, look.style),
             .toggle => _ = toggle.toggleFace(f, th, rid, &st.on[r], str, look.style),
             .field => _ = textfield.textfieldFace(f, th, rid, &st.fields[r], str, look.style),
@@ -569,6 +571,49 @@ test "build: a press on a tab whose panel is a split does not move the split" {
     // Failed before: the tab and the split's handle shared an id, and the split jumped to the
     // pointer.
     try testing.expectEqual(@as(f32, 0.5), st.value[1]);
+}
+
+test "build: a click on one popup row's trigger opens that row's popup only" {
+    const S = struct {
+        const lim: context.Limits = .{
+            .nodes = 64,
+            .texts = 16,
+            .customs = 1,
+            .strings = 512,
+            .depth = 16,
+        };
+        var buf: [context.Context.requiredBytes(lim)]u8 align(mem.column_align) = undefined;
+        const tbl: Table = .{
+            .kind = &.{ .row, .popup, .label, .popup, .label },
+            .depth = &.{ 0, 1, 2, 1, 2 },
+            .text = &.{ "", "First", "one", "Second", "two" },
+            .look = &.{
+                @backingInt(Kind.row),
+                @backingInt(Kind.popup),
+                @backingInt(Kind.label),
+                @backingInt(Kind.popup),
+                @backingInt(Kind.label),
+            },
+        };
+    };
+    var ctx = try context.Context.init(&S.buf, S.lim);
+    var st: SceneState(5) = .{};
+    const th: Theme = .default;
+    const looks = kindLooks(&th);
+    var in: Input = .{ .viewport = .{ 400, 300 } };
+    for ([_]bool{ false, false, true, false }, 0..) |left, i| {
+        in.buttons.left = left;
+        var f = ctx.begin(&in);
+        build(&f, &th, page_id, S.tbl, &looks, st.state());
+        const out = f.end(.{});
+        if (i == 0) {
+            // The first trigger: each popup row is its own overlay, named by its row.
+            const r = out.tree.rect(out.tree.find(page_id.with(1)));
+            in.pointer = .{ (r.x0 + r.x1) * 0.5, (r.y0 + r.y1) * 0.5 };
+        }
+    }
+    try testing.expect(st.on[1]);
+    try testing.expect(!st.on[3]);
 }
 
 test "build: the data-built tree names its widgets and gives them their roles" {

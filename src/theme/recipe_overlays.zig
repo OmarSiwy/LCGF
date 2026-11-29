@@ -20,6 +20,20 @@ const tip_z = @import("../widgets/tooltip.zig");
 const crumb_z = @import("../widgets/breadcrumb.zig");
 const toast_z = @import("../widgets/toast.zig");
 const specs = @import("../comptime/spec.zig");
+const mem_z = @import("../core/mem.zig");
+const Tree = @import("../core/tree.zig").Tree;
+const Texts = @import("../core/texts.zig").Texts;
+const Customs = @import("../core/customs.zig").Customs;
+const Strings = @import("../core/strings.zig").Strings;
+const DrawList = @import("../draw/draw_list.zig").DrawList;
+const paint_z = @import("../draw/paint.zig");
+const layout_z = @import("../layout/layout.zig");
+const Mono = @import("../text/protocol.zig").Mono;
+const context_z = @import("../runtime/context.zig");
+const label_z = @import("../widgets/label.zig");
+const events_z = @import("../comptime/events.zig");
+const signals_z = @import("../comptime/signals.zig");
+const flatten_z = @import("../comptime/flatten.zig");
 const Parts = style.Parts;
 const Id = types.Id;
 pub const Options = controls.Options;
@@ -269,10 +283,10 @@ fn emitItem(f: *Frame, id: Id, text: []const u8, item: ItemPaint, options: Optio
 
 /// `trigger` is the actual styled button's returned response, preserving keyboard activation.
 /// The opening key is consumed once; subsequent arrows/Home/End/submenu/Enter use menu.advance.
-pub fn menu(f: *Frame, comptime name: []const u8, comptime def: MenuDef, state: *MenuState, texts: []const []const u8, trigger: types.Response, options: MenuOptions) style.Error!u8 {
+pub fn menu(f: *Frame, id: Id, comptime def: MenuDef, state: *MenuState, texts: []const []const u8, trigger: types.Response, options: MenuOptions) style.Error!u8 {
     if (texts.len != def.count() or (options.item_states.len != 0 and options.item_states.len != def.count()) or (options.content.len != 0 and options.content.len != def.count())) return error.InvalidValue;
-    var hits: menu_z.Hits = .{ .toggle = trigger.clicked, .outside = f.ctx.inter.response(.from(popup_z.partName(name, "scrim"))).pressed };
-    inline for (0..comptime def.count()) |k| hits.add(k, controls.responseFor(f, .from(popup_z.partName(name, def.name(k))), itemState(options, k).disabled));
+    var hits: menu_z.Hits = .{ .toggle = trigger.clicked, .outside = f.ctx.inter.response(popup_z.partId(id, .scrim)).pressed };
+    inline for (0..comptime def.count()) |k| hits.add(k, controls.responseFor(f, menu_z.seqId(id, def.items.len, k), itemState(options, k).disabled));
     const keyboard_open = !state.open and trigger.focused and (popup_z.keyPressed(f.in, popup_z.keys.down) or popup_z.keyPressed(f.in, popup_z.keys.up) or trigger.clicked);
     hits.toggle = hits.toggle or keyboard_open;
     var next = try menuState(def, state.*, hits, if (keyboard_open) &.{} else f.in.events, options);
@@ -291,7 +305,7 @@ pub fn menu(f: *Frame, comptime name: []const u8, comptime def: MenuDef, state: 
     const scrim = try value.part(names.scrim, states);
     const submenu = try value.part(names.submenu, states);
     var items: [def.count()]ItemPaint = undefined;
-    inline for (0..comptime def.count()) |k| items[k] = try menuItem(&value, options, next, f.ctx.inter.response(.from(popup_z.partName(name, def.name(k)))), controls.visibleFocus(f, options.style), def, k);
+    inline for (0..comptime def.count()) |k| items[k] = try menuItem(&value, options, next, f.ctx.inter.response(menu_z.seqId(id, def.items.len, k)), controls.visibleFocus(f, options.style), def, k);
     var rows: usize = 2 + @as(usize, @intFromBool(next.sub));
     inline for (0..comptime def.count()) |k| if (k < def.items.len or next.sub) {
         const content = items[k].content;
@@ -299,26 +313,26 @@ pub fn menu(f: *Frame, comptime name: []const u8, comptime def: MenuDef, state: 
     };
     try room(f, options.style, rows);
     state.* = next;
-    _ = f.interact(f.open(.from(popup_z.partName(name, "scrim")), viewport(scrim.box, f.in.viewport)), popup_z.overlay_sense);
+    _ = f.interact(f.open(popup_z.partId(id, .scrim), viewport(scrim.box, f.in.viewport)), popup_z.overlay_sense);
     defer f.close();
-    const panel = f.open(.from(popup_z.partName(name, "panel")), anchor(value.root.box, f.lastRect(.from(name)), false));
+    const panel = f.open(popup_z.partId(id, .panel), anchor(value.root.box, f.lastRect(id), false));
     _ = f.interact(panel, popup_z.overlay_sense);
     expose(f, panel, .menu, options.style, states);
-    inline for (0..def.items.len) |k| emitItem(f, .from(popup_z.partName(name, def.name(k))), texts[k], items[k], options.style);
+    inline for (0..def.items.len) |k| emitItem(f, menu_z.seqId(id, def.items.len, k), texts[k], items[k], options.style);
     f.close();
     if (def.sub_at) |at| if (next.sub) {
-        const sub = f.open(.from(popup_z.partName(name, "sub")), anchor(submenu.box, f.lastRect(.from(popup_z.partName(name, def.items[at]))), true));
+        const sub = f.open(popup_z.partId(id, .sub), anchor(submenu.box, f.lastRect(popup_z.itemId(id, at)), true));
         _ = f.interact(sub, popup_z.overlay_sense);
         expose(f, sub, .menu, options.style, states);
-        inline for (def.items.len..comptime def.count()) |k| emitItem(f, .from(popup_z.partName(name, def.name(k))), texts[k], items[k], options.style);
+        inline for (def.items.len..comptime def.count()) |k| emitItem(f, menu_z.seqId(id, def.items.len, k), texts[k], items[k], options.style);
         f.close();
     };
-    if (options.style.semantics) |s| menu_z.semantics(f.tree(), s, name, def, next);
+    if (options.style.semantics) |s| menu_z.semantics(f.tree(), s, id, def, next);
     return next.chosen;
 }
 
-pub fn popover(f: *Frame, comptime name: []const u8, open: *bool, options: Options) style.Error!?part_helpers.OpenPart {
-    var next = popup_z.dismiss(open.* and !options.states.disabled, f.ctx.inter.response(.from(popup_z.partName(name, "scrim"))).pressed, popup_z.keyPressed(f.in, popup_z.keys.escape));
+pub fn popover(f: *Frame, id: Id, open: *bool, options: Options) style.Error!?part_helpers.OpenPart {
+    var next = popup_z.dismiss(open.* and !options.states.disabled, f.ctx.inter.response(popup_z.partId(id, .scrim)).pressed, popup_z.keyPressed(f.in, popup_z.keys.escape));
     var states = options.states;
     states.expanded = next;
     const value = try prepared(f, recipes.popover, options, states);
@@ -327,11 +341,11 @@ pub fn popover(f: *Frame, comptime name: []const u8, open: *bool, options: Optio
     try room(f, options, 2);
     open.* = next;
     if (!next) return null;
-    _ = f.interact(f.open(.from(popup_z.partName(name, "scrim")), viewport(scrim.box, f.in.viewport)), popup_z.overlay_sense);
-    const node = f.open(.from(popup_z.partName(name, "panel")), anchor(value.root.box, f.lastRect(.from(name)), false));
+    _ = f.interact(f.open(popup_z.partId(id, .scrim), viewport(scrim.box, f.in.viewport)), popup_z.overlay_sense);
+    const node = f.open(popup_z.partId(id, .panel), anchor(value.root.box, f.lastRect(id), false));
     _ = f.interact(node, popup_z.overlay_sense);
     expose(f, node, .dialog, options, states);
-    if (options.semantics) |s| popup_z.semantics(f.tree(), s, name);
+    if (options.semantics) |s| popup_z.semantics(f.tree(), s, id);
     return .{ .node = node, .computed = value.root, .options = .{ .recipe = value.recipe, .use = value.use, .semantics = options.semantics } };
 }
 pub const endPopover = popup_z.end;
@@ -495,7 +509,7 @@ fn tagged(comptime node: specs.Spec, comptime owner: []const u8) bool {
     return @hasDecl(W, "overlay_owner") and std.mem.eql(u8, W.overlay_owner, owner);
 }
 
-fn ringPart(t: *const @import("../core/tree.zig").Tree, target: Id, focus: style.Computed, offset: f32) popup_z.Part {
+fn ringPart(t: *const @import("../core/tree.zig").Tree, target: Id, focus: style.Computed, offset: f32) OverlayPart {
     const row = t.find(target);
     if (row == types.none) return .{ .style = .{ .participation = .collapsed } };
     const options = controls.outlineOptions(focus, offset);
@@ -505,10 +519,277 @@ fn ringPart(t: *const @import("../core/tree.zig").Tree, target: Id, focus: style
     return .{ .style = .{ .float = true, .size = .{ .px(0), .px(0) }, .border = options.width, .border_color = options.color, .radii = expanded, .paint_reference = row, .paint_outset = @splat(growth) } };
 }
 
+// ---- the recipe overlays' comptime page: hooks that show and hide parts of themselves ----------
+
+// ponytail: the recipe hooks (`ct.Menu`, `ct.Popover`, `ct.Tooltip`, `ct.Toast`) decide per row
+// whether it exists, which a `specs.Spec.widget` cannot do on a static page (one tree row per
+// spec row).
+// This is the old `popover.ComptimePage`, private to the recipes; porting the hooks to
+// `specs.Spec.widget` forms needs their per-row hiding redesigned.
+
+/// What `Page` pushes for one spec row: its style, and a role from the accessibility
+/// roles (`a11y.Role`) where `types.Role` has none, written to the `role` column after `push`.
+const OverlayPart = struct {
+    style: types.Style,
+    role: ?a11y.Role = null,
+    /// Optional label typography supplied by a composing hook. Null keeps the stock theme.
+    text: ?types.TextStyle = null,
+    /// Optional label bytes borrowed until this build copies them into the existing bounded
+    /// Strings buffer. Null keeps the label's bound State string and its original behavior.
+    content: ?[]const u8 = null,
+};
+
+/// `null` if every label of `spec` shows a string field of `State`, else the compile error.
+// tidy: allow-fn(recursion) bounded by the depth of the comptime spec tree
+fn checkLabels(comptime State: type, comptime spec: specs.Spec) ?[]const u8 {
+    if (spec.kind == .label) {
+        if (specs.labelError(spec)) |msg| return msg;
+        const f = spec.bind orelse return null;
+        if (!@hasField(State, f)) return "label: state has no field '" ++ f ++ "'";
+        if (@FieldType(State, f) != []const u8) return "label: field '" ++ f ++ "' must be a string";
+    }
+    for (spec.children) |c| if (checkLabels(State, c)) |msg| return msg;
+    return null;
+}
+
+/// Why this exists: the recipe hooks decide per row whether it exists (a missing accelerator
+/// or a separator hides parts of an item), and a `Spec.widget` on a `ComptimeUi` page keeps one
+/// tree row per spec row, so it cannot express that. Private to the recipes.
+// ponytail: follow-up: port `ct.Menu`, `ct.Popover`, `ct.Tooltip`, `ct.Toast` to `Spec.widget`
+// forms (collapsed placeholder rows for hidden parts) and delete this page.
+/// The comptime front end of a page with an overlay widget. As `base.ComptimeUi`, but each row's
+/// style comes from the widget's hook `H.part`, which may hide the row and its subtree (null),
+/// and behaviour from `H.step`, run once per frame before the rows are built. `H` also has
+/// `check(State) ?[]const u8`, a compile error when not null. Rows are `row`, `col` and `label`
+/// spec nodes; a label shows a string field.
+///
+/// The hooks see a `View`: the frame's input, last frame's rects of every spec row (zero for a
+/// row that was not shown), the pointer event `Events.pointer` made, the widget the left button
+/// went down on this frame, and, in `part`, the row's own `types.Response` as `Interaction` reports
+/// it.
+// tidy: allow-fn(function-too-long) one generic page type, as it was in popover.zig
+fn Page(
+    comptime State: type,
+    comptime spec: specs.Spec,
+    comptime th: base.Theme,
+    comptime H: type,
+) type {
+    if (comptime H.check(State)) |msg| @compileError(msg);
+    if (comptime checkLabels(State, spec)) |msg| @compileError(msg);
+    const E = events_z.Events(spec);
+    const S = signals_z.Signals(State, spec);
+    const spec_rows: u32 = flatten_z.count(spec);
+    // One root row (the runtime front end's) above the spec's rows.
+    const rows: u32 = spec_rows + 1;
+    const runs: u32 = @max(labelCount(spec), 1);
+    return struct {
+        const Self = @This();
+        pub const Events = E;
+        pub const Signals = S;
+
+        buf: [bytes]u8 align(mem_z.column_align) = undefined,
+        tables: Tables = undefined,
+        signals: S.Runtime = .{},
+        pointer: E.Pointer = .{},
+        /// Last frame's widget rects, which this frame's input is judged against.
+        rects: E.Rects = .{},
+        last: Last = .{},
+        /// This frame's tree row of each spec row, `types.none` when hidden.
+        tree_row: [spec_rows]u32 = @splat(types.none),
+        font: Mono = .{},
+
+        /// Last frame's layout rect of every spec row; zero for a row that was not shown.
+        pub const Last = struct {
+            rect: [spec_rows]types.Rect = @splat(.{}),
+
+            /// The rect of the spec row with id `name`.
+            pub fn of(l: *const Last, comptime name: []const u8) types.Rect {
+                return l.rect[comptime rowOf(spec, name)];
+            }
+        };
+
+        pub const View = struct {
+            in: *const Input,
+            last: *const Last,
+            event: ?E.Event,
+            /// The widget the left button went down on this frame.
+            pressed: ?E.Widget,
+            response: types.Response = .{},
+            page: *const Self,
+
+            /// The response of the widget named `name` this frame, as `part` sees its own.
+            pub fn responseOf(v: *const View, comptime name: []const u8) types.Response {
+                return v.page.response(comptime rowOf(spec, name), v);
+            }
+        };
+
+        const Tables = struct {
+            t: Tree,
+            tx: Texts,
+            cu: Customs,
+            strings: Strings,
+            d: DrawList,
+
+            fn carve(carver: *mem_z.Carver) Tables {
+                return .{
+                    .t = Tree.init(carver, rows),
+                    .tx = Texts.init(carver, runs),
+                    .cu = Customs.init(carver, 1),
+                    .strings = .{ .buf = carver.slice(u8, string_bytes) },
+                    .d = DrawList.init(carver, rows, runs, 1),
+                };
+            }
+        };
+        const string_bytes = specs.stringCapacity(spec, 1024);
+        const bytes = blk: {
+            @setEvalBranchQuota(20_000);
+            var counter: mem_z.Carver = .{ .buf = null };
+            _ = Tables.carve(&counter);
+            break :blk counter.off;
+        };
+
+        pub const Output = struct { draw: *const DrawList, tree: *const Tree, event: ?E.Event };
+
+        /// Steps input against last frame's rects, runs the widget's behaviour on the state,
+        /// then builds, lays out and paints the frame.
+        pub fn frame(ui: *Self, in: *const Input) Output {
+            std.debug.assert(in.viewport[0] >= 0);
+            const press = in.buttons.left and !ui.pointer.down;
+            const pressed = if (press) E.at(&ui.rects, in.pointer[0], in.pointer[1]) else null;
+            const event = E.pointer(&ui.pointer, &ui.rects, in);
+            var v: View = .{
+                .in = in,
+                .last = &ui.last,
+                .event = event,
+                .pressed = pressed,
+                .page = ui,
+            };
+            H.step(&ui.signals, &v);
+
+            var carver: mem_z.Carver = .{ .buf = &ui.buf };
+            ui.tables = Tables.carve(&carver);
+            const tb = &ui.tables;
+            tb.t.reset();
+            tb.tx.reset();
+            tb.cu.reset();
+            tb.strings.reset();
+            // The runtime front end's root (`Context.begin`).
+            const root_style: types.Style = .{
+                .size = .{ .px(in.viewport[0]), .px(in.viewport[1]) },
+                .clip = true,
+                .role = .group,
+            };
+            _ = tb.t.push(0, context_z.root_id, &root_style);
+            var next: u32 = 0;
+            ui.push(spec, 0, &next, &v);
+            tb.t.seal(0);
+
+            // `Frame.end`'s pass sequence.
+            const t = &tb.t;
+            const tx = &tb.tx;
+            ui.font.measure(tx);
+            layout_z.prepare(t);
+            layout_z.applyText(t, tx, .x);
+            layout_z.fit(t, .x);
+            layout_z.resolve(t, .x, in.viewport[0]);
+            layout_z.textAvail(t, tx);
+            ui.font.wrap(tx);
+            layout_z.applyText(t, tx, .y);
+            layout_z.fit(t, .y);
+            layout_z.resolve(t, .y, in.viewport[1]);
+            layout_z.place(t);
+            layout_z.finalize(t);
+            paint_z.emit(t, tx, &tb.cu, tb.strings.buf[0..tb.strings.len], &tb.d);
+
+            for (&ui.last.rect, ui.tree_row) |*r, i| r.* = if (i == types.none) .{} else t.rect(i);
+            ui.rects = .{};
+            for (E.widget_nodes, 0..) |node, k| {
+                const i = ui.tree_row[node];
+                if (i == types.none) continue;
+                for (0..4) |side| ui.rects.c[side][k] = t.c.vis[side][i];
+            }
+            return .{ .draw = &tb.d, .tree = t, .event = event };
+        }
+
+        /// Pushes `n` (spec row `next.*`) and its subtree under tree row `parent`, unless the
+        /// widget's hook hides it.
+        fn push(ui: *Self, comptime n: specs.Spec, parent: u32, next: *u32, v: *View) void {
+            std.debug.assert(next.* < spec_rows);
+            const tb = &ui.tables;
+            const row = next.*;
+            next.* += 1;
+            v.response = if (n.id != null) ui.response(row, v) else .{};
+            const p: OverlayPart = H.part(n, &ui.signals.state, v) orelse {
+                const size = comptime flatten_z.count(n);
+                @memset(ui.tree_row[row..][0..size], types.none);
+                next.* = row + size;
+                return;
+            };
+            const id: Id = n.id_value orelse (if (n.id) |name| Id.hash(name) else .none);
+            const i = tb.t.push(parent, id, &p.style);
+            if (p.role) |r| tb.t.c.role[i] = @backingInt(r);
+            ui.tree_row[row] = i;
+            switch (n.kind) {
+                .label => {
+                    const text = p.content orelse specs.labelBytes(n, &ui.signals.state);
+                    const span = tb.strings.add(text);
+                    const text_style = p.text orelse n.text_style orelse label_z.labelText(&th);
+                    tb.t.c.text[i] = tb.tx.push(i, span, &text_style);
+                },
+                .row, .col => inline for (n.children) |c| ui.push(c, i, next, v),
+                else => @compileError("the recipe page builds rows, columns and labels"),
+            }
+            tb.t.seal(i);
+        }
+
+        /// What `Interaction.response` reports for the widget at spec row `row`: while a widget
+        /// is held, only it shows hover.
+        fn response(ui: *const Self, row: u32, v: *const View) types.Response {
+            const w: E.Widget = @fromBackingInt(@as(E.Index, @intCast(row)));
+            const held = ui.pointer.pressed == w;
+            const owned = ui.pointer.pressed == null or held;
+            const under = E.at(&ui.rects, v.in.pointer[0], v.in.pointer[1]) == w;
+            const clicked = if (v.event) |e| e == w else false;
+            return .{
+                .hovered = under and owned,
+                .held = held,
+                .pressed = v.pressed == w,
+                .clicked = clicked,
+            };
+        }
+    };
+}
+
+/// specs.Spec nodes in `n`'s subtree that show text.
+// tidy: allow-fn(recursion) bounded by the depth of the comptime spec tree
+fn labelCount(comptime n: specs.Spec) u32 {
+    var k: u32 = @intFromBool(n.kind == .label);
+    for (n.children) |c| k += labelCount(c);
+    return k;
+}
+
+/// Depth-first row of the spec node with id `name`; a compile error if there is types.none.
+fn rowOf(comptime n: specs.Spec, comptime name: []const u8) u32 {
+    comptime {
+        @setEvalBranchQuota(10_000);
+        var i: u32 = 0;
+        return rowWalk(n, name, &i) orelse @compileError("no spec node '" ++ name ++ "'");
+    }
+}
+
+// tidy: allow-fn(recursion) bounded by the depth of the comptime spec tree
+fn rowWalk(comptime n: specs.Spec, comptime name: []const u8, comptime next: *u32) ?u32 {
+    const i = next.*;
+    next.* += 1;
+    if (n.id != null and std.mem.eql(u8, n.id.?, name)) return i;
+    for (n.children) |c| if (rowWalk(c, name, next)) |r| return r;
+    return null;
+}
+
 /// The existing overlay page remains the builder/renderer. Configured state, tokens and
 /// environment are read on every frame. `failure_field` is an explicit caller-owned
 /// `?style.Error`, cleared once in step and retaining the first error of that frame.
-/// ComptimePage has no focus manager; its host supplies trigger focus through Config.states
+/// The recipe page has no focus manager; its host supplies trigger focus through Config.states
 /// or states_field. Open-menu keys and Escape are handled directly by the stock behavior.
 pub const ct = struct {
     pub const Config = struct {
@@ -522,7 +803,6 @@ pub const ct = struct {
         menu_content_field: ?[]const u8 = null,
         tooltip_arrow: bool = false,
     };
-    pub const ComptimePage = popup_z.ComptimePage;
 
     pub fn Menu(comptime th: base.Theme, comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime def: MenuDef, comptime config: Config) type {
         const H = Hook(.menu, th, name, field, name, def, config);
@@ -536,12 +816,15 @@ pub const ct = struct {
                 for (&top, 0..) |*node, k| node.* = H.item(k);
                 var panel = specs.col(.{}, top);
                 panel.id = popup_z.partName(@tagName(name), "panel");
-                if (def.sub.len == 0) return .{ .kind = .col, .id = popup_z.partName(@tagName(name), "scrim"), .children = &.{panel} };
+                panel.id_value = popup_z.partId(.from(@tagName(name)), .panel);
+                const scrim_id = popup_z.partId(.from(@tagName(name)), .scrim);
+                if (def.sub.len == 0) return .{ .kind = .col, .id = popup_z.partName(@tagName(name), "scrim"), .id_value = scrim_id, .children = &.{panel} };
                 var sub: [def.sub.len]specs.Spec = undefined;
                 for (&sub, 0..) |*node, k| node.* = H.item(def.items.len + k);
                 var submenu = specs.col(.{}, sub);
                 submenu.id = popup_z.partName(@tagName(name), "sub");
-                return .{ .kind = .col, .id = popup_z.partName(@tagName(name), "scrim"), .children = &.{ panel, submenu } };
+                submenu.id_value = popup_z.partId(.from(@tagName(name)), .sub);
+                return .{ .kind = .col, .id = popup_z.partName(@tagName(name), "scrim"), .id_value = scrim_id, .children = &.{ panel, submenu } };
             }
         };
     }
@@ -556,7 +839,12 @@ pub const ct = struct {
             pub const part = H.part;
             /// Only labels made with H.label are styled by this recipe. Other caller content
             /// retains its own Spec style and the stock page's default label typography.
-            pub const layer = popup_z.Popover(th, name, field).layer;
+            pub fn layer(comptime children: anytype) specs.Spec {
+                var panel = specs.col(.{}, children);
+                panel.id = popup_z.partName(@tagName(name), "panel");
+                panel.id_value = popup_z.partId(.from(@tagName(name)), .panel);
+                return .{ .kind = .col, .id = popup_z.partName(@tagName(name), "scrim"), .id_value = popup_z.partId(.from(@tagName(name)), .scrim), .children = &.{panel} };
+            }
         };
     }
 
@@ -621,11 +909,11 @@ fn Hook(comptime kind: OverlayKind, comptime th: base.Theme, comptime name: @Enu
         fn fail(st: anytype, err: style.Error) void {
             if (@field(st, config.failure_field) == null) @field(st, config.failure_field) = err;
         }
-        fn failedPart(st: anytype, err: style.Error) ?popup_z.Part {
+        fn failedPart(st: anytype, err: style.Error) ?OverlayPart {
             fail(st, err);
             return null;
         }
-        fn textPart(comptime n: specs.Spec, st: anytype, v: anytype, value: style.Computed, override: ?[]const u8) ?popup_z.Part {
+        fn textPart(comptime n: specs.Spec, st: anytype, v: anytype, value: style.Computed, override: ?[]const u8) ?OverlayPart {
             const bytes = override orelse @field(st, n.bind.?);
             const strings = &v.page.tables.strings;
             if (bytes.len > strings.buf.len - strings.len) return failedPart(st, error.NoSpace);
@@ -639,9 +927,9 @@ fn Hook(comptime kind: OverlayKind, comptime th: base.Theme, comptime name: @Enu
             if (config.menu_content_field) |f| if (base.fieldError(State, "menu content", f, []const MenuContent)) |err| return err;
             return switch (kind) {
                 .menu => menu_z.checkMenu(State, def, field_name),
-                .popover => popup_z.checkOpen(State, owner, field_name),
-                .tooltip => tip_z.checkTip(State, field_name),
-                .toast => toast_z.checkToast(State, field_name),
+                .popover => base.fieldError(State, "popover", field_name, bool),
+                .tooltip => base.fieldError(State, "tooltip", field_name, Tip),
+                .toast => base.fieldError(State, "toast", field_name, ToastState),
             };
         }
         pub fn button(comptime text: @EnumLiteral()) specs.Spec {
@@ -654,7 +942,7 @@ fn Hook(comptime kind: OverlayKind, comptime th: base.Theme, comptime name: @Enu
             return .{ .kind = .label, .bind = @tagName(text), .widget = Tag(owner, .content, 0) };
         }
         fn item(comptime k: usize) specs.Spec {
-            return .{ .kind = .row, .id = popup_z.partName(owner, def.name(k)), .children = &.{
+            return .{ .kind = .row, .id = popup_z.partName(owner, def.name(k)), .id_value = menu_z.seqId(.from(owner), def.items.len, k), .children = &.{
                 .{ .kind = .label, .bind = def.name(k), .widget = Tag(owner, .item_label, k) },
                 .{ .kind = .col, .widget = Tag(owner, .item_support, k) },
                 .{ .kind = .label, .bind = def.name(k), .widget = Tag(owner, .item_accelerator, k) },
@@ -736,7 +1024,7 @@ fn Hook(comptime kind: OverlayKind, comptime th: base.Theme, comptime name: @Enu
                 .toast => sig.set(field, toast_z.advance(@field(st, field_name), pressed and active, v.responseOf(owner).hovered, v.in.dt)),
             }
         }
-        pub fn part(comptime n: specs.Spec, st: anytype, v: anytype) ?popup_z.Part {
+        pub fn part(comptime n: specs.Spec, st: anytype, v: anytype) ?OverlayPart {
             if (comptime named(n, trigger_name) or (tagged(n, owner) and (n.widget.?.overlay_kind == .trigger_label or n.widget.?.overlay_kind == .trigger_focus))) {
                 if (@field(st, config.failure_field) != null) return null;
                 const value = triggerValue(st, v) catch |err| return failedPart(st, err);
@@ -780,7 +1068,7 @@ fn Hook(comptime kind: OverlayKind, comptime th: base.Theme, comptime name: @Enu
                             return null;
                         }
                         if (comptime named(n, popup_z.partName(owner, def.name(k)))) return .{ .style = item_paint.body.box, .role = .menu_item };
-                        if (comptime n.widget.?.overlay_kind == .item_focus) return ringPart(&v.page.tables.t, .from(popup_z.partName(owner, def.name(k))), item_paint.focus, config.style.focus_offset);
+                        if (comptime n.widget.?.overlay_kind == .item_focus) return ringPart(&v.page.tables.t, menu_z.seqId(.from(owner), def.items.len, k), item_paint.focus, config.style.focus_offset);
                         if (comptime n.widget.?.overlay_kind == .item_support) return if (item_paint.content.accelerator.len == 0 and item_paint.content.indicator.len == 0) null else .{ .style = item_paint.support.box };
                         if (comptime n.widget.?.overlay_kind == .item_accelerator) return if (item_paint.content.accelerator.len == 0) null else textPart(n, st, v, item_paint.accelerator, item_paint.content.accelerator);
                         if (comptime n.widget.?.overlay_kind == .item_indicator) return if (item_paint.content.indicator.len == 0) null else textPart(n, st, v, item_paint.indicator, item_paint.content.indicator);
@@ -985,7 +1273,7 @@ test "recipe menu: runtime and CT consume dynamic typography tokens and the same
     const config: ct_controls.Config = .{ .tokens_field = "tokens", .environment_field = "environment" };
     const H = ct.Menu(.default, .commands, .menu, test_menu, .{ .style = config, .trigger = config });
     const spec = specs.col(.{}, .{ H.button(.caption), H.layer() });
-    const Ui = ct.ComptimePage(State, spec, .default, H);
+    const Ui = Page(State, spec, .default, H);
     var ui: Ui = .{};
     var token_rows = model.tokenRows(.{}, .{});
     token_rows[0] = style.tokens.literal(.text_color, model.Names.text, .rgb(30, 180, 80));
@@ -1000,7 +1288,7 @@ test "recipe menu: runtime and CT consume dynamic typography tokens and the same
     const options: Options = .{ .tokens = tokens, .environment = .{ .always_show_focus = true } };
     var frame = ctx.begin(&input);
     var response = try menuTrigger(&frame, .from("commands"), "Commands", options);
-    _ = try menu(&frame, "commands", test_menu, &state, &test_titles, response, .{ .style = options });
+    _ = try menu(&frame, .from("commands"), test_menu, &state, &test_titles, response, .{ .style = options });
     var out = frame.end(.{});
     _ = ui.frame(&input);
     try std.testing.expect(out.status.ok());
@@ -1010,7 +1298,7 @@ test "recipe menu: runtime and CT consume dynamic typography tokens and the same
     try std.testing.expectEqualSlices(f32, out.texts.c.px[0..out.texts.len], ui.tables.tx.c.px[0..ui.tables.tx.len]);
     try std.testing.expectEqualSlices(u32, out.texts.c.color[0..out.texts.len], ui.tables.tx.c.color[0..ui.tables.tx.len]);
     try std.testing.expectEqual(@as(f32, 22), ui.tables.tx.c.px[1]);
-    const item = ui.tables.t.find(.from("commands_first"));
+    const item = ui.tables.t.find(menu_z.seqId(.from("commands"), 3, 0));
     try std.testing.expectEqual(@backingInt(a11y.Role.menu_item), ui.tables.t.c.role[item]);
     const ring = item + 2;
     try std.testing.expectEqual(item, ui.tables.t.x.row[ui.tables.t.c.extra[ring]].paint_reference);
@@ -1023,7 +1311,7 @@ test "recipe menu: runtime and CT consume dynamic typography tokens and the same
     };
     frame = ctx.begin(&input);
     response = try menuTrigger(&frame, .from("commands"), "Commands", options);
-    const chosen = try menu(&frame, "commands", test_menu, &state, &test_titles, response, .{ .style = options });
+    const chosen = try menu(&frame, .from("commands"), test_menu, &state, &test_titles, response, .{ .style = options });
     _ = frame.end(.{});
     _ = ui.frame(&input);
     try std.testing.expectEqual(@as(u8, 5), chosen);
@@ -1034,7 +1322,7 @@ test "recipe menu: runtime and CT consume dynamic typography tokens and the same
     ui.signals.state.menu = state;
     frame = ctx.begin(&input);
     response = try menuTrigger(&frame, .from("commands"), "Commands", options);
-    _ = try menu(&frame, "commands", test_menu, &state, &test_titles, response, .{ .style = options });
+    _ = try menu(&frame, .from("commands"), test_menu, &state, &test_titles, response, .{ .style = options });
     out = frame.end(.{});
     _ = ui.frame(&input);
     try std.testing.expectEqual(@as(f32, 26), out.texts.c.px[1]);
@@ -1053,7 +1341,7 @@ test "overlay recipes: runtime popup content tooltip focus toast deadline and br
     const follow = try breadcrumb(&frame, &.{ .from("home"), .from("docs") }, &.{ "Home", "Docs", "Here" }, .{});
     try std.testing.expectEqual(types.none, follow);
     const before = ctx.depth;
-    if (try popover(&frame, "details", &popup_open, .{ .local = &.{style.set(.text_size, 23)} })) |panel| {
+    if (try popover(&frame, .from("details"), &popup_open, .{ .local = &.{style.set(.text_size, 23)} })) |panel| {
         _ = try popoverText(&frame, &panel, Parts.label, "Styled content");
         _ = frame.leaf(.from("custom"), .{ .size = .{ .px(6), .px(6) }, .fill = .rgb(230, 20, 70) });
         endPopover(&frame);
@@ -1074,7 +1362,7 @@ test "overlay recipes: runtime popup content tooltip focus toast deadline and br
     try std.testing.expectEqual(types.Color.rgb(230, 20, 70).bitsOf(), out.tree.c.look[out.tree.find(.from("custom"))].fill);
     input.events = &.{.{ .kind = .press, .code = popup_z.keys.escape }};
     frame = ctx.begin(&input);
-    try std.testing.expect((try popover(&frame, "details", &popup_open, .{})) == null);
+    try std.testing.expect((try popover(&frame, .from("details"), &popup_open, .{})) == null);
     try std.testing.expect((try tooltip(&frame, .from("details"), &tip, .{ .focused = true }, "Keyboard help", .{})) == null);
     _ = frame.end(.{});
     try std.testing.expect(!popup_open and tip.dismissed);
@@ -1084,7 +1372,7 @@ test "recipe popover: CT typography is opt-in per label and Escape closes the na
     const State = struct { open: bool = true, caption: []const u8 = "Details", styled: []const u8 = "Styled", plain: []const u8 = "Plain", style_error: ?style.Error = null };
     const H = ct.Popover(.default, .details, .open, .{ .style = .{ .local = &.{ style.set(.text_size, 25), style.set(.text_color, .rgb(180, 40, 60)) } } });
     const spec = specs.col(.{}, .{ H.button(.caption), H.layer(.{ H.label(.styled), specs.label(.plain), specs.Spec{ .kind = .col, .id = "custom_content", .style = .{ .size = .{ .px(6), .px(6) }, .fill = .rgb(1, 2, 3) } } }) });
-    const Ui = ct.ComptimePage(State, spec, .default, H);
+    const Ui = Page(State, spec, .default, H);
     var ui: Ui = .{};
     var input: Input = .{ .viewport = .{ 400, 240 }, .pointer = .{ -1, -1 } };
     var out = ui.frame(&input);
@@ -1097,13 +1385,13 @@ test "recipe popover: CT typography is opt-in per label and Escape closes the na
     input.events = &.{.{ .kind = .press, .code = popup_z.keys.escape }};
     out = ui.frame(&input);
     try std.testing.expect(!ui.signals.state.open);
-    try std.testing.expectEqual(types.none, out.tree.find(.from("details_panel")));
+    try std.testing.expectEqual(types.none, out.tree.find(popup_z.partId(.from("details"), .panel)));
 }
 
 test "recipe overlays: CT tooltip focus and reduced-motion toast use the styled label consumer" {
     const TipState = struct { tip: Tip = .{}, caption: []const u8 = "Help", help: []const u8 = "Explanation", style_error: ?style.Error = null };
     const TipHook = ct.Tooltip(.default, .help_button, .tip, .{ .style = .{ .local = &.{style.set(.text_size, 19)} }, .trigger = .{ .states = .{ .focused = true } } });
-    const TipUi = ct.ComptimePage(TipState, specs.col(.{}, .{ TipHook.button(.caption), TipHook.bubble(.help) }), .default, TipHook);
+    const TipUi = Page(TipState, specs.col(.{}, .{ TipHook.button(.caption), TipHook.bubble(.help) }), .default, TipHook);
     var tip_ui: TipUi = .{};
     const input: Input = .{ .viewport = .{ 400, 240 }, .pointer = .{ -1, -1 }, .dt = 0.05 };
     const tip_out = tip_ui.frame(&input);
@@ -1112,7 +1400,7 @@ test "recipe overlays: CT tooltip focus and reduced-motion toast use the styled 
     try std.testing.expectEqual(@backingInt(a11y.Role.tooltip), tip_out.tree.c.role[tip_out.tree.len - 2]);
     const ToastApp = struct { toast: ToastState = .{ .shown = true, .left = 0.2 }, caption: []const u8 = "Save", message: []const u8 = "Saved", style_error: ?style.Error = null };
     const ToastHook = ct.Toast(.default, .notice, .toast, .save, .{ .style = .{ .environment = .{ .reduced_motion = true }, .local = &.{style.set(.text_size, 21)} } });
-    const ToastUi = ct.ComptimePage(ToastApp, specs.col(.{}, .{ ToastHook.button(.caption), ToastHook.layer(.message) }), .default, ToastHook);
+    const ToastUi = Page(ToastApp, specs.col(.{}, .{ ToastHook.button(.caption), ToastHook.layer(.message) }), .default, ToastHook);
     var toast_ui: ToastUi = .{};
     const toast_out = toast_ui.frame(&input);
     const row = toast_out.tree.find(.from("notice"));
@@ -1151,7 +1439,7 @@ test "recipe overlays: resolution failure is explicit preserves menu state and r
     const broken: model.Recipe = comptime .{ .parts = recipes.popover.parts, .rules = &.{.{ .part = Parts.root, .declarations = &.{style.token(.fill, .from("missing.overlay.token"))} }} };
     const State = struct { open: bool = false, caption: []const u8 = "Details", body: []const u8 = "Body", recipe: model.Recipe = broken, style_error: ?style.Error = null };
     const H = ct.Popover(.default, .details, .open, .{ .style = .{ .recipe_field = "recipe" }, .trigger = .{ .states = .{ .focused = true } } });
-    const Ui = ct.ComptimePage(State, specs.col(.{}, .{ H.button(.caption), H.layer(.{H.label(.body)}) }), .default, H);
+    const Ui = Page(State, specs.col(.{}, .{ H.button(.caption), H.layer(.{H.label(.body)}) }), .default, H);
     var ui: Ui = .{};
     var input: Input = .{ .viewport = .{ 400, 240 }, .pointer = .{ -1, -1 }, .events = &.{.{ .kind = .press, .code = popup_z.keys.enter }} };
     _ = ui.frame(&input);
@@ -1169,7 +1457,7 @@ test "recipe overlays: resolution failure is explicit preserves menu state and r
     var state: MenuState = .{ .open = true };
     var bad_menu = recipes.menu;
     bad_menu.rules = broken.rules;
-    try std.testing.expectError(error.MissingToken, menu(&frame, "commands", test_menu, &state, &test_titles, .{}, .{ .style = .{ .recipe = bad_menu } }));
+    try std.testing.expectError(error.MissingToken, menu(&frame, .from("commands"), test_menu, &state, &test_titles, .{}, .{ .style = .{ .recipe = bad_menu } }));
     try std.testing.expectEqual(depth, ctx.depth);
     try std.testing.expect(state.open);
     _ = frame.end(.{});
@@ -1195,7 +1483,7 @@ test "recipe menu accessories: runtime and CT style accelerators indicators sepa
         style_error: ?style.Error = null,
     };
     const H = ct.Menu(.default, .commands, .menu, def, .{ .style = .{ .recipe = custom }, .menu_content_field = "content" });
-    const Ui = ct.ComptimePage(State, specs.col(.{}, .{ H.button(.caption), H.layer() }), .default, H);
+    const Ui = Page(State, specs.col(.{}, .{ H.button(.caption), H.layer() }), .default, H);
     var ui: Ui = .{};
     var content = [_]MenuContent{ .{ .accelerator = "Ctrl+S" }, .{ .separator = true }, .{ .indicator = ">" }, .{ .accelerator = "F4" }, .{}, .{} };
     ui.signals.state.content = &content;
@@ -1206,7 +1494,7 @@ test "recipe menu accessories: runtime and CT style accelerators indicators sepa
     var state: MenuState = .{ .open = true };
     var frame = ctx.begin(&input);
     const trigger_response = try menuTrigger(&frame, .from("commands"), "Commands", .{});
-    _ = try menu(&frame, "commands", def, &state, &.{ "Save", "Not emitted", "More", "Close", "One", "Two" }, trigger_response, options);
+    _ = try menu(&frame, .from("commands"), def, &state, &.{ "Save", "Not emitted", "More", "Close", "One", "Two" }, trigger_response, options);
     const out = frame.end(.{});
     const ct_out = ui.frame(&input);
     try std.testing.expect(out.status.ok());
@@ -1219,12 +1507,12 @@ test "recipe menu accessories: runtime and CT style accelerators indicators sepa
     try std.testing.expectEqualStrings(">", ui.tables.strings.get(.{ .start = ui.tables.tx.c.start[4], .bytes = ui.tables.tx.c.bytes[4] }));
     try std.testing.expectEqual(types.Color.rgb(210, 60, 30).bitsOf(), out.texts.c.color[2]);
     try std.testing.expectEqual(types.Color.rgb(20, 100, 220).bitsOf(), out.texts.c.color[4]);
-    const divider = out.tree.find(.from("commands_divider"));
+    const divider = out.tree.find(menu_z.seqId(.from("commands"), 4, 1));
     try std.testing.expectEqual(@backingInt(a11y.Role.separator), out.tree.c.role[divider]);
     try std.testing.expectEqual(@as(u8, 0), out.tree.c.sense[divider]);
     try std.testing.expectEqual(@as(f32, 3), out.tree.rect(divider).h());
     try std.testing.expectEqual(types.Color.rgb(180, 20, 150).bitsOf(), out.tree.c.look[divider].fill);
-    const ct_divider = ct_out.tree.find(.from("commands_divider"));
+    const ct_divider = ct_out.tree.find(menu_z.seqId(.from("commands"), 4, 1));
     try std.testing.expectEqual(out.tree.rect(divider).h(), ct_out.tree.rect(ct_divider).h());
     const accelerator_end = out.tree.rect(out.texts.c.node[2]).x1;
     try std.testing.expectApproxEqAbs(accelerator_end, out.tree.rect(out.texts.c.node[6]).x1, 0.001);
@@ -1256,7 +1544,7 @@ test "recipe tooltip arrow: optional part styles real geometry in runtime and CT
     }) };
     const State = struct { tip: Tip = .{}, caption: []const u8 = "Help", help: []const u8 = "Explanation", style_error: ?style.Error = null };
     const H = ct.Tooltip(.default, .help_button, .tip, .{ .style = .{ .recipe = custom }, .trigger = .{ .states = .{ .focused = true } }, .tooltip_arrow = true });
-    const Ui = ct.ComptimePage(State, specs.col(.{}, .{ H.button(.caption), H.bubble(.help) }), .default, H);
+    const Ui = Page(State, specs.col(.{}, .{ H.button(.caption), H.bubble(.help) }), .default, H);
     var ui: Ui = .{};
     const input: Input = .{ .viewport = .{ 400, 240 }, .pointer = .{ -1, -1 } };
     const ct_out = ui.frame(&input);
@@ -1288,13 +1576,13 @@ test "recipe overlay participation: hidden popup removes its scrim and read-only
     var frame = ctx.begin(&input);
     var open = true;
     const hidden: Options = .{ .local = &.{style.set(.participation, .collapsed)} };
-    try std.testing.expect((try popover(&frame, "details", &open, hidden)) == null);
+    try std.testing.expect((try popover(&frame, .from("details"), &open, hidden)) == null);
     const out = frame.end(.{});
     try std.testing.expect(!open);
-    try std.testing.expectEqual(types.none, out.tree.find(.from("details_scrim")));
+    try std.testing.expectEqual(types.none, out.tree.find(popup_z.partId(.from("details"), .scrim)));
     const State = struct { tip: Tip = .{}, caption: []const u8 = "Read only", help: []const u8 = "Still available", style_error: ?style.Error = null };
     const H = ct.Tooltip(.default, .help_button, .tip, .{ .trigger = .{ .states = .{ .focused = true, .read_only = true } } });
-    const Ui = ct.ComptimePage(State, specs.col(.{}, .{ H.button(.caption), H.bubble(.help) }), .default, H);
+    const Ui = Page(State, specs.col(.{}, .{ H.button(.caption), H.bubble(.help) }), .default, H);
     var ui: Ui = .{};
     _ = ui.frame(&input);
     try std.testing.expectEqual(@as(?style.Error, null), ui.signals.state.style_error);

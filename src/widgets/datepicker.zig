@@ -10,11 +10,11 @@
 //! and over the tables in the comptime one. The dialog's rows sense nothing; what the pointer
 //! is over is read from last frame's tree (`targetAt`), in both front ends alike.
 //!
-//! Runtime: `button(...)` in the page's flow, then `dialog(...)` under the root after the page.
+//! Runtime: `button(f, th, .from("due"), &state)` in the page's flow, then `dialog(...)` under
+//! the root after the page. Day cell k is `popover.itemId(id, k)`.
 //!
-//! Comptime: `const D = Datepicker(.due, .due);` gives the spec builders `D.button` (in the
-//! flow) and `D.layer` (last in the page's root), custom widgets (`Spec.widget`) of
-//! `base.ComptimeUi`.
+//! Comptime, in `base.ComptimeUi` beside any other widget: `ct.button(th, .due, .due)` in the
+//! flow and `ct.layer(th, .due, .due)` last in the page's root, custom widgets (`Spec.widget`).
 
 const std = @import("std");
 const base = @import("base.zig");
@@ -76,23 +76,6 @@ pub const no_target: u8 = 0xff;
 
 /// Cells in the grid: six weeks of seven days.
 pub const cells = 42;
-
-/// `null` if `State` can hold a date picker bound to `field`, else the compile error.
-pub fn checkDatepicker(comptime State: type, comptime field: []const u8) ?[]const u8 {
-    if (!@hasField(State, field)) return "datepicker: state " ++ @typeName(State) ++ " has no field '" ++ field ++ "'";
-    if (@FieldType(State, field) != DateState) return "datepicker: field '" ++ field ++ "' must be a datepicker.DateState";
-    return null;
-}
-
-/// Ids of the dialog's parts, from the picker's name: `name_dialog`, `name_prev`, `name_next`,
-/// `name_grid` and the cells `name_d0` to `name_d41`.
-pub fn partName(comptime name: []const u8, comptime part: []const u8) [:0]const u8 {
-    return name ++ "_" ++ part;
-}
-
-fn cellId(comptime name: []const u8, comptime k: u32) Id {
-    return .from(partName(name, std.fmt.comptimePrint("d{d}", .{k})));
-}
 
 // ---- the calendar: days since 1970-01-01 -------------------------------------------------------
 
@@ -212,35 +195,52 @@ pub const FrameBuilder = struct {
 };
 
 /// The button's rows: the button (filled by its response `r`) and its label, the chosen date.
-pub fn buildButton(b: anytype, th: *const Theme, comptime name: []const u8, st: DateState, r: Response) u32 {
+pub fn buildButton(b: anytype, th: *const Theme, id: Id, st: DateState, r: Response) u32 {
+    return buildButtonFace(b, th, id, st, buttonBase(th), r);
+}
+
+/// `buildButton` with the button laid out by `face` (`buttonFaced`).
+pub fn buildButtonFace(
+    b: anytype,
+    th: *const Theme,
+    id: Id,
+    st: DateState,
+    face: Style,
+    r: Response,
+) u32 {
     var buf: [48]u8 = undefined;
-    const i = b.open(.from(name), valued(buttonStyle(th, r), st));
+    const i = b.open(id, valued(buttonFaced(th, face, r), st));
     b.text(valueText(&buf, st.value), label_zig.labelText(th));
     b.close();
     return i;
 }
 
-/// The dialog's rows, below the button's rect `at` (last frame's): a header (previous month,
-/// the month's title, next month), the weekdays, and six weeks of days.
-pub fn buildDialog(b: anytype, th: *const Theme, comptime name: []const u8, st: DateState, at: Rect) void {
+/// How the dialog looks: its panel's style (placed below the button, `dialogStyle`) and the
+/// text style of its labels.
+pub const Look = struct { dialog: Style, text: TextStyle };
+
+/// The dialog's rows, looking as `look` says: a header (previous month, the month's title,
+/// next month), the weekdays, and six weeks of days.
+pub fn buildDialog(b: anytype, th: *const Theme, id: Id, st: DateState, look: Look) void {
     var buf: [48]u8 = undefined;
-    b.role(b.open(.from(partName(name, "dialog")), dialogStyle(th, at)), .dialog);
+    std.debug.assert(st.hover == no_target or st.hover <= Target.dialog);
+    b.role(b.open(popover.partId(id, .dialog), look.dialog), .dialog);
     _ = b.open(.none, headerStyle(th));
-    b.role(b.open(.from(partName(name, "prev")), navStyle(th, st.hover == Target.prev)), .button);
-    b.text("<", label_zig.labelText(th));
+    b.role(b.open(popover.partId(id, .prev), navStyle(th, st.hover == Target.prev)), .button);
+    b.text("<", look.text);
     b.close();
-    b.role(b.open(.from(partName(name, "title")), titleStyle()), .heading);
-    b.text(title(&buf, st.focus), label_zig.labelText(th));
+    b.role(b.open(popover.partId(id, .title), titleStyle()), .heading);
+    b.text(title(&buf, st.focus), look.text);
     b.close();
-    b.role(b.open(.from(partName(name, "next")), navStyle(th, st.hover == Target.next)), .button);
-    b.text(">", label_zig.labelText(th));
+    b.role(b.open(popover.partId(id, .next), navStyle(th, st.hover == Target.next)), .button);
+    b.text(">", look.text);
     b.close();
     b.close();
-    b.role(b.open(.from(partName(name, "grid")), gridStyle(th)), .grid);
+    b.role(b.open(popover.partId(id, .grid), gridStyle(th)), .grid);
     b.role(b.open(.none, weekStyle()), .row);
     for (weekday_texts) |w| {
         b.role(b.open(.none, cellStyle(th, .{})), .column_header);
-        b.text(w, label_zig.labelText(th));
+        b.text(w, look.text);
         b.close();
     }
     b.close();
@@ -252,8 +252,21 @@ pub fn buildDialog(b: anytype, th: *const Theme, comptime name: []const u8, st: 
             const k: u8 = week * 7 + wd;
             const day: i32 = start + @as(i32, k);
             const d = civil(day);
-            b.role(b.open(cellId(name, k), cellStyle(th, .{ .hovered = st.hover == k, .focused = day == st.focus, .chosen = day == st.value })), .cell);
-            b.text(day_texts[d.day], dayText(th, d.month == month));
+            b.role(
+                b.open(
+                    popover.itemId(id, k),
+                    cellStyle(
+                        th,
+                        .{
+                            .hovered = st.hover == k,
+                            .focused = day == st.focus,
+                            .chosen = day == st.value,
+                        },
+                    ),
+                ),
+                .cell,
+            );
+            b.text(day_texts[d.day], dayFace(th, look.text, d.month == month));
             b.close();
         }
         b.close();
@@ -274,14 +287,14 @@ fn rectIn(t: *const Tree, id: Id) Rect {
 }
 
 /// What the pointer at `p` is over in `t` (last frame's tree): a `Target`, or `no_target`.
-pub fn targetAt(t: *const Tree, comptime name: []const u8, p: [2]f32) u8 {
-    if (!within(rectIn(t, .from(partName(name, "dialog"))), p)) return no_target;
+pub fn targetAt(t: *const Tree, id: Id, p: [2]f32) u8 {
+    if (!within(rectIn(t, popover.partId(id, .dialog)), p)) return no_target;
     var at: u8 = Target.dialog;
-    inline for (0..cells) |k| {
-        if (within(rectIn(t, cellId(name, k)), p)) at = k;
+    for (0..cells) |k| {
+        if (within(rectIn(t, popover.itemId(id, @intCast(k))), p)) at = @intCast(k);
     }
-    if (within(rectIn(t, .from(partName(name, "prev"))), p)) at = Target.prev;
-    if (within(rectIn(t, .from(partName(name, "next"))), p)) at = Target.next;
+    if (within(rectIn(t, popover.partId(id, .prev)), p)) at = Target.prev;
+    if (within(rectIn(t, popover.partId(id, .next)), p)) at = Target.next;
     return at;
 }
 
@@ -387,7 +400,7 @@ pub fn valued(s: Style, st: DateState) Style {
     return out;
 }
 
-/// The semantics of date picker `name` the tree's columns cannot hold, written into `s` after
+/// The semantics of date picker `id` the tree's columns cannot hold, written into `s` after
 /// `Semantics.clear` and before `a11y.names` and `a11y.states`. The columns hold the roles (the
 /// button `button`, valued by `valued`, named by its text, the chosen date; the dialog
 /// `dialog`; its title `heading`; the month buttons `button`; the grid `grid` of `row`s, the
@@ -395,55 +408,88 @@ pub fn valued(s: Style, st: DateState) Style {
 /// expandable and expanded while the dialog is shown (`aria-expanded`), the dialog is named by
 /// its title (`aria-labelledby`, the month shown) and the chosen day is `selected`
 /// (`aria-selected`). Works on either front end's tree.
-pub fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8, st: DateState) void {
-    const b = t.find(.from(name));
+pub fn semantics(t: *const Tree, s: *a11y.Semantics, id: Id, st: DateState) void {
+    const b = t.find(id);
     if (b == types.none) return;
-    const d = t.find(.from(partName(name, "dialog")));
+    const d = t.find(popover.partId(id, .dialog));
     s.c.state[b] |= a11y.State.bitsOf(.{ .expandable = true, .expanded = d != types.none });
     if (d == types.none) return;
-    s.c.labelled_by[d] = t.find(.from(partName(name, "title")));
+    s.c.labelled_by[d] = t.find(popover.partId(id, .title));
     const k = st.value - gridStart(st.focus);
-    inline for (0..cells) |c| {
-        if (k == c) s.c.state[t.find(cellId(name, c))] |= a11y.State.bitsOf(.{ .selected = true });
-    }
+    if (k >= 0 and k < cells) s.c.state[
+        t.find(popover.itemId(
+            id,
+            @intCast(k),
+        ))
+    ] |= a11y.State.bitsOf(.{ .selected = true });
 }
 
 // ---- comptime front end -------------------------------------------------------------------------
 
-/// Date picker `name` bound to the `DateState` field `field`: its spec builders, custom widgets
-/// of `base.ComptimeUi` (`Spec.widget`).
-pub fn Datepicker(comptime name: @EnumLiteral(), comptime field: @EnumLiteral()) type {
-    const id = @tagName(name);
-    const field_name = @tagName(field);
+/// The button and the dialog of date picker `name` bound to the `DateState` field `field`, as
+/// spec nodes of `base.ComptimeUi` (custom widgets, `Spec.widget`); their runtime twins are
+/// `button` and `dialog`.
+pub const ct = struct {
+    /// The button, showing the chosen date. Its click is its event.
+    pub fn button(
+        comptime th: Theme,
+        comptime name: @EnumLiteral(),
+        comptime field: @EnumLiteral(),
+    ) Spec {
+        const W = Comptime(th, @tagName(name), @tagName(field));
+        return .{
+            .kind = .row,
+            .style = buttonBase(&th),
+            .id = @tagName(name),
+            .bind = @tagName(field),
+            .widget = W.Button,
+            .children = &.{.{ .kind = .label }},
+        };
+    }
+
+    /// The dialog, shown while it is open: one node whose subtree holds as many rows and
+    /// texts as `buildDialog` makes. Put it last in the page's root so it is drawn above the
+    /// rest (and no widget comes after it).
+    pub fn layer(
+        comptime th: Theme,
+        comptime name: @EnumLiteral(),
+        comptime field: @EnumLiteral(),
+    ) Spec {
+        const holes = blk: {
+            @setEvalBranchQuota(10_000);
+            var out: [dialog_rows - 1]Spec = undefined;
+            for (&out, 0..) |*s, k| s.* = .{ .kind = if (k < dialog_texts) .label else .col };
+            break :blk out;
+        };
+        const W = Comptime(th, @tagName(name), @tagName(field));
+        return .{
+            .kind = .col,
+            .id_value = popover.partId(.from(@tagName(name)), .dialog),
+            .widget = W.Layer,
+            .children = &holes,
+        };
+    }
+};
+
+/// The custom widgets of `ct.button` and `ct.layer`.
+pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime field: []const u8) type {
     return struct {
-        /// The button, showing the chosen date. Its click is its event.
-        pub fn button() Spec {
-            return .{ .kind = .row, .id = id, .bind = field_name, .widget = Button, .children = &.{.{ .kind = .label }} };
-        }
-
-        /// The dialog, shown while it is open: one node whose subtree holds as many rows and
-        /// texts as `buildDialog` makes. Put it last in the page's root so it is drawn above
-        /// the rest (and no widget comes after it).
-        pub fn layer() Spec {
-            const holes = blk: {
-                @setEvalBranchQuota(10_000);
-                var out: [dialog_rows - 1]Spec = undefined;
-                for (&out, 0..) |*s, k| s.* = .{ .kind = if (k < dialog_texts) .label else .col };
-                break :blk out;
-            };
-            return .{ .kind = .col, .widget = Layer, .children = &holes };
-        }
-
         pub const Button = struct {
             pub fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8 {
-                return checkDatepicker(State, bound);
+                return base.fieldError(State, "datepicker '" ++ name ++ "'", bound, DateState);
             }
 
             pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
-                const th = @TypeOf(ui.*).theme;
                 const tb = &ui.tables;
                 var b: TableBuilder = .init(&tb.t, &tb.tx, &tb.strings, parent);
-                _ = buildButton(&b, &th, id, @field(ui.signals.state, field_name), ui.response(next.*, in));
+                _ = buildButtonFace(
+                    &b,
+                    &th,
+                    .from(name),
+                    @field(ui.signals.state, field),
+                    n.style,
+                    ui.response(next.*, in),
+                );
                 next.* += comptime @import("../comptime/flatten.zig").count(n);
             }
         };
@@ -454,25 +500,38 @@ pub fn Datepicker(comptime name: @EnumLiteral(), comptime field: @EnumLiteral())
             pub fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void {
                 _ = row;
                 const U = @TypeOf(ui.*);
-                const me = @field(U.Events.Widget, id);
+                const me = @field(U.Events.Widget, name);
                 const clicked = if (event) |e| std.meta.activeTag(e) == me else false;
                 const t = &ui.tables.t;
-                const at: Rect = if (ui.built) rectIn(t, .from(id)) else .{};
+                const at: Rect = if (ui.built) rectIn(t, .from(name)) else .{};
                 ui.keep(Layer).* = .{ at.x0, at.y0, at.x1, at.y1 };
-                const hits: Hits = .{ .toggle = clicked, .down = in.buttons.left, .target = if (ui.built) targetAt(t, id, in.pointer) else no_target };
-                ui.signals.set(comptime U.field(field_name), advance(@field(ui.signals.state, field_name), hits, in.events));
+                const hits: Hits = .{
+                    .toggle = clicked,
+                    .down = in.buttons.left,
+                    .target = if (ui.built) targetAt(t, .from(name), in.pointer) else no_target,
+                };
+                ui.signals.set(
+                    comptime U.field(field),
+                    advance(@field(ui.signals.state, field), hits, in.events),
+                );
             }
 
             pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
                 _ = in;
                 next.* += comptime @import("../comptime/flatten.zig").count(n);
-                const st: DateState = @field(ui.signals.state, field_name);
+                const st: DateState = @field(ui.signals.state, field);
                 if (!st.open) return;
-                const th = @TypeOf(ui.*).theme;
                 const tb = &ui.tables;
                 const k = ui.keep(Layer).*;
+                const at: Rect = .{ .x0 = k[0], .y0 = k[1], .x1 = k[2], .y1 = k[3] };
                 var b: TableBuilder = .init(&tb.t, &tb.tx, &tb.strings, parent);
-                buildDialog(&b, &th, id, st, .{ .x0 = k[0], .y0 = k[1], .x1 = k[2], .y1 = k[3] });
+                buildDialog(
+                    &b,
+                    &th,
+                    .from(name),
+                    st,
+                    .{ .dialog = dialogStyle(&th, at), .text = label_zig.labelText(&th) },
+                );
             }
         };
     };
@@ -483,10 +542,22 @@ pub fn Datepicker(comptime name: @EnumLiteral(), comptime field: @EnumLiteral())
 /// The button: a theme button filled by its response, at least 160 wide, its text at the
 /// start.
 pub fn buttonStyle(th: *const Theme, r: Response) Style {
+    return buttonFaced(th, buttonBase(th), r);
+}
+
+/// The button's layout before its response fills it: a theme button at least 160 wide, its
+/// text at the start.
+pub fn buttonBase(th: *const Theme) Style {
     var s = button_zig.buttonStyle(th);
-    s.fill = button_zig.buttonFill(th, r);
     s.min = .{ 160, 0 };
     s.main = .start;
+    return s;
+}
+
+/// `face` filled by the response `r`.
+pub fn buttonFaced(th: *const Theme, face: Style, r: Response) Style {
+    var s = face;
+    s.fill = button_zig.buttonFill(th, r);
     return s;
 }
 
@@ -557,7 +628,12 @@ pub fn focusBorders(th: *const Theme) base.OnOff {
 
 /// A day's number, by whether it is in the month shown (`dayColors`).
 pub fn dayText(th: *const Theme, in_month: bool) TextStyle {
-    var ts = label_zig.labelText(th);
+    return dayFace(th, label_zig.labelText(th), in_month);
+}
+
+/// `text` coloured as a day's number is (`dayColors`).
+pub fn dayFace(th: *const Theme, text: TextStyle, in_month: bool) TextStyle {
+    var ts = text;
     ts.color = dayColors(th)[@intFromBool(in_month)];
     return ts;
 }
@@ -570,23 +646,50 @@ pub fn dayColors(th: *const Theme) base.OnOff {
 
 // ---- runtime front end ------------------------------------------------------------------------
 
-/// The button of date picker `name`, in the page's flow, showing the chosen date.
-pub fn button(f: *Frame, th: *const Theme, comptime name: []const u8, st: *DateState) Response {
+/// The button of date picker `id`, in the page's flow, showing the chosen date.
+pub fn button(f: *Frame, th: *const Theme, id: Id, st: *DateState) Response {
+    return buttonFace(f, th, id, st, buttonBase(th));
+}
+
+/// `button` laid out by `face` instead of `buttonBase`; its fill still follows hover and held.
+pub fn buttonFace(f: *Frame, th: *const Theme, id: Id, st: *DateState, face: Style) Response {
     // Input is applied before anything is built, from last frame's tree, as in the comptime
     // front end.
-    const r = f.ctx.inter.response(.from(name));
-    st.* = advance(st.*, .{ .toggle = r.clicked, .down = f.in.buttons.left, .target = targetAt(f.prevTree(), name, f.in.pointer) }, f.in.events);
+    const r = f.ctx.inter.response(id);
+    st.* = advance(
+        st.*,
+        .{
+            .toggle = r.clicked,
+            .down = f.in.buttons.left,
+            .target = targetAt(f.prevTree(), id, f.in.pointer),
+        },
+        f.in.events,
+    );
     var b: FrameBuilder = .{ .f = f };
-    _ = f.interact(@fromBackingInt(buildButton(&b, th, name, st.*, r)), .button);
+    _ = f.interact(@fromBackingInt(buildButtonFace(&b, th, id, st.*, face, r)), .button);
     return r;
 }
 
-/// The dialog of date picker `name`, if it is open. Call it at the root's depth, after the
+/// The dialog of date picker `id`, if it is open. Call it at the root's depth, after the
 /// rest of the page, so it is drawn on top.
-pub fn dialog(f: *Frame, th: *const Theme, comptime name: []const u8, st: *const DateState) void {
+pub fn dialog(f: *Frame, th: *const Theme, id: Id, st: *const DateState) void {
+    dialogFace(f, th, id, st, dialogStyle(th, .{}), label_zig.labelText(th));
+}
+
+/// `dialog` with the panel laid out by `face` (it still floats below the button, `anchored`)
+/// and the labels in `text`.
+pub fn dialogFace(
+    f: *Frame,
+    th: *const Theme,
+    id: Id,
+    st: *const DateState,
+    face: Style,
+    text: TextStyle,
+) void {
     if (!st.open) return;
     var b: FrameBuilder = .{ .f = f };
-    buildDialog(&b, th, name, st.*, f.lastRect(.from(name)));
+    const placed = dialogStyle(th, f.lastRect(id));
+    buildDialog(&b, th, id, st.*, .{ .dialog = popover.anchored(face, placed), .text = text });
 }
 
 // ---- example page, replay and golden frames ---------------------------------------------------
@@ -609,21 +712,20 @@ pub fn Example(comptime th: Theme) type {
                 _ = f.open(.none, page_style);
                 _ = f.open(.none, toolbar_style);
                 _ = label_zig.label(f, &th, "Due");
-                _ = button(f, &th, "due", &app.due);
+                _ = button(f, &th, .from("due"), &app.due);
                 f.close();
-                dialog(f, &th, "due", &app.due);
+                dialog(f, &th, .from("due"), &app.due);
                 f.close();
             }
         };
 
-        pub const State = struct {
-            due: DateState = .on(today),
-            caption: []const u8 = "Due",
-        };
-        pub const D = Datepicker(.due, .due);
+        pub const State = struct { due: DateState = .on(today) };
         pub const spec = spec_zig.col(page_style, .{
-            spec_zig.row(toolbar_style, .{ label_zig.ct.label(th, .caption), D.button() }),
-            D.layer(),
+            spec_zig.row(
+                toolbar_style,
+                .{ label_zig.ct.label(th, "Due"), ct.button(th, .due, .due) },
+            ),
+            ct.layer(th, .due, .due),
         });
         pub const Ui = base.ComptimeUi(State, spec, th);
         pub const limits: context.Limits = .{ .nodes = 160, .texts = 64, .customs = 1, .strings = 1024, .depth = 10 };
@@ -653,6 +755,7 @@ pub const golden = struct {
 // ---- tests ------------------------------------------------------------------------------------
 
 const testing = std.testing;
+const due_id: Id = .from("due");
 const Page = Example;
 
 const Default = Page(.default);
@@ -696,11 +799,17 @@ test "Datepicker: the page agrees in both front ends, closed and open" {
     t = try setState(h, st);
     try testing.expectEqual(@as(u32, 6 + dialog_rows), t.len);
     try testing.expectEqual(@as(u32, 2 + dialog_texts), h.ctx.texts[h.ctx.cur].len);
-    const at = t.rect(t.find(.from("due")));
-    try testing.expectEqual(at.x0, t.rect(t.find(.from("due_dialog"))).x0);
+    const at = t.rect(t.find(due_id));
+    try testing.expectEqual(at.x0, t.rect(t.find(popover.partId(due_id, .dialog))).x0);
     // The first cell is November 1st, the last December 12th.
-    try testing.expect(t.rect(t.find(.from("due_d0"))).x0 < t.rect(t.find(.from("due_d6"))).x0);
-    try testing.expect(t.rect(t.find(.from("due_d0"))).y0 < t.rect(t.find(.from("due_d41"))).y0);
+    try testing.expect(t.rect(t.find(popover.itemId(
+        due_id,
+        0,
+    ))).x0 < t.rect(t.find(popover.itemId(due_id, 6))).x0);
+    try testing.expect(t.rect(t.find(popover.itemId(
+        due_id,
+        0,
+    ))).y0 < t.rect(t.find(popover.itemId(due_id, 41))).y0);
 }
 
 test "buttonStyle, dialogStyle, navStyle, cellStyle, dayText: the theme's tokens" {
@@ -734,10 +843,22 @@ test "Datepicker: another theme restyles both front ends alike" {
     st.focus = today + 1;
     const t = try setState(&S.h, st);
     // November 2026: cell k is the (k + 1)th.
-    try testing.expectEqual(light.accent.bitsOf(), t.c.look[t.find(.from("due_d15"))].fill);
-    try testing.expectEqual(light.text.bitsOf(), t.c.look[t.find(.from("due_d16"))].border_color);
-    try testing.expectEqual(types.Color.transparent.bitsOf(), t.c.look[t.find(.from("due_d3"))].fill); // the pointer is not over it
-    try testing.expectEqual(light.panel.bitsOf(), t.c.look[t.find(.from("due_dialog"))].fill);
+    try testing.expectEqual(
+        light.accent.bitsOf(),
+        t.c.look[t.find(popover.itemId(due_id, 15))].fill,
+    );
+    try testing.expectEqual(
+        light.text.bitsOf(),
+        t.c.look[t.find(popover.itemId(due_id, 16))].border_color,
+    );
+    try testing.expectEqual(
+        types.Color.transparent.bitsOf(),
+        t.c.look[t.find(popover.itemId(due_id, 3))].fill,
+    ); // the pointer is not over it
+    try testing.expectEqual(
+        light.panel.bitsOf(),
+        t.c.look[t.find(popover.partId(due_id, .dialog))].fill,
+    );
 }
 
 test "Datepicker: the example replay gives the same frames in both front ends" {
@@ -758,13 +879,13 @@ test "Datepicker: the example replay gives the same frames in both front ends" {
         st[k] = h.app.due;
         if (k == 2) {
             // The rects the replay's comments give.
-            const want = [_]struct { []const u8, Rect }{
-                .{ "due", .{ .x0 = 41, .y0 = 8, .x1 = 201, .y1 = 42 } },
-                .{ "due_dialog", .{ .x0 = 41, .y0 = 48, .x1 = 281, .y1 = 294 } },
-                .{ "due_d0", .{ .x0 = 49, .y0 = 118, .x1 = 81, .y1 = 146 } },
-                .{ "due_d32", .{ .x0 = 177, .y0 = 230, .x1 = 209, .y1 = 258 } },
+            const want = [_]struct { Id, Rect }{
+                .{ due_id, .{ .x0 = 41, .y0 = 8, .x1 = 201, .y1 = 42 } },
+                .{ popover.partId(due_id, .dialog), .{ .x0 = 41, .y0 = 48, .x1 = 281, .y1 = 294 } },
+                .{ popover.itemId(due_id, 0), .{ .x0 = 49, .y0 = 118, .x1 = 81, .y1 = 146 } },
+                .{ popover.itemId(due_id, 32), .{ .x0 = 177, .y0 = 230, .x1 = 209, .y1 = 258 } },
             };
-            for (want) |w| try testing.expectEqual(w[1], t.rect(t.find(.hash(w[0]))));
+            for (want) |w| try testing.expectEqual(w[1], t.rect(t.find(w[0])));
         }
     }
     try testing.expectEqual(@as(u32, 12), h.frames);
@@ -833,7 +954,7 @@ test "advance: clicks choose a day or move a month; a press outside closes and d
     try testing.expect(!s.open);
 }
 
-const Aim = union(enum) { part: []const u8, at: [2]f32 };
+const Aim = union(enum) { part: Id, at: [2]f32 };
 const Step = struct { aim: Aim, left: bool = false, key: ?u8 = null };
 
 /// Runs `script` through both front ends, aiming at last frame's rects, with the picker's
@@ -848,8 +969,8 @@ fn runScript(comptime n: usize, script: [n]Step) ![n]DateState {
     for (script, &out) |st, *o| {
         in.pointer = switch (st.aim) {
             .at => |p| p,
-            .part => |name| blk: {
-                const r = last.rect(last.find(.hash(name)));
+            .part => |id| blk: {
+                const r = last.rect(last.find(id));
                 break :blk .{ (r.x0 + r.x1) * 0.5, (r.y0 + r.y1) * 0.5 };
             },
         };
@@ -868,17 +989,17 @@ fn runScript(comptime n: usize, script: [n]Step) ![n]DateState {
 
 test "Datepicker: open, keys, month buttons, clicks and Escape in both front ends" {
     const s = try runScript(12, .{
-        .{ .aim = .{ .part = "due" }, .left = true },
-        .{ .aim = .{ .part = "due" } }, // open on the 16th
-        .{ .aim = .{ .part = "due" }, .key = keys.down }, // the 23rd
-        .{ .aim = .{ .part = "due" }, .key = keys.page_down }, // December 23rd
-        .{ .aim = .{ .part = "due_prev" } },
-        .{ .aim = .{ .part = "due_prev" }, .left = true },
-        .{ .aim = .{ .part = "due_prev" } }, // November 23rd
-        .{ .aim = .{ .part = "due_d9" } }, // hover the 10th
-        .{ .aim = .{ .part = "due_d9" }, .left = true },
-        .{ .aim = .{ .part = "due_d9" } }, // chosen
-        .{ .aim = .{ .part = "due" }, .key = keys.enter }, // closed: nothing
+        .{ .aim = .{ .part = due_id }, .left = true },
+        .{ .aim = .{ .part = due_id } }, // open on the 16th
+        .{ .aim = .{ .part = due_id }, .key = keys.down }, // the 23rd
+        .{ .aim = .{ .part = due_id }, .key = keys.page_down }, // December 23rd
+        .{ .aim = .{ .part = popover.partId(due_id, .prev) } },
+        .{ .aim = .{ .part = popover.partId(due_id, .prev) }, .left = true },
+        .{ .aim = .{ .part = popover.partId(due_id, .prev) } }, // November 23rd
+        .{ .aim = .{ .part = popover.itemId(due_id, 9) } }, // hover the 10th
+        .{ .aim = .{ .part = popover.itemId(due_id, 9) }, .left = true },
+        .{ .aim = .{ .part = popover.itemId(due_id, 9) } }, // chosen
+        .{ .aim = .{ .part = due_id }, .key = keys.enter }, // closed: nothing
         .{ .aim = .{ .at = .{ 390, 290 } }, .left = true },
     });
     try testing.expect(s[1].open and s[1].focus == today);
@@ -901,46 +1022,79 @@ test "Datepicker: a button valued by its date, opening a dialog named by its mon
     st.open = true;
     const t = try setState(h, st);
     const cp = &h.ui.tables.t;
-    semantics(t, sem[0].begin(), "due", h.app.due);
-    semantics(cp, sem[1].begin(), "due", h.ui.signals.state.due);
+    semantics(t, sem[0].begin(), due_id, h.app.due);
+    semantics(cp, sem[1].begin(), due_id, h.ui.signals.state.due);
     const e = sem[0].finish(t, &h.ctx.texts[h.ctx.cur], h.ctx.strings[h.ctx.cur].buf);
     try testing.expect(pop.sameSemantics(e, sem[1].finish(cp, &h.ui.tables.tx, h.ui.tables.strings.buf)));
     const row = struct {
-        fn of(x: *const a11y.Export, tr: *const Tree, comptime id: []const u8) u32 {
-            return pop.exportRow(x, tr.find(.from(id)));
+        fn of(x: *const a11y.Export, tr: *const Tree, id: Id) u32 {
+            return pop.exportRow(x, tr.find(id));
         }
     }.of;
     const H = std.hash.Fnv1a_32;
-    const b = row(e, t, "due");
+    const b = row(e, t, due_id);
     try testing.expectEqual(@backingInt(a11y.Role.button), e.c.role[b]);
     try testing.expectEqual(H.hash("November 16, 2026"), e.c.name_hash[b]);
     try testing.expectEqual(@as(f32, today), e.c.value[b]);
     try testing.expectEqual(a11y.State.bitsOf(.{ .expandable = true, .expanded = true }), e.c.state[b]);
-    const d = row(e, t, "due_dialog");
+    const d = row(e, t, popover.partId(due_id, .dialog));
     try testing.expectEqual(@backingInt(a11y.Role.dialog), e.c.role[d]);
     try testing.expectEqual(H.hash("November 2026"), e.c.name_hash[d]);
-    try testing.expectEqual(@backingInt(a11y.Role.heading), e.c.role[row(e, t, "due_title")]);
-    try testing.expectEqual(@backingInt(a11y.Role.grid), e.c.role[row(e, t, "due_grid")]);
-    const c = row(e, t, "due_d15"); // the 16th
+    try testing.expectEqual(
+        @backingInt(a11y.Role.heading),
+        e.c.role[row(e, t, popover.partId(due_id, .title))],
+    );
+    try testing.expectEqual(
+        @backingInt(a11y.Role.grid),
+        e.c.role[row(e, t, popover.partId(due_id, .grid))],
+    );
+    const c = row(e, t, popover.itemId(due_id, 15)); // the 16th
     try testing.expectEqual(@backingInt(a11y.Role.cell), e.c.role[c]);
     try testing.expectEqual(H.hash("16"), e.c.name_hash[c]);
     try testing.expectEqual(a11y.State.bitsOf(.{ .selected = true }), e.c.state[c]);
-    try testing.expectEqual(@as(u8, 0), e.c.state[row(e, t, "due_d14")]);
+    try testing.expectEqual(@as(u8, 0), e.c.state[row(e, t, popover.itemId(due_id, 14))]);
     // A week row and a weekday heading.
-    const week = t.c.parent[t.find(.from("due_d15"))];
+    const week = t.c.parent[t.find(popover.itemId(due_id, 15))];
     try testing.expectEqual(@backingInt(a11y.Role.row), t.c.role[week]);
-    try testing.expectEqual(@backingInt(a11y.Role.column_header), t.c.role[t.find(.from("due_grid")) + 2]);
+    try testing.expectEqual(
+        @backingInt(a11y.Role.column_header),
+        t.c.role[t.find(popover.partId(due_id, .grid)) + 2],
+    );
     // Closed: collapsed.
     const t2 = try setState(h, .on(today));
-    semantics(t2, sem[0].begin(), "due", h.app.due);
+    semantics(t2, sem[0].begin(), due_id, h.app.due);
     const e2 = sem[0].finish(t2, &h.ctx.texts[h.ctx.cur], h.ctx.strings[h.ctx.cur].buf);
-    try testing.expectEqual(a11y.State.bitsOf(.{ .expandable = true }), e2.c.state[row(e2, t2, "due")]);
+    try testing.expectEqual(
+        a11y.State.bitsOf(.{ .expandable = true }),
+        e2.c.state[row(e2, t2, due_id)],
+    );
 }
 
-test "checkDatepicker: the state field" {
-    try testing.expectEqual(null, comptime checkDatepicker(Default.State, "due"));
-    try testing.expect(comptime std.mem.endsWith(u8, checkDatepicker(struct {}, "due").?, " has no field 'due'"));
-    try testing.expectEqualStrings("datepicker: field 'due' must be a datepicker.DateState", comptime checkDatepicker(struct { due: i32 }, "due").?);
+test "buttonFace, dialogFace: the theme's styles draw as button and dialog" {
+    const S = struct {
+        var st: [2]DateState = .{ openOn(), openOn() };
+        fn openOn() DateState {
+            var c: DateState = .on(today);
+            c.open = true;
+            return c;
+        }
+        fn build(f: *Frame, k: u1) void {
+            const th: *const Theme = &.default;
+            if (k == 0) {
+                _ = button(f, th, due_id, &st[k]);
+                dialog(f, th, due_id, &st[k]);
+            } else {
+                _ = buttonFace(f, th, due_id, &st[k], buttonBase(th));
+                dialogFace(f, th, due_id, &st[k], dialogStyle(th, .{}), label_zig.labelText(th));
+            }
+        }
+    };
+    try base.expectSameFace(
+        .{ .nodes = 160, .texts = 64, .customs = 1, .strings = 1024, .depth = 10 },
+        S.build,
+        .{ 300, 200 },
+    );
+    try testing.expectEqual(S.st[0], S.st[1]);
 }
 
 test {

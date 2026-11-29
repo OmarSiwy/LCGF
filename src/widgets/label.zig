@@ -312,8 +312,6 @@ test "literal and bound captions share rendering and only the bound label needs 
     try testing.expectEqualStrings("TitleMessageSave", h.ui.tables.d.strings);
     try testing.expectEqual(@as(Ui.Signals.Mask, 0b00101), Ui.Signals.dirty_masks[0]);
     comptime @import("../comptime/validate.zig").check(State, spec, .{});
-    const popover = @import("popover.zig");
-    try testing.expectEqual(null, comptime popover.checkLabels(State, spec));
 }
 
 test "a literal label draws its resolved text style with empty state" {

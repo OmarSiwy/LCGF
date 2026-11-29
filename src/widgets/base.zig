@@ -832,7 +832,7 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
                     }
                     // A container with an id is a button.
                     if (n.id != null) s.fill = buttonFill(&th, ui.response(next.* - 1, in));
-                    const i = tb.t.push(parent, if (n.id) |name| .hash(name) else .none, &s);
+                    const i = tb.t.push(parent, n.id_value orelse (if (n.id) |name| Id.hash(name) else .none), &s);
                     if (comptime n.grid) |decl| {
                         comptime checkSubgrid(n);
                         const gs = &tb.gs;

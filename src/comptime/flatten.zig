@@ -161,7 +161,7 @@ fn Runtime(comptime s: Spec) type {
 /// `leaf` / `close` would, sealing every node. A run-time walk over the spec's nodes (a `Spec`
 /// is plain data), so large specs do not unroll into code.
 fn pushSpec(t: anytype, n: *const Spec, parent: anytype) void {
-    const id: Id = if (n.id) |name| .hash(name) else .none;
+    const id: Id = n.id_value orelse (if (n.id) |name| Id.hash(name) else .none);
     const i = t.push(parent, id, &n.style);
     for (n.children) |*c| pushSpec(t, c, i);
     t.seal(i);

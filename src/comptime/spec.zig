@@ -25,6 +25,9 @@ pub const Spec = struct {
     /// Name of an interactive widget; becomes a tag of the generated `Widget` enum. Builders
     /// take it as an enum literal (`.mute`) and store its name, which is what `@Enum` takes.
     id: ?[:0]const u8 = null,
+    /// The row's id when it is not the hash of `id`: an overlay's part `Id.from(name).with(tag)`
+    /// (popover.zig `partId`, `itemId`). `id` still names the widget in `Events.Widget`.
+    id_value: ?types.Id = null,
     /// Name of the state field this node shows; builders take it as an enum literal (`.volume`).
     bind: ?[]const u8 = null,
     /// Literal bytes of a label. A bound label reads its bytes from the state instead.

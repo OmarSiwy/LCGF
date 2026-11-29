@@ -8,10 +8,10 @@
 //!
 //! Runtime: `trigger` in the page's flow, then `show(...)` under the root after the page.
 //!
-//! Comptime: `const M = Menu(th, .file, .menu, def);` gives the spec builders `M.button` and
-//! `M.layer` and the hooks `popover.ComptimePage(State, spec, th, M)` runs. Or, in
-//! `base.ComptimeUi` beside any widget, a menu without a submenu: `ct.button(th, .file, .menu,
-//! "File")` in the flow and `ct.list(th, .file, .menu, def, texts)` last in the root.
+//! Comptime, in `base.ComptimeUi` beside any widget: `ct.button(th, .file, .menu, def, "File")`
+//! in the flow and `ct.list(th, .file, .menu, def, texts)` last in the root. A menu with a
+//! submenu also keeps a bool field `<menu>_sub` of the state (`menu_sub` for `.menu`), which
+//! the widget sets to "open and submenu shown": the submenu's rows are live by it.
 
 const std = @import("std");
 const base = @import("base.zig");
@@ -30,16 +30,16 @@ const Id = types.Id;
 const Rect = types.Rect;
 const Style = types.Style;
 const Response = types.Response;
-const Part = popover.Part;
 const Tree = @import("../core/tree.zig").Tree;
 const none = types.none;
 const partName = popover.partName;
 
 // ---- spec: what the menu takes and keeps -----------------------------------------------------
 
-/// A menu's items, fixed when compiling. Each item has a name: its id is `menu_item` (menu name,
-/// underscore, item name) and, in the comptime front end, its label shows the string field of
-/// the same name. Items are numbered in one sequence: the top list, then the submenu.
+/// A menu's items, fixed when compiling. Items are numbered in one sequence: the top list,
+/// then the submenu. Item k of the top list has the id `popover.itemId(id, k)`, item j of the
+/// submenu `popover.itemId(popover.partId(id, .sub), j)` (`seqId`); the names only name the
+/// widgets of the comptime form (`Events.Widget`).
 pub const Def = struct {
     items: []const [:0]const u8,
     /// The top item that opens the submenu, by position, or null for no submenu.
@@ -98,60 +98,6 @@ pub fn checkMenu(comptime State: type, comptime def: Def, comptime menu: []const
     return null;
 }
 
-/// Menu `name`, with items `def`, bound to the `MenuState` field `menu`, in theme `th`: its spec
-/// builders and the hooks `popover.ComptimePage` calls.
-pub fn Menu(comptime th: Theme, comptime name: @EnumLiteral(), comptime menu: @EnumLiteral(), comptime def: Def) type {
-    const id = @tagName(name);
-    const menu_name = @tagName(menu);
-    return struct {
-        /// The button that opens and closes the menu, showing the string field `text`.
-        pub fn button(comptime text: anytype) Spec {
-            return button_zig.ct.button(th, name, text);
-        }
-
-        /// The scrim, the list and the submenu, shown while the menu is open. Put it last in the
-        /// page's root so it is drawn above the rest.
-        pub fn layer() Spec {
-            var top: [def.items.len]Spec = undefined;
-            for (&top, 0..) |*s, k| s.* = itemSpec(id, def.items[k]);
-            var list = spec_zig.col(.{}, top);
-            list.id = partName(id, "panel");
-            if (def.sub.len == 0) return .{ .kind = .col, .id = partName(id, "scrim"), .children = &.{list} };
-            var subs: [def.sub.len]Spec = undefined;
-            for (&subs, 0..) |*s, k| s.* = itemSpec(id, def.sub[k]);
-            var sub = spec_zig.col(.{}, subs);
-            sub.id = partName(id, "sub");
-            return .{ .kind = .col, .id = partName(id, "scrim"), .children = &.{ list, sub } };
-        }
-
-        pub fn check(comptime State: type) ?[]const u8 {
-            return checkMenu(State, def, menu_name);
-        }
-
-        /// The trigger, the scrim and the items' responses, then the keys, through `advance`.
-        pub fn step(sig: anytype, v: anytype) void {
-            var hits: Hits = .{ .toggle = v.responseOf(id).clicked, .outside = v.responseOf(partName(id, "scrim")).pressed };
-            inline for (0..comptime def.count()) |k| hits.add(k, v.responseOf(partName(id, def.name(k))));
-            sig.set(menu, advance(def, @field(sig.state, menu_name), hits, v.in.events));
-        }
-
-        pub fn part(comptime n: Spec, st: anytype, v: anytype) ?Part {
-            const ms: MenuState = @field(st, menu_name);
-            if (comptime named(n, partName(id, "scrim"))) {
-                if (!ms.open) return null;
-                return .{ .style = popover.scrimStyle(v.in.viewport) };
-            }
-            if (comptime named(n, partName(id, "panel"))) return .{ .style = listStyle(&th, v.last.of(id)), .role = .menu };
-            if (comptime named(n, partName(id, "sub"))) {
-                if (!ms.sub) return null;
-                return .{ .style = subStyle(&th, v.last.of(partName(id, def.items[def.sub_at.?]))), .role = .menu };
-            }
-            if (comptime itemOf(def, id, n)) |k| return .{ .style = itemStyle(&th, highlighted(def, ms, k)), .role = .menu_item };
-            return popover.plainPart(th, n, v.response);
-        }
-    };
-}
-
 /// Whether item `k` (in the one sequence) is highlighted: the active item of its list.
 pub fn highlighted(comptime def: Def, st: MenuState, k: u8) bool {
     const n_top: u8 = def.items.len;
@@ -159,22 +105,11 @@ pub fn highlighted(comptime def: Def, st: MenuState, k: u8) bool {
     return st.sub and st.sub_active == k - n_top;
 }
 
-fn named(comptime n: Spec, comptime want: []const u8) bool {
-    return n.id != null and std.mem.eql(u8, n.id.?, want);
-}
-
-/// The item (in the one sequence) that spec node `n` is, or null.
-fn itemOf(comptime def: Def, comptime id: []const u8, comptime n: Spec) ?u8 {
-    inline for (0..def.count()) |k| if (named(n, partName(id, def.name(k)))) return k;
-    return null;
-}
-
-/// An item: a row named `menu_item` holding a label of the string field `item`.
-fn itemSpec(comptime id: []const u8, comptime item: [:0]const u8) Spec {
-    // As `label_zig.ct.label` builds a label, from a name instead of an enum literal.
-    var s = spec_zig.row(.{}, .{Spec{ .kind = .label, .bind = item, .style = .{ .role = .label } }});
-    s.id = partName(id, item);
-    return s;
+/// The id of item `k` (in the one sequence) of the menu `id` with `n_top` items in its top
+/// list: by position, the submenu's under the submenu's id.
+pub fn seqId(id: Id, n_top: usize, k: u8) Id {
+    if (k < n_top) return popover.itemId(id, k);
+    return popover.itemId(popover.partId(id, .sub), k - @as(u8, @intCast(n_top)));
 }
 
 // ---- look -------------------------------------------------------------------------------------
@@ -304,17 +239,17 @@ fn choose(sub_at: u8, st: MenuState, k: u8) MenuState {
 
 // ---- accessibility ------------------------------------------------------------------------------
 
-/// The semantics of menu `name` the tree's columns cannot hold, written into `s` after
+/// The semantics of menu `id` the tree's columns cannot hold, written into `s` after
 /// `Semantics.clear` and before `a11y.names` and `a11y.states`. The roles are in the columns:
 /// the lists are `menu`, the items `menu_item` (named by their text, value 0), the trigger a
 /// button. Here: the trigger is expandable, expanded while the list is in `t`
 /// (`aria-expanded`), and names the list (`aria-labelledby`); the submenu's item likewise for
 /// the submenu; the highlighted item is `selected`. Works on either front end's tree.
-pub fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8, comptime def: Def, st: MenuState) void {
-    expands(t, s, .from(name), .from(partName(name, "panel")));
-    if (def.sub_at) |at| expands(t, s, .from(partName(name, def.items[at])), .from(partName(name, "sub")));
+pub fn semantics(t: *const Tree, s: *a11y.Semantics, id: Id, comptime def: Def, st: MenuState) void {
+    expands(t, s, id, popover.partId(id, .panel));
+    if (def.sub_at) |at| expands(t, s, popover.itemId(id, at), popover.partId(id, .sub));
     inline for (0..comptime def.count()) |k| {
-        const row = t.find(.from(partName(name, def.name(k))));
+        const row = t.find(seqId(id, def.items.len, k));
         if (row != none and highlighted(def, st, k)) s.c.state[row] |= a11y.State.bitsOf(.{ .selected = true });
     }
 }
@@ -330,53 +265,53 @@ fn expands(t: *const Tree, s: *a11y.Semantics, opener: Id, popup: Id) void {
 
 // ---- runtime front end ------------------------------------------------------------------------
 
-/// The trigger: a button named `name` showing `text`.
-pub fn trigger(f: *Frame, th: *const Theme, comptime name: []const u8, text: []const u8) Response {
-    return button_zig.button(f, th, .from(name), text);
+/// The trigger: a button `id` showing `text`.
+pub fn trigger(f: *Frame, th: *const Theme, id: Id, text: []const u8) Response {
+    return button_zig.button(f, th, id, text);
 }
 
-/// Builds menu `name` (items `def`, labels `texts` in the one sequence) if it is open. Call
+/// Builds menu `id` (items `def`, labels `texts` in the one sequence) if it is open. Call
 /// it at the root's depth, after the rest of the page, so it is drawn on top. Returns the item
 /// chosen this frame plus one, or 0 (also left in `st.chosen`).
-pub fn show(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: Def, st: *MenuState, texts: []const []const u8) u8 {
-    return showFace(f, th, name, def, st, texts, listStyle(th, .{}), label_zig.labelText(th));
+pub fn show(f: *Frame, th: *const Theme, id: Id, comptime def: Def, st: *MenuState, texts: []const []const u8) u8 {
+    return showFace(f, th, id, def, st, texts, listStyle(th, .{}), label_zig.labelText(th));
 }
 
 /// `show` with the list and the submenu laid out by `face` instead of `listStyle` and the
 /// items' text drawn in `text`; they still float where `listStyle` and `subStyle` place them
 /// (`popover.anchored`), and the items' fill still follows the highlight.
-pub fn showFace(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: Def, st: *MenuState, texts: []const []const u8, face: Style, text: types.TextStyle) u8 {
+pub fn showFace(f: *Frame, th: *const Theme, id: Id, comptime def: Def, st: *MenuState, texts: []const []const u8, face: Style, text: types.TextStyle) u8 {
     std.debug.assert(texts.len == def.count());
     // Every response is asked for before anything is built, so the state the rows show is
     // the frame's final state, as in the comptime front end.
     const inter = &f.ctx.inter;
-    const trig = inter.response(.from(name));
+    const trig = inter.response(id);
     // Enter on a focused trigger opens the menu; once open it chooses, so it must not close it.
     const toggle = button_zig.activated(trig.clicked, trig.focused and !st.open, f.in);
-    const scrim = inter.response(.from(partName(name, "scrim")));
+    const scrim = inter.response(popover.partId(id, .scrim));
     var hits: Hits = .{ .toggle = toggle, .outside = scrim.pressed };
-    inline for (0..comptime def.count()) |k| hits.add(k, inter.response(.from(partName(name, def.name(k)))));
+    inline for (0..comptime def.count()) |k| hits.add(k, inter.response(seqId(id, def.items.len, k)));
     st.* = advance(def, st.*, hits, f.in.events);
     if (!st.open) return st.chosen;
-    _ = f.interact(f.open(.from(partName(name, "scrim")), popover.scrimStyle(f.in.viewport)), popover.overlay_sense);
-    const list = f.open(.from(partName(name, "panel")), popover.anchored(face, listStyle(th, f.lastRect(.from(name)))));
+    _ = f.interact(f.open(popover.partId(id, .scrim), popover.scrimStyle(f.in.viewport)), popover.overlay_sense);
+    const list = f.open(popover.partId(id, .panel), popover.anchored(face, listStyle(th, f.lastRect(id))));
     _ = f.interact(list, popover.overlay_sense);
     f.tree().c.role[list.ix()] = @backingInt(a11y.Role.menu);
-    inline for (0..def.items.len) |k| buildItem(f, th, name, def, st, k, texts[k], text);
+    inline for (0..def.items.len) |k| buildItem(f, th, id, def, st, k, texts[k], text);
     f.close();
     if (def.sub_at) |at| if (st.sub) {
-        const sub = f.open(.from(partName(name, "sub")), popover.anchored(face, subStyle(th, f.lastRect(.from(partName(name, def.items[at]))))));
+        const sub = f.open(popover.partId(id, .sub), popover.anchored(face, subStyle(th, f.lastRect(popover.itemId(id, at)))));
         _ = f.interact(sub, popover.overlay_sense);
         f.tree().c.role[sub.ix()] = @backingInt(a11y.Role.menu);
-        inline for (def.items.len..comptime def.count()) |k| buildItem(f, th, name, def, st, k, texts[k], text);
+        inline for (def.items.len..comptime def.count()) |k| buildItem(f, th, id, def, st, k, texts[k], text);
         f.close();
     };
     f.close();
     return st.chosen;
 }
 
-fn buildItem(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: Def, st: *const MenuState, comptime k: u8, str: []const u8, text: types.TextStyle) void {
-    const row = f.open(.from(partName(name, def.name(k))), itemStyle(th, highlighted(def, st.*, k)));
+fn buildItem(f: *Frame, th: *const Theme, id: Id, comptime def: Def, st: *const MenuState, comptime k: u8, str: []const u8, text: types.TextStyle) void {
+    const row = f.open(seqId(id, def.items.len, k), itemStyle(th, highlighted(def, st.*, k)));
     _ = f.interact(row, popover.overlay_sense);
     f.tree().c.role[row.ix()] = @backingInt(a11y.Role.menu_item);
     _ = f.text(str, text);
@@ -395,40 +330,62 @@ pub const ct = struct {
         return b;
     }
 
-    /// The scrim and the list of menu `name` (items `def`, without a submenu, captioned by
-    /// `texts`), live while it is open (`spec.when`, `MenuState.visible`); put it last in the
-    /// page's root. Its runtime twin is `show`, whose result is `MenuState.chosen`.
+    /// The scrim and the list of menu `name` (items `def`, captioned by `texts`, one per item
+    /// of the one sequence), live while it is open (`spec.when`, `MenuState.visible`); put it
+    /// last in the page's root. A submenu is live while the bool field `<menu>_sub` is true,
+    /// which the button's `step` keeps. Its runtime twin is `show`, whose result is
+    /// `MenuState.chosen`.
     pub fn list(comptime th: Theme, comptime name: @EnumLiteral(), comptime menu: @EnumLiteral(), comptime def: Def, comptime texts: []const []const u8) Spec {
         return listFace(th, name, menu, def, texts, listStyle(&th, .{}), label_zig.labelText(&th));
     }
 
-    /// `list` with the list laid out by `face` instead of `listStyle` and the items' text in
-    /// `text`; it still floats below the button (`popover.anchored`). Its runtime twin is
-    /// `showFace`.
+    /// `list` with the list and the submenu laid out by `face` instead of `listStyle` and the
+    /// items' text in `text`; they still float where `listStyle` and `subStyle` put them
+    /// (`popover.anchored`). Its runtime twin is `showFace`.
     pub fn listFace(comptime th: Theme, comptime name: @EnumLiteral(), comptime menu: @EnumLiteral(), comptime def: Def, comptime texts: []const []const u8, comptime face: Style, comptime text: types.TextStyle) Spec {
         const id = @tagName(name);
+        std.debug.assert(id.len != 0);
         const W = Comptime(th, id, @tagName(menu), def);
-        if (texts.len != def.items.len) @compileError("menu '" ++ id ++ "': one text per item");
+        if (texts.len != def.count()) @compileError("menu '" ++ id ++ "': one text per item");
+        const mid: Id = .from(id);
         comptime var rows: []const Spec = &.{};
-        inline for (def.items, texts) |item, caption| {
-            rows = rows ++ .{Spec{ .kind = .row, .id = partName(id, item), .children = &.{.{ .kind = .label, .text = caption }} }};
+        inline for (def.items, texts[0..def.items.len], 0..) |item, caption, k| {
+            rows = rows ++ .{itemSpec(id, item, caption, popover.itemId(mid, k))};
         }
-        const panel: Spec = .{ .kind = .col, .id = partName(id, "panel"), .style = face, .text_style = text, .children = rows };
-        return spec_zig.when(menu, .{ .kind = .col, .id = partName(id, "scrim"), .widget = W.List, .children = &.{panel} });
+        const panel: Spec = .{ .kind = .col, .id = partName(id, "panel"), .id_value = popover.partId(mid, .panel), .style = face, .text_style = text, .children = rows };
+        if (def.sub.len == 0) return spec_zig.when(menu, .{ .kind = .col, .id = partName(id, "scrim"), .id_value = popover.partId(mid, .scrim), .widget = W.List, .children = &.{panel} });
+        comptime var subs: []const Spec = &.{};
+        inline for (def.sub, texts[def.items.len..], 0..) |item, caption, j| {
+            subs = subs ++ .{itemSpec(id, item, caption, popover.itemId(popover.partId(mid, .sub), j))};
+        }
+        var sub: Spec = .{ .kind = .col, .id = partName(id, "sub"), .id_value = popover.partId(mid, .sub), .style = face, .text_style = text, .children = subs };
+        sub.region = .{ .kind = .when, .bind = W.sub_field };
+        return spec_zig.when(menu, .{ .kind = .col, .id = partName(id, "scrim"), .id_value = popover.partId(mid, .scrim), .widget = W.List, .children = &.{ panel, sub } });
+    }
+
+    /// An item row: named `name_item`, tree id `item_id`, holding a label with `caption`.
+    fn itemSpec(comptime name: []const u8, comptime item: [:0]const u8, comptime caption: []const u8, comptime item_id: Id) Spec {
+        return .{ .kind = .row, .id = partName(name, item), .id_value = item_id, .children = &.{.{ .kind = .label, .text = caption }} };
     }
 };
 
 /// The custom widgets (`Spec.widget`) of `ct.button` and `ct.list`: the button's `step` reads
 /// its own, the scrim's and the items' responses and the keys through `advance`, as `show`
 /// does at run time, and keeps its rect for the list's `push`.
+// tidy: allow-fn(function-too-long) a widget type: its button and list are one namespace
 pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime menu: []const u8, comptime def: Def) type {
-    if (def.sub.len != 0 or def.sub_at != null) @compileError("menu '" ++ name ++ "': ct.list takes a menu without a submenu");
-    if (def.items.len == 0 or def.items.len >= no_item) @compileError("menu '" ++ name ++ "': 1 to 254 items");
+    if (def.items.len == 0 or def.count() >= no_item) @compileError("menu '" ++ name ++ "': 1 to 254 items");
+    if ((def.sub_at == null) != (def.sub.len == 0)) @compileError("menu '" ++ name ++ "': a submenu needs both sub_at and sub items");
     return struct {
+        /// The bool state field a submenu's rows are live by.
+        pub const sub_field = menu ++ "_sub";
+
         pub const Trigger = struct {
             pub const focusable = true;
 
             pub fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8 {
+                if (comptime def.sub.len != 0 and !(@hasField(State, sub_field) and @FieldType(State, sub_field) == bool))
+                    return "menu '" ++ name ++ "': a submenu needs a bool state field '" ++ sub_field ++ "'";
                 return base.fieldError(State, "menu '" ++ name ++ "'", bound, MenuState);
             }
 
@@ -441,18 +398,25 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime menu: 
                 const closed = !@field(ui.signals.state, menu).open;
                 const toggle = button_zig.activated(r0.clicked, r0.focused and closed, in);
                 var hits: Hits = .{ .toggle = toggle, .outside = ui.pointer.pressed == scrim };
-                inline for (def.items, 0..) |item, k| {
-                    const r: u32 = comptime @backingInt(@field(U.Events.Widget, partName(name, item)));
+                inline for (0..comptime def.count()) |k| {
+                    const r: u32 = comptime @backingInt(@field(U.Events.Widget, partName(name, def.name(k))));
                     hits.add(k, base.ctResponse(ui, r, event, in));
                 }
-                ui.signals.set(comptime U.field(menu), advance(def, @field(ui.signals.state, menu), hits, in.events));
+                const ms = advance(def, @field(ui.signals.state, menu), hits, in.events);
+                ui.signals.set(comptime U.field(menu), ms);
+                if (comptime def.sub.len != 0) {
+                    ui.signals.set(comptime U.field(sub_field), ms.open and ms.sub);
+                    // The submenu's opener as last frame laid it out, for the list's `push`.
+                    const o = ui.lastRect(comptime @backingInt(@field(U.Events.Widget, partName(name, def.items[def.sub_at.?]))));
+                    ui.keep(List).* = .{ o.x0, o.y0, o.x1, o.y1 };
+                }
             }
 
             pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
                 const t = &ui.tables.t;
                 var st = n.style;
                 st.fill = button_zig.buttonFill(&th, ui.response(next.*, in));
-                const i = t.push(parent, .hash(name), &st);
+                const i = t.push(parent, .from(name), &st);
                 next.* += 1;
                 ui.push(comptime spec_zig.inheritText(n.children[0], n.text_style), i, next, in);
                 t.seal(i);
@@ -461,25 +425,42 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime menu: 
 
         pub const List = struct {
             pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
-                const tb = &ui.tables;
-                const t = &tb.t;
+                std.debug.assert(n.children.len != 0);
+                const t = &ui.tables.t;
                 const ms: MenuState = @field(ui.signals.state, menu);
                 const k4 = ui.keep(Trigger).*;
-                const sc = t.push(parent, .hash(partName(name, "scrim")), &popover.scrimStyle(in.viewport));
+                const mid: Id = .from(name);
+                const sc = t.push(parent, popover.partId(mid, .scrim), &popover.scrimStyle(in.viewport));
                 const panel = comptime n.children[0];
-                const l = t.push(sc, .hash(partName(name, "panel")), &popover.anchored(panel.style, listStyle(&th, .{ .x0 = k4[0], .y0 = k4[1], .x1 = k4[2], .y1 = k4[3] })));
+                const l = t.push(sc, popover.partId(mid, .panel), &popover.anchored(panel.style, listStyle(&th, .{ .x0 = k4[0], .y0 = k4[1], .x1 = k4[2], .y1 = k4[3] })));
                 t.c.role[l] = @backingInt(a11y.Role.menu);
-                inline for (def.items, n.children[0].children, 0..) |item, spec_row, k| {
-                    const r = t.push(l, .hash(partName(name, item)), &itemStyle(&th, highlighted(def, ms, k)));
-                    t.c.role[r] = @backingInt(a11y.Role.menu_item);
-                    const label = t.push(r, .none, &.{ .role = .label });
-                    t.c.text[label] = tb.tx.push(label, tb.strings.add(spec_row.children[0].text.?), &(comptime panel.text_style orelse label_zig.labelText(&th)));
-                    t.seal(label);
-                    t.seal(r);
-                }
+                inline for (panel.children, 0..) |spec_row, k| item(ui, l, spec_row, panel, popover.itemId(mid, k), highlighted(def, ms, k));
                 t.seal(l);
+                if (comptime def.sub.len != 0) if (ms.sub) {
+                    const sub = comptime n.children[1];
+                    const o = ui.keep(List).*;
+                    const opener: Rect = .{ .x0 = o[0], .y0 = o[1], .x1 = o[2], .y1 = o[3] };
+                    const s = t.push(sc, popover.partId(mid, .sub), &popover.anchored(sub.style, subStyle(&th, opener)));
+                    t.c.role[s] = @backingInt(a11y.Role.menu);
+                    const sid = popover.partId(mid, .sub);
+                    inline for (sub.children, 0..) |spec_row, j| item(ui, s, spec_row, sub, popover.itemId(sid, j), highlighted(def, ms, def.items.len + j));
+                    t.seal(s);
+                };
                 t.seal(sc);
                 next.* += comptime @import("../comptime/flatten.zig").count(n);
+            }
+
+            /// One item row `item_id` under `parent`, its label showing `spec_row`'s caption in
+            /// the text style of `list`.
+            fn item(ui: anytype, parent: u32, comptime spec_row: Spec, comptime list: Spec, item_id: Id, active: bool) void {
+                const tb = &ui.tables;
+                const t = &tb.t;
+                const r = t.push(parent, item_id, &itemStyle(&th, active));
+                t.c.role[r] = @backingInt(a11y.Role.menu_item);
+                const label = t.push(r, .none, &.{ .role = .label });
+                t.c.text[label] = tb.tx.push(label, tb.strings.add(spec_row.children[0].text.?), &(comptime list.text_style orelse label_zig.labelText(&th)));
+                t.seal(label);
+                t.seal(r);
             }
         };
     };
@@ -492,7 +473,8 @@ pub const file_menu: Def = .{ .items = &.{ "new", "open", "recent", "quit" }, .s
 pub const file_texts = [_][]const u8{ "New", "Open", "Recent", "Quit", "Scene 1", "Scene 2" };
 
 /// The example page: a toolbar with the File button and a label, and its menu, in both front
-/// ends, in theme `th`. The tests and the golden images (tools/golden/) run it.
+/// ends (`ct.button`, `ct.list` in `base.ComptimeUi`), in theme `th`. The tests and the golden
+/// images (tools/golden/) run it.
 pub fn Example(comptime th: Theme) type {
     return struct {
         pub const toolbar_style: Style = .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center, .fill = th.panel };
@@ -504,31 +486,20 @@ pub fn Example(comptime th: Theme) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, .{});
                 _ = f.open(.none, toolbar_style);
-                _ = trigger(f, &th, "file", "File");
+                _ = trigger(f, &th, .from("file"), "File");
                 _ = label_zig.label(f, &th, "Untitled");
                 f.close();
-                app.chosen = show(f, &th, "file", file_menu, &app.menu, &file_texts);
+                app.chosen = show(f, &th, .from("file"), file_menu, &app.menu, &file_texts);
                 f.close();
             }
         };
 
-        pub const State = struct {
-            menu: MenuState = .{},
-            file_text: []const u8 = "File",
-            doc: []const u8 = "Untitled",
-            new: []const u8 = "New",
-            open: []const u8 = "Open",
-            recent: []const u8 = "Recent",
-            quit: []const u8 = "Quit",
-            scene1: []const u8 = "Scene 1",
-            scene2: []const u8 = "Scene 2",
-        };
-        pub const M = Menu(th, .file, .menu, file_menu);
+        pub const State = struct { menu: MenuState = .{}, menu_sub: bool = false };
         pub const spec = spec_zig.col(.{}, .{
-            spec_zig.row(toolbar_style, .{ M.button(.file_text), label_zig.ct.label(th, .doc) }),
-            M.layer(),
+            spec_zig.row(toolbar_style, .{ ct.button(th, .file, .menu, file_menu, "File"), label_zig.ct.label(th, "Untitled") }),
+            ct.list(th, .file, .menu, file_menu, &file_texts),
         });
-        pub const Ui = popover.ComptimePage(State, spec, th, M);
+        pub const Ui = base.ComptimeUi(State, spec, th);
         pub const limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 };
         pub const Run = base.Harness(App, Ui, limits);
     };
@@ -560,13 +531,25 @@ const Page = Example;
 const Default = Page(.default);
 var harness: Default.Run = .{};
 
+const file: Id = .from("file");
+
+/// The id of the example menu's item `item`, by its name.
+fn fileItem(comptime item: []const u8) Id {
+    inline for (0..comptime file_menu.count()) |k| {
+        if (comptime std.mem.eql(u8, file_menu.name(k), item)) {
+            return seqId(file, file_menu.items.len, k);
+        }
+    }
+    @compileError("no item " ++ item);
+}
+
 test "showFace: the theme's styles draw as show" {
     const S = struct {
         var st: [2]MenuState = .{ .{ .open = true, .sub = true, .active = 2 }, .{ .open = true, .sub = true, .active = 2 } };
         fn build(f: *Frame, k: u1) void {
             const th: *const Theme = &.default;
-            _ = trigger(f, th, "file", "File");
-            _ = if (k == 0) show(f, th, "file", file_menu, &st[k], &file_texts) else showFace(f, th, "file", file_menu, &st[k], &file_texts, listStyle(th, .{}), label_zig.labelText(th));
+            _ = trigger(f, th, .from("file"), "File");
+            _ = if (k == 0) show(f, th, .from("file"), file_menu, &st[k], &file_texts) else showFace(f, th, .from("file"), file_menu, &st[k], &file_texts, listStyle(th, .{}), label_zig.labelText(th));
         }
     };
     try base.expectSameFace(.{ .nodes = 32, .texts = 8, .customs = 1, .strings = 128, .depth = 8 }, S.build, .{ 20, 60 });
@@ -584,19 +567,20 @@ test "Menu: the page agrees in both front ends, closed, open and with the submen
     var t = (try h.frame(&in)).runtime.tree;
     // Scrim, list, four items of two rows each.
     try testing.expectEqual(@as(u32, 6 + 2 + 8), t.len);
-    const at = t.rect(t.find(.from("file")));
-    const list = t.rect(t.find(.from("file_panel")));
+    const at = t.rect(t.find(file));
+    const list = t.rect(t.find(popover.partId(file, .panel)));
     try testing.expectEqual(at.x0, list.x0);
     try testing.expectEqual(at.y1 + Theme.default.gap, list.y0);
     h.app.menu.sub = true;
     h.ui.signals.set(.menu, .{ .open = true, .sub = true });
+    h.ui.signals.set(.menu_sub, true);
     _ = try h.frame(&in);
     t = (try h.frame(&in)).runtime.tree;
     try testing.expectEqual(@as(u32, 6 + 2 + 8 + 1 + 4), t.len);
     // The submenu opens to the right of Recent.
-    const recent = t.rect(t.find(.from("file_recent")));
-    try testing.expectEqual(recent.x1 + 3, t.rect(t.find(.from("file_sub"))).x0);
-    try testing.expectEqual(recent.y0, t.rect(t.find(.from("file_scene1"))).y0);
+    const recent = t.rect(t.find(fileItem("recent")));
+    try testing.expectEqual(recent.x1 + 3, t.rect(t.find(popover.partId(file, .sub))).x0);
+    try testing.expectEqual(recent.y0, t.rect(t.find(fileItem("scene1"))).y0);
 }
 
 /// A menu without a submenu as `ct.button` and `ct.list` in `base.ComptimeUi`, and its
@@ -612,9 +596,9 @@ const CtPage = struct {
         pub fn build(app: *App, f: *Frame) void {
             _ = f.open(.none, .{});
             _ = f.open(.none, E.toolbar_style);
-            _ = trigger(f, &th, "edit", "Edit");
+            _ = trigger(f, &th, .from("edit"), "Edit");
             f.close();
-            app.chosen = show(f, &th, "edit", edit, &app.menu, &texts);
+            app.chosen = show(f, &th, .from("edit"), edit, &app.menu, &texts);
             f.close();
         }
     };
@@ -638,13 +622,13 @@ test "ct.button, ct.list: a click opens the menu, the keys and the pointer choos
         fn same(hh: *CtPage.Run) !void {
             try testing.expectEqual(hh.app.menu, hh.ui.signals.state.menu);
         }
-        fn at(tr: *const Tree, comptime id: []const u8) [2]f32 {
-            const r = tr.rect(tr.find(.from(id)));
+        fn at(tr: *const Tree, id: Id) [2]f32 {
+            const r = tr.rect(tr.find(id));
             return .{ (r.x0 + r.x1) * 0.5, (r.y0 + r.y1) * 0.5 };
         }
     };
     // Click Edit: open on Undo.
-    in.pointer = S.at(t, "edit");
+    in.pointer = S.at(t, .from("edit"));
     in.buttons.left = true;
     _ = try h.frame(&in);
     in.buttons.left = false;
@@ -667,7 +651,7 @@ test "ct.button, ct.list: a click opens the menu, the keys and the pointer choos
     _ = try h.frame(&in);
     in.buttons.left = false;
     t = (try h.frame(&in)).runtime.tree;
-    in.pointer = S.at(t, "edit_cut");
+    in.pointer = S.at(t, popover.itemId(.from("edit"), 2));
     _ = try h.frame(&in);
     in.buttons.left = true;
     _ = try h.frame(&in);
@@ -702,7 +686,7 @@ const restyled = struct {
             _ = f.open(.none, E.toolbar_style);
             _ = @import("button.zig").buttonFace(f, &th, .from("edit"), "Edit", text, trigger_face);
             f.close();
-            _ = showFace(f, &th, "edit", edit, &app.menu, &CtPage.texts, face, text);
+            _ = showFace(f, &th, .from("edit"), edit, &app.menu, &CtPage.texts, face, text);
             f.close();
         }
     };
@@ -744,11 +728,12 @@ test "Menu: another theme restyles both front ends alike" {
     _ = try S.h.frame(&in);
     S.h.app.menu = .{ .open = true, .sub = true };
     S.h.ui.signals.set(.menu, .{ .open = true, .sub = true });
+    S.h.ui.signals.set(.menu_sub, true);
     _ = try S.h.frame(&in);
     const t = (try S.h.frame(&in)).runtime.tree;
-    try testing.expectEqual(light.panel.bitsOf(), t.c.look[t.find(.from("file_sub"))].fill);
+    try testing.expectEqual(light.panel.bitsOf(), t.c.look[t.find(popover.partId(file, .sub))].fill);
     // Items are as wide as their list.
-    try testing.expectEqual(t.rect(t.find(.from("file_new"))).w(), t.rect(t.find(.from("file_quit"))).w());
+    try testing.expectEqual(t.rect(t.find(fileItem("new"))).w(), t.rect(t.find(fileItem("quit"))).w());
 }
 
 test "Menu: the example replay gives the same frames in both front ends" {
@@ -769,14 +754,14 @@ test "Menu: the example replay gives the same frames in both front ends" {
         st[k] = h.app.menu;
         if (k == 6) {
             // The rects the replay's comments give.
-            const want = [_]struct { []const u8, Rect }{
-                .{ "file", .{ .x0 = 8, .y0 = 8, .x1 = 58, .y1 = 42 } },
-                .{ "file_panel", .{ .x0 = 8, .y0 = 48, .x1 = 80, .y1 = 172 } },
-                .{ "file_open", .{ .x0 = 11, .y0 = 81, .x1 = 77, .y1 = 110 } },
-                .{ "file_sub", .{ .x0 = 80, .y0 = 107, .x1 = 161, .y1 = 172 } },
-                .{ "file_scene2", .{ .x0 = 83, .y0 = 140, .x1 = 158, .y1 = 169 } },
+            const want = [_]struct { Id, Rect }{
+                .{ file, .{ .x0 = 8, .y0 = 8, .x1 = 58, .y1 = 42 } },
+                .{ popover.partId(file, .panel), .{ .x0 = 8, .y0 = 48, .x1 = 80, .y1 = 172 } },
+                .{ fileItem("open"), .{ .x0 = 11, .y0 = 81, .x1 = 77, .y1 = 110 } },
+                .{ popover.partId(file, .sub), .{ .x0 = 80, .y0 = 107, .x1 = 161, .y1 = 172 } },
+                .{ fileItem("scene2"), .{ .x0 = 83, .y0 = 140, .x1 = 158, .y1 = 169 } },
             };
-            for (want) |w| try testing.expectEqual(w[1], t.rect(t.find(.hash(w[0]))));
+            for (want) |w| try testing.expectEqual(w[1], t.rect(t.find(w[0])));
         }
     }
     try testing.expectEqual(@as(u32, 14), h.frames);
@@ -829,7 +814,7 @@ test "advance: keys move, open the submenu, choose and close" {
     try testing.expectEqual(MenuState{ .open = true }, advance(file_menu, .{ .open = true, .active = 1 }, .{}, &press(&.{ k.left, k.home })));
 }
 
-const Aim = union(enum) { part: []const u8, at: [2]f32 };
+const Aim = union(enum) { part: Id, at: [2]f32 };
 const Step = struct { aim: Aim, left: bool = false, key: ?u8 = null };
 
 /// Runs `script` through both front ends, aiming at last frame's rects, with the menu state
@@ -844,8 +829,8 @@ fn runScript(comptime n: usize, script: [n]Step) ![n]MenuState {
     for (script, &out) |st, *o| {
         in.pointer = switch (st.aim) {
             .at => |p| p,
-            .part => |name| blk: {
-                const r = last.rect(last.find(.hash(name)));
+            .part => |id| blk: {
+                const r = last.rect(last.find(id));
                 break :blk .{ (r.x0 + r.x1) * 0.5, (r.y0 + r.y1) * 0.5 };
             },
         };
@@ -866,17 +851,17 @@ fn runScript(comptime n: usize, script: [n]Step) ![n]MenuState {
 test "Menu: pointer and keys in both front ends" {
     const k = popover.keys;
     const s = try runScript(12, .{
-        .{ .aim = .{ .part = "file" }, .left = true },
-        .{ .aim = .{ .part = "file" } }, // open
-        .{ .aim = .{ .part = "file_open" } }, // highlight Open
-        .{ .aim = .{ .part = "file_open" }, .key = k.down }, // Recent
-        .{ .aim = .{ .part = "file_open" }, .key = k.right }, // submenu
-        .{ .aim = .{ .part = "file_scene2" } }, // highlight Scene 2
-        .{ .aim = .{ .part = "file_scene2" }, .left = true },
-        .{ .aim = .{ .part = "file_scene2" } }, // chosen: item 5, closed
-        .{ .aim = .{ .part = "file" }, .left = true },
-        .{ .aim = .{ .part = "file" } }, // open again
-        .{ .aim = .{ .part = "file" }, .key = k.escape }, // closed
+        .{ .aim = .{ .part = file }, .left = true },
+        .{ .aim = .{ .part = file } }, // open
+        .{ .aim = .{ .part = fileItem("open") } }, // highlight Open
+        .{ .aim = .{ .part = fileItem("open") }, .key = k.down }, // Recent
+        .{ .aim = .{ .part = fileItem("open") }, .key = k.right }, // submenu
+        .{ .aim = .{ .part = fileItem("scene2") } }, // highlight Scene 2
+        .{ .aim = .{ .part = fileItem("scene2") }, .left = true },
+        .{ .aim = .{ .part = fileItem("scene2") } }, // chosen: item 5, closed
+        .{ .aim = .{ .part = file }, .left = true },
+        .{ .aim = .{ .part = file } }, // open again
+        .{ .aim = .{ .part = file }, .key = k.escape }, // closed
         .{ .aim = .{ .at = .{ 390, 290 } } },
     });
     try testing.expect(!s[0].open and s[1].open);
@@ -899,44 +884,56 @@ test "Menu: lists are menus named by their openers, items menu items; the same i
     const st: MenuState = .{ .open = true, .sub = true, .active = 2, .sub_active = 1 };
     h.app.menu = st;
     h.ui.signals.set(.menu, st);
+    h.ui.signals.set(.menu_sub, true);
     _ = try h.frame(&in);
     const pair = try h.frame(&in);
     const rt = pair.runtime;
     const cp = pair.comptime_;
-    semantics(rt.tree, sem[0].begin(), "file", file_menu, h.app.menu);
-    semantics(cp.tree, sem[1].begin(), "file", file_menu, h.ui.signals.state.menu);
+    semantics(rt.tree, sem[0].begin(), file, file_menu, h.app.menu);
+    semantics(cp.tree, sem[1].begin(), file, file_menu, h.ui.signals.state.menu);
     const e = sem[0].finish(rt.tree, rt.texts, h.ctx.strings[h.ctx.cur].buf);
     try testing.expect(popover.sameSemantics(e, sem[1].finish(cp.tree, &h.ui.tables.tx, h.ui.tables.strings.buf)));
     const row = struct {
-        fn of(x: *const a11y.Export, t: *const Tree, comptime id: []const u8) u32 {
-            return popover.exportRow(x, t.find(.from(id)));
+        fn of(x: *const a11y.Export, t: *const Tree, id: Id) u32 {
+            return popover.exportRow(x, t.find(id));
         }
     }.of;
+    const panel = popover.partId(file, .panel);
+    const sub = popover.partId(file, .sub);
     const t = rt.tree;
     const H = std.hash.Fnv1a_32;
-    try testing.expectEqual(@backingInt(a11y.Role.menu), e.c.role[row(e, t, "file_panel")]);
-    try testing.expectEqual(H.hash("File"), e.c.name_hash[row(e, t, "file_panel")]);
-    try testing.expectEqual(@backingInt(a11y.Role.menu), e.c.role[row(e, t, "file_sub")]);
-    try testing.expectEqual(H.hash("Recent"), e.c.name_hash[row(e, t, "file_sub")]);
-    try testing.expectEqual(@backingInt(a11y.Role.menu_item), e.c.role[row(e, t, "file_quit")]);
-    try testing.expectEqual(H.hash("Quit"), e.c.name_hash[row(e, t, "file_quit")]);
-    try testing.expectEqual(@as(f32, 0), e.c.value[row(e, t, "file_quit")]);
+    try testing.expectEqual(@backingInt(a11y.Role.menu), e.c.role[row(e, t, panel)]);
+    try testing.expectEqual(H.hash("File"), e.c.name_hash[row(e, t, panel)]);
+    try testing.expectEqual(@backingInt(a11y.Role.menu), e.c.role[row(e, t, sub)]);
+    try testing.expectEqual(H.hash("Recent"), e.c.name_hash[row(e, t, sub)]);
+    try testing.expectEqual(@backingInt(a11y.Role.menu_item), e.c.role[row(e, t, fileItem("quit"))]);
+    try testing.expectEqual(H.hash("Quit"), e.c.name_hash[row(e, t, fileItem("quit"))]);
+    try testing.expectEqual(@as(f32, 0), e.c.value[row(e, t, fileItem("quit"))]);
     const open_state = a11y.State.bitsOf(.{ .expandable = true, .expanded = true });
-    try testing.expectEqual(open_state, e.c.state[row(e, t, "file")]);
-    try testing.expectEqual(open_state | a11y.State.bitsOf(.{ .selected = true }), e.c.state[row(e, t, "file_recent")]);
-    try testing.expectEqual(a11y.State.bitsOf(.{ .selected = true }), e.c.state[row(e, t, "file_scene2")]);
-    try testing.expectEqual(@as(u8, 0), e.c.state[row(e, t, "file_scene1")]);
+    try testing.expectEqual(open_state, e.c.state[row(e, t, file)]);
+    try testing.expectEqual(open_state | a11y.State.bitsOf(.{ .selected = true }), e.c.state[row(e, t, fileItem("recent"))]);
+    try testing.expectEqual(a11y.State.bitsOf(.{ .selected = true }), e.c.state[row(e, t, fileItem("scene2"))]);
+    try testing.expectEqual(@as(u8, 0), e.c.state[row(e, t, fileItem("scene1"))]);
     // The list has its four items as children.
-    try testing.expectEqual(@as(u32, 4), e.c.kids[row(e, t, "file_panel")]);
+    try testing.expectEqual(@as(u32, 4), e.c.kids[row(e, t, panel)]);
 }
 
 test "checkMenu: the state field, the item fields and the submenu" {
-    try testing.expectEqual(null, comptime checkMenu(Default.State, file_menu, "menu"));
+    const Full = struct {
+        menu: MenuState = .{},
+        new: []const u8 = "",
+        open: []const u8 = "",
+        recent: []const u8 = "",
+        quit: []const u8 = "",
+        scene1: []const u8 = "",
+        scene2: []const u8 = "",
+    };
+    try testing.expectEqual(null, comptime checkMenu(Full, file_menu, "menu"));
     try testing.expectEqualStrings("menu: field 'menu' must be a menu.MenuState", comptime checkMenu(struct { menu: bool }, file_menu, "menu").?);
     try testing.expectEqualStrings("menu: item 'new' needs a string field of its name", comptime checkMenu(struct { menu: MenuState }, file_menu, "menu").?);
-    try testing.expectEqualStrings("menu: a submenu needs both sub_at and sub items", comptime checkMenu(Default.State, .{ .items = &.{"new"}, .sub_at = 0 }, "menu").?);
-    try testing.expectEqualStrings("menu: sub_at is past the items", comptime checkMenu(Default.State, .{ .items = &.{"new"}, .sub_at = 1, .sub = &.{"open"} }, "menu").?);
-    try testing.expectEqualStrings("menu: no items", comptime checkMenu(Default.State, .{ .items = &.{} }, "menu").?);
+    try testing.expectEqualStrings("menu: a submenu needs both sub_at and sub items", comptime checkMenu(Full, .{ .items = &.{"new"}, .sub_at = 0 }, "menu").?);
+    try testing.expectEqualStrings("menu: sub_at is past the items", comptime checkMenu(Full, .{ .items = &.{"new"}, .sub_at = 1, .sub = &.{"open"} }, "menu").?);
+    try testing.expectEqualStrings("menu: no items", comptime checkMenu(Full, .{ .items = &.{} }, "menu").?);
 }
 
 test "Def: one sequence of items, the top list then the submenu" {

@@ -8,11 +8,10 @@
 //! target, and whether the tooltip shows.
 //!
 //! Runtime: build the target, `update(f, &tip, response)`, then under the root after the page
-//! `show(f, th, "target", &tip, text)`.
+//! `show(f, th, .from("target"), &tip, text)`.
 //!
-//! Comptime: `const T = Tooltip(th, .save, .tip);` gives the spec builder `T.bubble` and the
-//! hooks `popover.ComptimePage(State, spec, th, T)` runs. Or, in `base.ComptimeUi` beside any
-//! widget: `ct.tooltip(th, .save, .tip, "text")` last in the root.
+//! Comptime, in `base.ComptimeUi` beside any widget: `ct.tooltip(th, .save, .tip, "text")`
+//! last in the root.
 
 const std = @import("std");
 const base = @import("base.zig");
@@ -28,10 +27,10 @@ const spec_zig = @import("../comptime/spec.zig");
 const a11y = @import("../a11y/tree.zig");
 const Spec = spec_zig.Spec;
 const Theme = base.Theme;
+const Id = types.Id;
 const Rect = types.Rect;
 const Style = types.Style;
 const Response = types.Response;
-const Part = popover.Part;
 
 // ---- spec: what the tooltip takes and keeps --------------------------------------------------
 
@@ -52,47 +51,6 @@ pub const Tip = struct {
 
 /// Seconds the pointer rests on the target before the tooltip shows: `Interaction.hover_delay`.
 pub const delay: f32 = 0.5;
-
-/// `null` if `State` can hold a tooltip bound to `tip`, else the compile error: `tip` must be a
-/// `Tip` field.
-pub fn checkTip(comptime State: type, comptime tip: []const u8) ?[]const u8 {
-    if (!@hasField(State, tip)) return "tooltip: state " ++ @typeName(State) ++ " has no field '" ++ tip ++ "'";
-    if (@FieldType(State, tip) != Tip) return "tooltip: field '" ++ tip ++ "' must be a tooltip.Tip, not " ++ @typeName(@FieldType(State, tip));
-    return null;
-}
-
-/// The tooltip of the widget named `target`, bound to the `Tip` field `tip`, in theme `th`: its
-/// spec builder and the hooks `popover.ComptimePage` calls.
-pub fn Tooltip(comptime th: Theme, comptime target: @EnumLiteral(), comptime tip: @EnumLiteral()) type {
-    const tip_name = @tagName(tip);
-    return struct {
-        /// The bubble showing the string field `text`. Put it last in the page's root so it is
-        /// drawn above the rest. It has no id, so it takes no pointer input; it is told apart
-        /// by its binding to `tip`.
-        pub fn bubble(comptime text: anytype) Spec {
-            const caption = label_zig.ct.label(th, text);
-            return .{ .kind = .col, .bind = tip_name, .children = &.{caption} };
-        }
-
-        pub fn check(comptime State: type) ?[]const u8 {
-            return checkTip(State, tip_name);
-        }
-
-        /// Rests or resets the timer from the target's hover; Escape hides.
-        pub fn step(sig: anytype, v: anytype) void {
-            const hovered = v.responseOf(@tagName(target)).hovered;
-            sig.set(tip, advance(@field(sig.state, tip_name), hovered, v.in.dt, popover.keyPressed(v.in, popover.keys.escape)));
-        }
-
-        pub fn part(comptime n: Spec, st: anytype, v: anytype) ?Part {
-            if (comptime n.kind == .col and n.bind != null and std.mem.eql(u8, n.bind.?, tip_name)) {
-                if (!@field(st, tip_name).shown) return null;
-                return .{ .style = bubbleStyle(&th, v.last.of(@tagName(target))), .role = role };
-            }
-            return popover.plainPart(th, n, v.response);
-        }
-    };
-}
 
 // ---- look -------------------------------------------------------------------------------------
 
@@ -135,17 +93,25 @@ pub fn update(f: *const Frame, tip: *Tip, r: Response) void {
     tip.* = advance(tip.*, r.hovered, f.in.dt, popover.keyPressed(f.in, popover.keys.escape));
 }
 
-/// Builds the bubble of the tooltip of `target` showing `text`, if it is shown. Call it at the
-/// root's depth, after the rest of the page, so it is drawn on top.
-pub fn show(f: *Frame, th: *const Theme, comptime target: []const u8, tip: *const Tip, text: []const u8) void {
+/// Builds the bubble of the tooltip of the widget `target` showing `text`, if it is shown.
+/// Call it at the root's depth, after the rest of the page, so it is drawn on top.
+pub fn show(f: *Frame, th: *const Theme, target: Id, tip: *const Tip, text: []const u8) void {
     showFace(f, th, target, tip, text, bubbleStyle(th, .{}), label_zig.labelText(th));
 }
 
 /// `show` with the bubble laid out by `face` instead of `bubbleStyle` and its text drawn in
 /// `ts`; it still floats below the target (`popover.anchored`).
-pub fn showFace(f: *Frame, th: *const Theme, comptime target: []const u8, tip: *const Tip, text: []const u8, face: Style, ts: types.TextStyle) void {
+pub fn showFace(
+    f: *Frame,
+    th: *const Theme,
+    target: Id,
+    tip: *const Tip,
+    text: []const u8,
+    face: Style,
+    ts: types.TextStyle,
+) void {
     if (!tip.shown) return;
-    const b = f.open(.none, popover.anchored(face, bubbleStyle(th, f.lastRect(.from(target)))));
+    const b = f.open(.none, popover.anchored(face, bubbleStyle(th, f.lastRect(target))));
     f.tree().c.role[b.ix()] = @backingInt(role);
     _ = f.text(text, ts);
     f.close();
@@ -159,7 +125,12 @@ pub const ct = struct {
     /// it is live while the tip is shown (`spec.when`, `Tip.visible`). Its runtime twin:
     /// `update(f, &tip, f.ctx.inter.response(.from("target")))` and `show(...)` there;
     /// `spec.styled` and `spec.textStyled` restyle the bubble as `showFace` does.
-    pub fn tooltip(comptime th: Theme, comptime target: @EnumLiteral(), comptime tip: @EnumLiteral(), comptime text: []const u8) Spec {
+    pub fn tooltip(
+        comptime th: Theme,
+        comptime target: @EnumLiteral(),
+        comptime tip: @EnumLiteral(),
+        comptime text: []const u8,
+    ) Spec {
         return spec_zig.when(tip, .{ .kind = .col, .style = bubbleStyle(&th, .{}), .bind = @tagName(tip), .widget = Bubble(th, @tagName(target), @tagName(tip), text), .children = &.{.{ .kind = .label }} });
     }
 };
@@ -167,7 +138,12 @@ pub const ct = struct {
 /// The custom widget (`Spec.widget`) of `ct.tooltip`: its `step` runs while the bubble is
 /// hidden too (`steps_hidden`), advancing the tip from the target's hover, and keeps the
 /// target's rect for `push`.
-pub fn Bubble(comptime th: Theme, comptime target: []const u8, comptime tip: []const u8, comptime text: []const u8) type {
+pub fn Bubble(
+    comptime th: Theme,
+    comptime target: []const u8,
+    comptime tip: []const u8,
+    comptime text: []const u8,
+) type {
     return struct {
         pub const steps_hidden = true;
 
@@ -206,7 +182,8 @@ pub fn Bubble(comptime th: Theme, comptime target: []const u8, comptime tip: []c
 // ---- example page, replay and golden frames ---------------------------------------------------
 
 /// The example page: a toolbar with a button and a label, and the button's tooltip, in both
-/// front ends, in theme `th`. The tests and the golden images (tools/golden/) run it.
+/// front ends (`ct.tooltip` in `base.ComptimeUi`), in theme `th`. The tests and the golden
+/// images (tools/golden/) run it.
 pub fn Example(comptime th: Theme) type {
     return struct {
         pub const toolbar_style: Style = .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center, .fill = th.panel };
@@ -221,26 +198,20 @@ pub fn Example(comptime th: Theme) type {
                 update(f, &app.tip, r);
                 _ = label_zig.label(f, &th, "Scene 1");
                 f.close();
-                show(f, &th, "save", &app.tip, "Save the scene (Ctrl+S)");
+                show(f, &th, .from("save"), &app.tip, "Save the scene (Ctrl+S)");
                 f.close();
             }
         };
 
-        pub const State = struct {
-            tip: Tip = .{},
-            save_text: []const u8 = "Save",
-            scene: []const u8 = "Scene 1",
-            save_tip: []const u8 = "Save the scene (Ctrl+S)",
-        };
-        pub const T = Tooltip(th, .save, .tip);
+        pub const State = struct { tip: Tip = .{} };
         pub const spec = spec_zig.col(.{}, .{
             spec_zig.row(toolbar_style, .{
-                button_zig.ct.button(th, .save, .save_text),
-                label_zig.ct.label(th, .scene),
+                button_zig.ct.button(th, .save, "Save"),
+                label_zig.ct.label(th, "Scene 1"),
             }),
-            T.bubble(.save_tip),
+            ct.tooltip(th, .save, .tip, "Save the scene (Ctrl+S)"),
         });
-        pub const Ui = popover.ComptimePage(State, spec, th, T);
+        pub const Ui = base.ComptimeUi(State, spec, th);
         pub const limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 };
         pub const Run = base.Harness(App, Ui, limits);
     };
@@ -292,7 +263,15 @@ test "showFace: the theme's styles draw as show" {
             const th: *const Theme = &.default;
             _ = button_zig.button(f, th, .from("save"), "Save");
             const text = label_zig.labelText(th);
-            if (k == 0) show(f, th, "save", &tip, "Save the file") else showFace(f, th, "save", &tip, "Save the file", bubbleStyle(th, .{}), text);
+            if (k == 0) show(f, th, .from("save"), &tip, "Save the file") else showFace(
+                f,
+                th,
+                .from("save"),
+                &tip,
+                "Save the file",
+                bubbleStyle(th, .{}),
+                text,
+            );
         }
     };
     try base.expectSameFace(.{ .nodes = 16, .texts = 4, .customs = 1, .strings = 64, .depth = 8 }, S.build, .{ 10, 10 });
@@ -309,27 +288,9 @@ test "Tooltip: the page agrees in both front ends, hidden and shown" {
     try testing.expectEqual(at.y1 + Theme.default.gap, t.rect(6).y0);
 }
 
-/// The example page with the tooltip as `ct.tooltip` in `base.ComptimeUi`; the runtime side
-/// is `Example`'s app.
-const CtPage = struct {
-    const th: Theme = .default;
-    const E = Example(th);
-    pub const State = struct { tip: Tip = .{} };
-    pub const spec = spec_zig.col(.{}, .{
-        spec_zig.row(E.toolbar_style, .{
-            button_zig.ct.button(th, .save, "Save"),
-            label_zig.ct.label(th, "Scene 1"),
-        }),
-        ct.tooltip(th, .save, .tip, "Save the scene (Ctrl+S)"),
-    });
-    pub const Ui = base.ComptimeUi(State, spec, th);
-    pub const Run = base.Harness(E.App, Ui, E.limits);
-};
-var ct_harness: CtPage.Run = .{};
-
 test "ct.tooltip: the example replay in base.ComptimeUi gives the runtime tooltip's frames" {
     const Replay = @import("../core/input.zig").Replay;
-    const h = &ct_harness;
+    const h = &harness;
     h.init();
     var text: [16]u8 = undefined;
     var evs: [8]Input.Event = undefined;
@@ -365,7 +326,7 @@ const restyled = struct {
             update(f, &app.tip, button_zig.button(f, &th, .from("save"), "Save"));
             _ = label_zig.label(f, &th, "Scene 1");
             f.close();
-            showFace(f, &th, "save", &app.tip, "Save the scene (Ctrl+S)", face, text);
+            showFace(f, &th, .from("save"), &app.tip, "Save the scene (Ctrl+S)", face, text);
             f.close();
         }
     };
@@ -376,7 +337,7 @@ const restyled = struct {
         }),
         spec_zig.styled(spec_zig.textStyled(ct.tooltip(th, .save, .tip, "Save the scene (Ctrl+S)"), text), face),
     });
-    var h: base.Harness(App, base.ComptimeUi(CtPage.State, spec, th), E.limits) = .{};
+    var h: base.Harness(App, base.ComptimeUi(E.State, spec, th), E.limits) = .{};
 };
 
 test "ct.tooltip restyled: the same frames as showFace over the replay" {
@@ -515,12 +476,6 @@ test "Tooltip: the bubble is a tooltip named by its text, the same in both front
     try testing.expectEqual(@as(f32, 0), e.c.value[k]);
     try testing.expectEqual(@as(u8, 0), e.c.state[k]);
     try testing.expectEqual(std.hash.Fnv1a_32.hash("Save"), e.c.name_hash[popover.exportRow(e, rt.tree.find(.from("save")))]);
-}
-
-test "checkTip: the tip field must be a Tip" {
-    try testing.expectEqual(null, comptime checkTip(Default.State, "tip"));
-    try testing.expectEqualStrings("tooltip: field 'tip' must be a tooltip.Tip, not bool", comptime checkTip(struct { tip: bool }, "tip").?);
-    try testing.expect(comptime checkTip(struct {}, "tip") != null);
 }
 
 test {

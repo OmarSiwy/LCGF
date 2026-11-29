@@ -71,9 +71,13 @@
 - A run-time slider or number field over a reversed range clamps into it instead of panicking.
 - Every button-like part fires by one rule: Enter, or Space on release, with no modifier: popover, dialog, menu and select triggers and table headers now take the keyboard; accordion headers, toolbar items and tabs fire on Space's release, not its press; Ctrl+Enter activates nothing. `keys.buttonPresses` and `keys.linkPresses` are the rule.
 - `dialog.show` takes the page's keyboard focus while it is open and gives it back when it closes: keys no longer reach a field behind it.
+- Overlays (popover, dialog, menu, menubar, select, combobox, context menu, date picker, toast, tooltip) are named by an `Id` like every other widget, so one can be made per row: `menu.trigger(f, th, id.with(row), title)`. Their parts are `popover.partId(id, .panel)` and their items `popover.itemId(id, k)`; `records.build` gives every popup, menu, menubar and dialog row its own overlay.
+- Combobox, context menu, date picker and toast have `ct.*` forms that work inside `ComptimeUi` beside any other widget.
+- `dialog.showFace`, `combobox.inputFace`/`listFace`, `contextmenu.showFace`, `datepicker.buttonFace`/`dialogFace` and `toast.showFace` restyle them.
 
 ### Removed
 
+- `popover.ComptimePage` and the generators built for it (`Popover`, `Menu`, `Select`, `MenuBar`, `Dialog`, `Modal`, `ModalFill`, `Tooltip`, `Toast`, `Combobox`, `ContextMenu`, `Datepicker`): the `ct.*` forms in a `ComptimeUi` page replace them. The recipe overlays' `ct.Menu`, `ct.Popover`, `ct.Tooltip` and `ct.Toast` hooks run on a page private to `recipe_overlays.zig`.
 - `widgets_base.label`, `button`, `checkbox` and `slider` and their `ct` forms (and `ct.custom`): the same-named functions of `widgets_label`, `widgets_button`, `widgets_checkbox` and `widgets_slider` replace them, and unlike them take the keyboard. `widgets_base`'s look helpers (`labelText`, `buttonStyle`, ...) are private; use the production modules'. `keys.activations`. The test modules exported as `lcgf.widgets_check`, `lcgf.theme_tests`, `lcgf.image_tests`, `lcgf.text_edit_tests` and `lcgf.fallback_tests`, and `theme.recipes.tests` and `extra_tests`: they are still compiled and run by `zig build test`.
 - Runtime frame finishing overloads. Replace `end(font)`, `layoutWith`, `arrangeWith` and
   `finish()` with `end`, `layout`, `arrange` and `finish` taking options (default `.{}`).

@@ -1566,7 +1566,7 @@ Profile boundaries:
 
 **P2 · Implemented profile**
 
-Dedicated runtime menu, popover, tooltip, breadcrumb and toast compositions resolve plain recipe values into actual Frame rows and Texts while reusing native pure behavior. Compile-time Menu/Popover/Tooltip/Toast hooks reuse ComptimePage, and breadcrumb reuses ComptimeUi focus handling. Dynamic token/recipe/environment and optional menu content spans are caller-owned. Accelerator and indicator strings use named styled parts, separators emit actual noninteractive geometry and are skipped by menu navigation. Tooltip arrows are optional transformed-shape rows with independently resolved paint/geometry. Popover Part.text/Part.content optionally override label typography/bytes, preserving bound labels when null. Label bytes are borrowed until the existing bounded Strings copy; CT recipe content preflights remaining string capacity and reports NoSpace without overwriting. Recipe failures occur before runtime menu action commit; CT hook failure_field retains the first error until the next step. Hidden/collapsed popup panels remove their scrims, while read-only focused controls retain tooltips.
+Dedicated runtime menu, popover, tooltip, breadcrumb and toast compositions resolve plain recipe values into actual Frame rows and Texts while reusing native pure behavior. Compile-time Menu/Popover/Tooltip/Toast hooks reuse the recipe overlay page, and breadcrumb reuses ComptimeUi focus handling. Dynamic token/recipe/environment and optional menu content spans are caller-owned. Accelerator and indicator strings use named styled parts, separators emit actual noninteractive geometry and are skipped by menu navigation. Tooltip arrows are optional transformed-shape rows with independently resolved paint/geometry. Popover Part.text/Part.content optionally override label typography/bytes, preserving bound labels when null. Label bytes are borrowed until the existing bounded Strings copy; CT recipe content preflights remaining string capacity and reports NoSpace without overwriting. Recipe failures occur before runtime menu action commit; CT hook failure_field retains the first error until the next step. Hidden/collapsed popup panels remove their scrims, while read-only focused controls retain tooltips.
 
 Dedicated shared-recipe menu/popover/tooltip/breadcrumb/toast compositions, plus navigation rows and tabs, reuse existing caller-owned state and pure behavior. Runtime/CT consumers exercise typography, menu accelerators/indicators/separators, optional tooltip arrows, submenu keys, disabled/read-only rows, focus, hidden popup/scrim participation, deadlines, Escape, explicit failure and ordinary popup children.
 
@@ -1588,13 +1588,13 @@ Evidence:
 
 Profile boundaries:
 
-- ComptimePage does not own a keyboard focus manager. Its host supplies trigger focused/focus_visible state; open-menu keyboard sequences and Escape use the native menu behavior. ComptimeUi breadcrumb owns its normal focus chain.
+- the recipe overlay page does not own a keyboard focus manager. Its host supplies trigger focused/focus_visible state; open-menu keyboard sequences and Escape use the native menu behavior. ComptimeUi breadcrumb owns its normal focus chain.
 - Call floating overlays after ordinary content under the root. Native placement uses previous trigger geometry below the trigger (or beside a submenu trigger); this adapter does not choose viewport-flipping placement automatically.
 - Callers explicitly sequence frames while CT tooltip/toast timers are live. Runtime adapters request motion deadlines through the existing context.
 - Arbitrary caller popup children preserve their original styles; H.label explicitly opts CT content labels into the popup recipe.
 - Accelerators are display text; registering actual shortcuts remains the native caller-owned input/shortcut operation. MenuContent indicator text can represent submenu arrows; complex arrow textures/materials remain caller-owned.
 - Tooltip arrow defaults to a transformed square and is opt-in. Its named part may supply caller-owned texture/material resources. It does not change the native fixed-below placement policy.
-- The specialized native ComptimePage has no focus manager; its host supplies trigger focused/focus_visible state while native open-menu keyboard behavior runs.
+- The recipe overlay page has no focus manager; its host supplies trigger focused/focus_visible state while native open-menu keyboard behavior runs.
 - Overlay placement uses the native previous-frame anchor geometry and root-level floating layer contract.
 - Arbitrary popup children keep their caller styles; named label opt-in applies recipe typography without rewriting unrelated content.
 - Optional tooltip arrows are independently styled ordinary shapes with explicit border-box-relative placement; sophisticated anchor-aware arrow geometry remains caller-owned.

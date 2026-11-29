@@ -269,18 +269,18 @@ test "a focused popover, dialog, menu or select trigger opens on Enter, as a but
         _ = f.open(.from("panel"), .{ .dir = .x, .gap = 4 });
         const r0 = button_zig.button(&f, &th, .from("plain"), "Plain");
         plain += @intFromBool(r0.clicked);
-        const r1 = popover.trigger(&f, &th, "pop", &pop, "Pop");
-        const r2 = dialog.trigger(&f, &th, "dlg", "Dialog");
-        const r3 = menu.trigger(&f, &th, "menu", "Menu");
-        const r4 = select.button(&f, &th, "sel", S.mdef, &sst, &.{ "A", "B" });
+        const r1 = popover.trigger(&f, &th, .from("pop"), &pop, "Pop");
+        const r2 = dialog.trigger(&f, &th, .from("dlg"), "Dialog");
+        const r3 = menu.trigger(&f, &th, .from("menu"), "Menu");
+        const r4 = select.button(&f, &th, .from("sel"), S.mdef, &sst, &.{ "A", "B" });
         for ([_]Response{ r0, r1, r2, r3, r4 }, 0..) |r, k| {
             focus_seen[k] = focus_seen[k] or r.focused;
         }
         f.close();
-        if (popover.begin(&f, &th, "pop", &pop)) popover.end(&f);
-        _ = dialog.show(&f, &th, "dlg", S.ddef, &dst, "T", "M", &.{"OK"});
-        _ = menu.show(&f, &th, "menu", S.mdef, &mst, &.{ "A", "B" });
-        select.list(&f, &th, "sel", S.mdef, &sst, &.{ "A", "B" });
+        if (popover.begin(&f, &th, .from("pop"), &pop)) popover.end(&f);
+        _ = dialog.show(&f, &th, .from("dlg"), S.ddef, &dst, "T", "M", &.{"OK"});
+        _ = menu.show(&f, &th, .from("menu"), S.mdef, &mst, &.{ "A", "B" });
+        select.list(&f, &th, .from("sel"), S.mdef, &sst, &.{ "A", "B" });
         _ = f.end(.{});
         const now = [4]bool{ pop, dst.open, mst.open, sst.menu.open };
         if (step.probe) |k| opened[k] = now[k];
@@ -330,7 +330,7 @@ test "keys typed while a modal dialog.show is open do not reach the text field b
         _ = textfield_zig.textfield(&f, &th, .from("name"), &field, "Name");
         f.close();
         const texts: []const []const u8 = &.{ "Cancel", "Delete" };
-        const got = dialog.show(&f, &th, "dlg", S.ddef, &dst, "Delete?", "Sure?", texts);
+        const got = dialog.show(&f, &th, .from("dlg"), S.ddef, &dst, "Delete?", "Sure?", texts);
         if (i == 5) {
             result = got;
             submitted_behind = field.result.submitted;

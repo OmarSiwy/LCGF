@@ -262,7 +262,7 @@ fn regionsIn(comptime s: Spec) comptime_int {
 /// with the runtime front end. `next` counts regions in depth-first order, dead ones included,
 /// as `Regions` numbers them.
 fn pushLive(t: anytype, comptime s: Spec, parent: u32, sel: []const Select, next: *u32) void {
-    const id: Id = if (s.id) |name| .hash(name) else .none;
+    const id: Id = s.id_value orelse (if (s.id) |name| Id.hash(name) else .none);
     const i = t.push(parent, id, &s.style);
     const k = next.*;
     if (s.region) |region| {

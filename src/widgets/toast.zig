@@ -11,8 +11,8 @@
 //!
 //! Runtime: build the page, then `show(...)` under the root after it.
 //!
-//! Comptime: `const T = Toast(th, .saved, .toast, .save);` gives the spec builder `T.layer` and
-//! the hooks `popover.ComptimePage(State, spec, th, T)` runs.
+//! Comptime, in `base.ComptimeUi` beside any widget: `ct.toast(th, .saved, .toast, .save,
+//! "Saved")` last in the root.
 
 const std = @import("std");
 const base = @import("base.zig");
@@ -33,7 +33,6 @@ const Id = types.Id;
 const Rect = types.Rect;
 const Style = types.Style;
 const Response = types.Response;
-const Part = popover.Part;
 
 // ---- spec: what the toast takes and keeps ----------------------------------------------------
 
@@ -42,56 +41,15 @@ pub const ToastState = struct {
     shown: bool = false,
     /// Seconds before it goes.
     left: f32 = 0,
+
+    /// Whether the toast is shown: what `spec.when` over this field selects by (`ct.toast`).
+    pub fn visible(s: ToastState) bool {
+        return s.shown;
+    }
 };
 
 /// Seconds a toast stays, not counting the time the pointer rests on it.
 pub const duration: f32 = 3;
-
-/// `null` if `State` can hold a toast bound to `field`, else the compile error.
-pub fn checkToast(comptime State: type, comptime field: []const u8) ?[]const u8 {
-    if (!@hasField(State, field)) return "toast: state " ++ @typeName(State) ++ " has no field '" ++ field ++ "'";
-    if (@FieldType(State, field) != ToastState) return "toast: field '" ++ field ++ "' must be a toast.ToastState";
-    return null;
-}
-
-/// Toast `name`, bound to the `ToastState` field `field` and shown when the widget `trigger`
-/// is clicked, in theme `th`: its spec builder and the hooks `popover.ComptimePage` calls.
-pub fn Toast(comptime th: Theme, comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime trigger: @EnumLiteral()) type {
-    const id = @tagName(name);
-    const field_name = @tagName(field);
-    const trigger_name = @tagName(trigger);
-    return struct {
-        /// The layer and the toast showing the string field `text`. Put it last in the page's
-        /// root so it is drawn above the rest. The layer has no id (it takes no pointer
-        /// input); it is told apart by its binding to `field`.
-        pub fn layer(comptime text: anytype) Spec {
-            var t = spec_zig.row(.{}, .{label_zig.ct.label(th, text)});
-            t.id = id;
-            return .{ .kind = .col, .bind = field_name, .children = &.{t} };
-        }
-
-        pub fn check(comptime State: type) ?[]const u8 {
-            return checkToast(State, field_name);
-        }
-
-        /// The trigger's click and the toast's hover, through `advance`.
-        pub fn step(sig: anytype, v: anytype) void {
-            const ts: ToastState = @field(sig.state, field_name);
-            sig.set(field, advance(ts, v.responseOf(trigger_name).clicked, v.responseOf(id).hovered, v.in.dt));
-        }
-
-        pub fn part(comptime n: Spec, st: anytype, v: anytype) ?Part {
-            const ts: ToastState = @field(st, field_name);
-            if (comptime n.kind == .col and n.id == null and n.bind != null and std.mem.eql(u8, n.bind.?, field_name))
-                return .{ .style = layerStyle(&th, v.in.viewport) };
-            if (comptime n.id != null and std.mem.eql(u8, n.id.?, id)) {
-                if (!ts.shown) return null;
-                return .{ .style = toastStyle(&th, ts), .role = role };
-            }
-            return popover.plainPart(th, n, v.response);
-        }
-    };
-}
 
 // ---- look -------------------------------------------------------------------------------------
 
@@ -136,40 +94,149 @@ pub fn advance(t: ToastState, trigger: bool, hovered: bool, dt: f32) ToastState 
 /// moving focus (APG alert). Its value is 0; it is in the tree only while shown.
 pub const role: a11y.Role = .alert;
 
-/// The semantics of toast `name` the tree's columns cannot hold, written into `s` after
+/// The semantics of toast `id` the tree's columns cannot hold, written into `s` after
 /// `Semantics.clear` and before `a11y.names`: the alert is named by its message, its only
 /// child (alert does not take its name from content). Works on either front end's tree.
-pub fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8) void {
-    const k = t.find(.from(name));
+pub fn semantics(t: *const Tree, s: *a11y.Semantics, id: Id) void {
+    const k = t.find(id);
     if (k != types.none) s.c.labelled_by[k] = k + 1;
 }
 
 // ---- runtime front end ------------------------------------------------------------------------
 
-/// Builds the layer of toast `name` and, while it is shown, the toast showing `text`. Call it
+/// Builds the layer of toast `id` and, while it is shown, the toast showing `text`. Call it
 /// at the root's depth, after the rest of the page, so it is drawn on top. `trigger` is the
 /// click that shows it (`advance`).
-pub fn show(f: *Frame, th: *const Theme, comptime name: []const u8, t: *ToastState, trigger: bool, text: []const u8) void {
-    const id: Id = .from(name);
+pub fn show(
+    f: *Frame,
+    th: *const Theme,
+    id: Id,
+    t: *ToastState,
+    trigger: bool,
+    text: []const u8,
+) void {
+    showFace(f, th, id, t, trigger, text, toastStyle(th, t.*), label_zig.labelText(th));
+}
+
+/// `show` with the toast laid out by `face` instead of `toastStyle` (it still fades out over
+/// its last `fade` seconds) and its text drawn in `ts`.
+// tidy: allow(too-many-parameters) `show`'s arguments, then the face and the text style
+pub fn showFace(
+    f: *Frame,
+    th: *const Theme,
+    id: Id,
+    t: *ToastState,
+    trigger: bool,
+    text: []const u8,
+    face: Style,
+    ts: types.TextStyle,
+) void {
     t.* = advance(t.*, trigger, f.ctx.inter.response(id).hovered, f.in.dt);
     _ = f.open(.none, layerStyle(th, f.in.viewport));
     if (t.shown) {
         // Frames keep coming (30 Hz steps the fade) until it hides: an idle host would not.
         _ = f.timer(id.with(0x7469), 1.0 / 30.0, .repeat);
-        const n = f.open(id, toastStyle(th, t.*));
+        var plate = face;
+        plate.opacity = toastStyle(th, t.*).opacity;
+        const n = f.open(id, plate);
         _ = f.interact(n, .{ .hover = true });
         f.tree().c.role[n.ix()] = @backingInt(role);
-        _ = label_zig.label(f, th, text);
+        _ = f.textStyled(text, ts, label_zig.labelStyle(th));
         f.close();
     }
     f.close();
 }
 
+// ---- comptime front end in base.ComptimeUi ----------------------------------------------------
+
+pub const ct = struct {
+    /// Toast `name`, bound to the `ToastState` field `field`, shown for `text` when the widget
+    /// `trigger` (elsewhere on the page) is clicked. Put it last in the page's root so it is
+    /// drawn above the rest. `spec.styled` and `spec.textStyled` do not reach it; its runtime
+    /// twin is `show`.
+    pub fn toast(
+        comptime th: Theme,
+        comptime name: @EnumLiteral(),
+        comptime field: @EnumLiteral(),
+        comptime trigger: @EnumLiteral(),
+        comptime text: []const u8,
+    ) Spec {
+        const plate: Spec = .{
+            .kind = .row,
+            .id = @tagName(name),
+            .children = &.{.{ .kind = .label }},
+        };
+        const W = Comptime(th, @tagName(name), @tagName(field), @tagName(trigger), text);
+        // The plate is a region of its own: its rows are live only while the toast is shown.
+        return .{
+            .kind = .col,
+            .bind = @tagName(field),
+            .widget = W,
+            .children = &.{spec_zig.when(field, plate)},
+        };
+    }
+};
+
+/// The custom widget (`Spec.widget`) of `ct.toast`: its `step` takes the trigger's click and
+/// the toast's hover through `advance`, as `show` does at run time; its `push` builds the layer
+/// and, while it is shown, the toast.
+pub fn Comptime(
+    comptime th: Theme,
+    comptime name: [:0]const u8,
+    comptime field: []const u8,
+    comptime trigger: []const u8,
+    comptime text: []const u8,
+) type {
+    return struct {
+        pub fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8 {
+            return base.fieldError(State, "toast '" ++ name ++ "'", bound, ToastState);
+        }
+
+        pub fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void {
+            _ = row;
+            std.debug.assert(in.dt >= 0);
+            const U = @TypeOf(ui.*);
+            const trig = base.ctResponse(
+                ui,
+                comptime @backingInt(@field(U.Events.Widget, trigger)),
+                event,
+                in,
+            );
+            const hovered = ui.response(
+                comptime @backingInt(@field(U.Events.Widget, name)),
+                in,
+            ).hovered;
+            const clicked = button_zig.activated(trig.clicked, trig.focused, in);
+            ui.signals.set(
+                comptime U.field(field),
+                advance(@field(ui.signals.state, field), clicked, hovered, in.dt),
+            );
+        }
+
+        pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
+            const tb = &ui.tables;
+            const ts: ToastState = @field(ui.signals.state, field);
+            const layer = tb.t.push(parent, .none, &layerStyle(&th, in.viewport));
+            if (ts.shown) {
+                const plate = tb.t.push(layer, .from(name), &toastStyle(&th, ts));
+                tb.t.c.role[plate] = @backingInt(role);
+                const l = tb.t.push(plate, .none, &.{ .role = .label });
+                const style = label_zig.labelText(&th);
+                tb.t.c.text[l] = tb.tx.push(l, tb.strings.add(text), &style);
+                tb.t.seal(l);
+                tb.t.seal(plate);
+            }
+            tb.t.seal(layer);
+            next.* += comptime @import("../comptime/flatten.zig").count(n);
+        }
+    };
+}
+
 // ---- example page, replay and golden frames ---------------------------------------------------
 
 /// The example page: a toolbar with a Save button and a label, and the toast Save shows, in
-/// both front ends, in theme `th`. The tests and the golden images (tools/golden/) run
-/// it.
+/// both front ends (`ct.toast` in `base.ComptimeUi`), in theme `th`. The tests and the golden
+/// images (tools/golden/) run it.
 pub fn Example(comptime th: Theme) type {
     return struct {
         const toolbar_style: Style = .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center, .fill = th.panel };
@@ -184,23 +251,20 @@ pub fn Example(comptime th: Theme) type {
                 const save = button_zig.button(f, &th, .from("save"), "Save");
                 _ = label_zig.label(f, &th, "Scene 1");
                 f.close();
-                show(f, &th, "saved", &app.toast, save.clicked, "Scene saved");
+                show(f, &th, .from("saved"), &app.toast, save.clicked, "Scene saved");
                 f.close();
             }
         };
 
-        pub const State = struct {
-            toast: ToastState = .{},
-            save_text: []const u8 = "Save",
-            scene: []const u8 = "Scene 1",
-            saved_text: []const u8 = "Scene saved",
-        };
-        pub const T = Toast(th, .saved, .toast, .save);
+        pub const State = struct { toast: ToastState = .{} };
         pub const spec = spec_zig.col(page_style, .{
-            spec_zig.row(toolbar_style, .{ button_zig.ct.button(th, .save, .save_text), label_zig.ct.label(th, .scene) }),
-            T.layer(.saved_text),
+            spec_zig.row(
+                toolbar_style,
+                .{ button_zig.ct.button(th, .save, "Save"), label_zig.ct.label(th, "Scene 1") },
+            ),
+            ct.toast(th, .saved, .toast, .save, "Scene saved"),
         });
-        pub const Ui = popover.ComptimePage(State, spec, th, T);
+        pub const Ui = base.ComptimeUi(State, spec, th);
         pub const limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 };
         pub const Run = base.Harness(App, Ui, limits);
     };
@@ -274,7 +338,7 @@ test "show: a shown toast keeps the host building frames until it hides" {
         in.time = @as(f64, @floatFromInt(i)) / 60.0;
         if (i > 0 and !ctx.needsFrame(&in)) continue;
         var f = ctx.begin(&in);
-        show(&f, &th, "saved", &t, i == 0, "Saved");
+        show(&f, &th, .from("saved"), &t, i == 0, "Saved");
         wake = f.end(.{}).wake;
     }
     // Failed before: wake was inf and needsFrame false, so an idle host never hid the toast.
@@ -283,7 +347,7 @@ test "show: a shown toast keeps the host building frames until it hides" {
     // Hidden: no timer is asked for, so the host may sleep.
     t = .{};
     var f = ctx.begin(&in);
-    show(&f, &th, "saved", &t, false, "Saved");
+    show(&f, &th, .from("saved"), &t, false, "Saved");
     try testing.expect(!std.math.isFinite(f.end(.{}).wake));
 }
 
@@ -371,7 +435,11 @@ test "advance: shows on the trigger, counts down, pauses on hover, goes" {
 
 /// Steps through both front ends, clicking Save or resting on the toast, `dt` per frame; the
 /// toast's state after each step, equal in both.
-fn runScript(comptime n: usize, script: [n]struct { save: bool = false, on_toast: bool = false }, dt: f32) ![n]ToastState {
+fn runScript(
+    comptime n: usize,
+    script: [n]struct { save: bool = false, on_toast: bool = false },
+    dt: f32,
+) ![n]ToastState {
     const h = &harness;
     h.init();
     var in: Input = .{ .viewport = .{ 400, 300 }, .dt = dt };
@@ -424,8 +492,8 @@ test "Toast: an alert named by its message; the same in both front ends" {
     h.init();
     const t = try setState(h, .{ .shown = true, .left = duration });
     const cp = &h.ui.tables.t;
-    semantics(t, sem[0].begin(), "saved");
-    semantics(cp, sem[1].begin(), "saved");
+    semantics(t, sem[0].begin(), .from("saved"));
+    semantics(cp, sem[1].begin(), .from("saved"));
     const e = sem[0].finish(t, &h.ctx.texts[h.ctx.cur], h.ctx.strings[h.ctx.cur].buf);
     try testing.expect(popover.sameSemantics(e, sem[1].finish(cp, &h.ui.tables.tx, h.ui.tables.strings.buf)));
     const k = popover.exportRow(e, t.find(.from("saved")));
@@ -438,10 +506,30 @@ test "Toast: an alert named by its message; the same in both front ends" {
     try testing.expectEqual(types.none, gone.find(.from("saved")));
 }
 
-test "checkToast: the state field" {
-    try testing.expectEqual(null, comptime checkToast(Default.State, "toast"));
-    try testing.expectEqualStrings("toast: field 'toast' must be a toast.ToastState", comptime checkToast(struct { toast: f32 }, "toast").?);
-    try testing.expect(comptime checkToast(struct {}, "toast") != null);
+test "showFace: the theme's styles draw as show" {
+    const S = struct {
+        var st: [2]ToastState = .{ .{ .shown = true, .left = 2 }, .{ .shown = true, .left = 2 } };
+        fn build(f: *Frame, k: u1) void {
+            const th: *const Theme = &.default;
+            _ = f.open(.none, .{});
+            if (k == 0) show(f, th, .from("t"), &st[k], false, "Saved") else showFace(
+                f,
+                th,
+                .from("t"),
+                &st[k],
+                false,
+                "Saved",
+                toastStyle(th, st[k]),
+                label_zig.labelText(th),
+            );
+            f.close();
+        }
+    };
+    try base.expectSameFace(
+        .{ .nodes = 16, .texts = 4, .customs = 1, .strings = 64, .depth = 8 },
+        S.build,
+        .{ 10, 10 },
+    );
 }
 
 test {

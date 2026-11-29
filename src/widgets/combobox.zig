@@ -8,10 +8,9 @@
 //!
 //! Runtime: `input(...)` in the page's flow, then `list(...)` under the root after the page.
 //!
-//! Comptime: `const C = Combobox(th, .fruit, .fruit, .fruit_text, def);` gives the spec
-//! builders `C.input` and `C.layer` and the hooks `popover.ComptimePage(State, spec, th, C)`
-//! runs. The box's label shows the string field `fruit_text`, which the hooks keep equal to the
-//! box's text.
+//! Comptime, in `base.ComptimeUi` beside any other widget: `ct.input(th, .fruit, .fruit, opts)`
+//! in the flow and `ct.list(th, .fruit, .fruit, opts)` last in the root, the options given by
+//! their captions (`Options`). The box shows the state's text.
 
 const std = @import("std");
 const base = @import("base.zig");
@@ -33,7 +32,7 @@ const Theme = base.Theme;
 const Rect = types.Rect;
 const Style = types.Style;
 const Response = types.Response;
-const Part = popover.Part;
+const Id = types.Id;
 const partName = popover.partName;
 const no_item = menu.no_item;
 
@@ -64,6 +63,11 @@ pub const ComboState = struct {
     /// The left button was down last frame, so a press is told from a hold.
     down: bool = false,
 
+    /// Whether the list is shown: what `spec.when` over this field selects by (`ct.list`).
+    pub fn visible(st: ComboState) bool {
+        return st.open;
+    }
+
     /// The box's text.
     pub fn text(st: *const ComboState) []const u8 {
         return st.buf[0..st.len];
@@ -80,101 +84,32 @@ pub const ComboState = struct {
     }
 };
 
-/// `null` if `State` can hold combo box `def` bound to `field`, its box showing `text`, else
-/// the compile error: `field` must be a `ComboState`, `text` and every option's field strings,
-/// and the options a flat list of at most 64 (the filter is one bit per option).
-pub fn checkCombobox(comptime State: type, comptime def: menu.Def, comptime field: []const u8, comptime text: []const u8) ?[]const u8 {
-    if (!@hasField(State, field)) return "combobox: state " ++ @typeName(State) ++ " has no field '" ++ field ++ "'";
-    if (@FieldType(State, field) != ComboState) return "combobox: field '" ++ field ++ "' must be a combobox.ComboState";
-    if (!@hasField(State, text) or @FieldType(State, text) != []const u8) return "combobox: the box needs a string field '" ++ text ++ "'";
-    if (def.items.len == 0) return "combobox: no options";
-    if (def.items.len > 64) return "combobox: more than 64 options";
-    if (def.sub.len != 0 or def.sub_at != null) return "combobox: options are a flat list";
-    for (def.items) |o| {
-        if (!@hasField(State, o) or @FieldType(State, o) != []const u8) return "combobox: option '" ++ o ++ "' needs a string field of its name";
-    }
-    return null;
-}
-
-/// Combo box `name` with options `def`, bound to the `ComboState` field `field`, its box
-/// showing the string field `text`, in theme `th`: its spec builders and the hooks
-/// `popover.ComptimePage` calls.
-pub fn Combobox(comptime th: Theme, comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime text: @EnumLiteral(), comptime def: menu.Def) type {
-    const id = @tagName(name);
-    const field_name = @tagName(field);
-    return struct {
-        /// The box, showing the string field `text`.
-        pub fn input() Spec {
-            return button_zig.ct.button(th, name, text);
-        }
-
-        /// The scrim and the list, shown while it is open, as menu.zig builds a menu's. Put it
-        /// last in the page's root so it is drawn above the rest.
-        pub fn layer() Spec {
-            return menu.Menu(th, name, field, def).layer();
-        }
-
-        pub fn check(comptime State: type) ?[]const u8 {
-            return checkCombobox(State, def, field_name, @tagName(text));
-        }
-
-        /// The options' texts: their string fields.
-        fn optionTexts(st: anytype) [def.items.len][]const u8 {
-            var out: [def.items.len][]const u8 = undefined;
-            inline for (def.items, 0..) |o, k| out[k] = @field(st, o);
-            return out;
-        }
-
-        /// The box's, the scrim's and the options' responses, the rects of last frame and the
-        /// keys, through `advance`; then the box's text field points at the state's text.
-        pub fn step(sig: anytype, v: anytype) void {
-            const p = v.in.pointer;
-            var hits: Hits = .{
-                .toggle = v.responseOf(id).clicked,
-                .outside = v.responseOf(partName(id, "scrim")).pressed,
-                .down = v.in.buttons.left,
-                .inside = within(v.last.of(id), p) or within(v.last.of(partName(id, "panel")), p),
-            };
-            inline for (def.items, 0..) |o, k| hits.add(k, v.responseOf(partName(id, o)));
-            const texts = optionTexts(sig.state);
-            sig.set(field, advance(&texts, @field(sig.state, field_name), hits, v.in));
-            sig.set(text, @field(sig.state, field_name).text());
-        }
-
-        pub fn part(comptime n: Spec, st: anytype, v: anytype) ?Part {
-            const cs: ComboState = @field(st, field_name);
-            if (comptime named(n, id)) return .{ .style = valued(inputStyle(&th, cs.focused, v.response), cs), .role = .combobox };
-            if (comptime named(n, partName(id, "scrim"))) {
-                if (!cs.open) return null;
-                return .{ .style = popover.scrimStyle(v.in.viewport) };
-            }
-            if (comptime named(n, partName(id, "panel"))) return .{ .style = listStyle(&th, v.last.of(id)), .role = .listbox };
-            inline for (def.items, 0..) |o, k| {
-                if (comptime named(n, partName(id, o))) {
-                    const texts = optionTexts(st);
-                    if ((filter(&texts, cs.text()) >> k) & 1 == 0) return null;
-                    return .{ .style = optionStyle(&th, cs.active == k, cs.selected == k), .role = .option };
-                }
-            }
-            return popover.plainPart(th, n, v.response);
-        }
-    };
-}
-
-fn named(comptime n: Spec, comptime want: []const u8) bool {
-    return n.id != null and std.mem.eql(u8, n.id.?, want);
-}
+/// The options of a combo box, by their captions, in order (at most 64: the filter is one bit
+/// per option).
+pub const Options = struct { texts: []const []const u8 };
 
 // ---- look -------------------------------------------------------------------------------------
 
 /// The box: a theme button filled by its response, at least 160 wide, its text at the start,
 /// outlined in the accent colour while it has the keyboard (`focusBorders`).
 pub fn inputStyle(th: *const Theme, focused: bool, r: Response) Style {
+    return inputFaced(th, inputBase(th), focused, r);
+}
+
+/// The box's layout before its response and focus colour its fill and outline: a theme
+/// button, at least 160 wide, its text at the start, outlined.
+pub fn inputBase(th: *const Theme) Style {
     var s = button_zig.buttonStyle(th);
-    s.fill = button_zig.buttonFill(th, r);
     s.min = .{ 160, 0 };
     s.main = .start;
     s.border = 1;
+    return s;
+}
+
+/// `face` with the box's fill and outline following `r` and `focused`.
+pub fn inputFaced(th: *const Theme, face: Style, focused: bool, r: Response) Style {
+    var s = face;
+    s.fill = button_zig.buttonFill(th, r);
     s.border_color = focusBorders(th)[@intFromBool(focused)];
     return s;
 }
@@ -194,8 +129,17 @@ pub fn listStyle(th: *const Theme, at: Rect) Style {
 
 /// An option row: menu.zig's item, filled from `optionFills` by highlight and choice.
 pub fn optionStyle(th: *const Theme, active: bool, selected: bool) Style {
-    var s = menu.itemStyle(th, active);
-    s.fill = optionFills(th)[(@as(u2, @intFromBool(active)) << 1) | @intFromBool(selected)];
+    return optionFaced(th, menu.itemStyle(th, false), active, selected);
+}
+
+// tidy: allow(bool-parameters) `optionStyle`'s highlight and choice, with a face
+/// An option row laid out by `face`, its fill by highlight and choice (`optionFills`, the
+/// face's own fill for none).
+pub fn optionFaced(th: *const Theme, face: Style, active: bool, selected: bool) Style {
+    var s = face;
+    var fills = optionFills(th);
+    fills[0] = face.fill;
+    s.fill = fills[(@as(u2, @intFromBool(active)) << 1) | @intFromBool(selected)];
     return s;
 }
 
@@ -357,24 +301,31 @@ pub fn valued(s: Style, st: ComboState) Style {
     return out;
 }
 
-/// The semantics of combo box `name` the tree's columns cannot hold, written into `s` after
-/// `Semantics.clear` and before `a11y.names` and `a11y.states`. The columns hold the roles
+/// The semantics of combo box `id` (`n` options) the tree's columns cannot hold, written into
+/// `s` after `Semantics.clear` and before `a11y.names` and `a11y.states`. The columns hold the roles
 /// (the box `combobox`, valued by `valued`; the list `listbox`; the shown options `option`,
 /// named by their text). Here: the combobox is named by the row `label` (its caption,
 /// `aria-labelledby`; `none` for none), is expandable and expanded while the list is shown
 /// (`aria-expanded`), and names the list; the highlighted option is `selected`, as the APG
 /// combobox marks the option the arrows reach (`aria-selected`). Works on either front end's
 /// tree.
-pub fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8, comptime def: menu.Def, st: ComboState, label: u32) void {
-    const b = t.find(.from(name));
+pub fn semantics(
+    t: *const Tree,
+    s: *a11y.Semantics,
+    id: Id,
+    n: usize,
+    st: ComboState,
+    label: u32,
+) void {
+    const b = t.find(id);
     if (b == types.none) return;
-    const l = t.find(.from(partName(name, "panel")));
+    const l = t.find(popover.partId(id, .panel));
     s.c.state[b] |= a11y.State.bitsOf(.{ .expandable = true, .expanded = l != types.none });
     if (label != types.none) s.c.labelled_by[b] = label;
     if (l == types.none) return;
     s.c.labelled_by[l] = if (label != types.none) label else b;
-    inline for (def.items, 0..) |o, k| {
-        const row = t.find(.from(partName(name, o)));
+    for (0..n) |k| {
+        const row = t.find(popover.itemId(id, @intCast(k)));
         if (row != types.none and st.active == k) s.c.state[row] |= a11y.State.bitsOf(.{ .selected = true });
     }
 }
@@ -385,27 +336,45 @@ fn role(f: *Frame, n: types.Node, r: a11y.Role) void {
 
 // ---- runtime front end ------------------------------------------------------------------------
 
-/// The box of combo box `name` (options `def`, labelled `texts`), in the page's flow, showing
-/// its text.
-pub fn input(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: menu.Def, st: *ComboState, texts: []const []const u8) Response {
-    std.debug.assert(texts.len == def.items.len);
+/// The box of combo box `id` (options labelled `texts`), in the page's flow, showing its text.
+pub fn input(
+    f: *Frame,
+    th: *const Theme,
+    id: Id,
+    st: *ComboState,
+    texts: []const []const u8,
+) Response {
+    return inputFace(f, th, id, st, texts, inputBase(th));
+}
+
+/// `input` with the box laid out by `face` instead of `inputBase`; its fill and outline still
+/// follow hover, press and focus (`inputFaced`).
+pub fn inputFace(
+    f: *Frame,
+    th: *const Theme,
+    id: Id,
+    st: *ComboState,
+    texts: []const []const u8,
+    face: Style,
+) Response {
+    std.debug.assert(texts.len <= 64);
     // Every response is asked for before anything is built, so the rows show the frame's
     // final state, as in the comptime front end.
     const inter = &f.ctx.inter;
-    const r = inter.response(.from(name));
+    const r = inter.response(id);
     const p = f.in.pointer;
     var hits: Hits = .{
         .toggle = r.clicked,
-        .outside = inter.response(.from(partName(name, "scrim"))).pressed,
+        .outside = inter.response(popover.partId(id, .scrim)).pressed,
         .down = f.in.buttons.left,
-        .inside = within(f.lastRect(.from(name)), p) or within(f.lastRect(.from(partName(name, "panel"))), p),
+        .inside = within(f.lastRect(id), p) or within(f.lastRect(popover.partId(id, .panel)), p),
     };
-    inline for (def.items, 0..) |o, k| hits.add(k, inter.response(.from(partName(name, o))));
+    for (0..texts.len) |k| hits.add(@intCast(k), inter.response(popover.itemId(id, @intCast(k))));
     st.* = advance(texts, st.*, hits, f.in);
     // Focus moved to another widget (Tab): the box no longer takes text. A press on the list
     // or on nothing leaves focus at 0 and `advance` decides.
-    if (inter.focus != 0 and inter.focus != @backingInt(types.Id.from(name))) st.focused = false;
-    const b = f.open(.from(name), valued(inputStyle(th, st.focused, r), st.*));
+    if (inter.focus != 0 and inter.focus != @backingInt(id)) st.focused = false;
+    const b = f.open(id, valued(inputFaced(th, face, st.focused, r), st.*));
     _ = f.interact(b, .button);
     role(f, b, .combobox);
     _ = label_zig.label(f, th, st.text());
@@ -413,21 +382,49 @@ pub fn input(f: *Frame, th: *const Theme, comptime name: []const u8, comptime de
     return r;
 }
 
-/// The list of combo box `name`, if it is open. Call it at the root's depth, after the rest of
+/// The list of combo box `id`, if it is open. Call it at the root's depth, after the rest of
 /// the page, so it is drawn on top.
-pub fn list(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: menu.Def, st: *const ComboState, texts: []const []const u8) void {
+pub fn list(
+    f: *Frame,
+    th: *const Theme,
+    id: Id,
+    st: *const ComboState,
+    texts: []const []const u8,
+) void {
+    listFace(f, th, id, st, texts, menu.itemStyle(th, false), label_zig.labelText(th));
+}
+
+// tidy: allow(too-many-parameters) `list`'s, with the face and the text style
+/// `list` with every option row laid out by `face` (`optionFaced`) and its text in `text`, as
+/// `ct.list` is restyled.
+pub fn listFace(
+    f: *Frame,
+    th: *const Theme,
+    id: Id,
+    st: *const ComboState,
+    texts: []const []const u8,
+    face: Style,
+    text: types.TextStyle,
+) void {
+    std.debug.assert(texts.len <= 64);
     if (!st.open) return;
-    _ = f.interact(f.open(.from(partName(name, "scrim")), popover.scrimStyle(f.in.viewport)), popover.overlay_sense);
-    const l = f.open(.from(partName(name, "panel")), listStyle(th, f.lastRect(.from(name))));
+    _ = f.interact(
+        f.open(popover.partId(id, .scrim), popover.scrimStyle(f.in.viewport)),
+        popover.overlay_sense,
+    );
+    const l = f.open(popover.partId(id, .panel), listStyle(th, f.lastRect(id)));
     _ = f.interact(l, popover.overlay_sense);
     role(f, l, .listbox);
     const shown = filter(texts, st.text());
-    inline for (def.items, 0..) |o, k| {
-        if ((shown >> k) & 1 != 0) {
-            const row = f.open(.from(partName(name, o)), optionStyle(th, st.active == k, st.selected == k));
+    for (texts, 0..) |str, k| {
+        if ((shown >> @intCast(k)) & 1 != 0) {
+            const row = f.open(
+                popover.itemId(id, @intCast(k)),
+                optionFaced(th, face, st.active == k, st.selected == k),
+            );
             _ = f.interact(row, popover.overlay_sense);
             role(f, row, .option);
-            _ = label_zig.label(f, th, texts[k]);
+            _ = f.text(str, text);
             f.close();
         }
     }
@@ -435,14 +432,217 @@ pub fn list(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def
     f.close();
 }
 
+// ---- comptime front end in base.ComptimeUi ----------------------------------------------------
+
+/// The box and the list of combo box `name` bound to the `ComboState` field `field`, for
+/// `base.ComptimeUi`; their runtime twins are `input` and `list`.
+pub const ct = struct {
+    /// The box of combo box `name`, showing the state's text; `opts.texts` are the options.
+    pub fn input(
+        comptime th: Theme,
+        comptime name: @EnumLiteral(),
+        comptime field: @EnumLiteral(),
+        comptime opts: Options,
+    ) Spec {
+        const W = Comptime(th, @tagName(name), @tagName(field), opts);
+        return .{
+            .kind = .row,
+            .style = inputBase(&th),
+            .id = @tagName(name),
+            .bind = @tagName(field),
+            .widget = W.Box,
+            .children = &.{.{ .kind = .label }},
+        };
+    }
+
+    /// The scrim and the list of combo box `name`, live while it is open (`spec.when`); put it
+    /// last in the page's root. The same arguments as its `input`.
+    pub fn list(
+        comptime th: Theme,
+        comptime name: @EnumLiteral(),
+        comptime field: @EnumLiteral(),
+        comptime opts: Options,
+    ) Spec {
+        const id = @tagName(name);
+        std.debug.assert(opts.texts.len > 0);
+        comptime var rows: []const Spec = &.{};
+        inline for (opts.texts, 0..) |_, k| {
+            rows = rows ++ .{Spec{
+                .kind = .row,
+                .id_value = popover.itemId(.from(id), k),
+                .children = &.{.{ .kind = .label }},
+            }};
+        }
+        const panel: Spec = .{
+            .kind = .col,
+            .id = partName(id, "panel"),
+            .id_value = popover.partId(.from(id), .panel),
+            .children = rows,
+        };
+        const W = Comptime(th, id, @tagName(field), opts);
+        return spec_zig.when(
+            field,
+            .{
+                .kind = .col,
+                .id = partName(id, "scrim"),
+                .id_value = popover.partId(.from(id), .scrim),
+                .widget = W.List,
+                .children = &.{panel},
+            },
+        );
+    }
+};
+
+fn widgetRow(comptime Ui: type, comptime name: []const u8) u32 {
+    return @backingInt(@field(Ui.Events.Widget, name));
+}
+
+// tidy: allow-fn(function-too-long) a widget type: its box and list are one namespace
+// tidy: allow-fn(large-generic-function) one instance per combo box, as select's `Comptime`
+/// The custom widgets (`Spec.widget`) of `ct.input` and `ct.list`: the box's `step` reads its
+/// own, the scrim's and the options' hits and the keys through `advance`, as `input` does at
+/// run time, and keeps the box's rect for the list's `push`.
+pub fn Comptime(
+    comptime th: Theme,
+    comptime name: [:0]const u8,
+    comptime field: []const u8,
+    comptime opts: Options,
+) type {
+    if (opts.texts.len == 0) @compileError("combobox '" ++ name ++ "': no options");
+    if (opts.texts.len > 64) @compileError("combobox '" ++ name ++ "': more than 64 options");
+    return struct {
+        pub const Box = struct {
+            pub const focusable = true;
+
+            pub fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8 {
+                return base.fieldError(State, "combobox '" ++ name ++ "'", bound, ComboState);
+            }
+
+            pub fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void {
+                std.debug.assert(opts.texts.len <= 64);
+                const U = @TypeOf(ui.*);
+                const at = ui.lastRect(row);
+                ui.keep(Box).* = .{ at.x0, at.y0, at.x1, at.y1 };
+                const st: ComboState = @field(ui.signals.state, field);
+                const r = base.ctResponse(ui, row, event, in);
+                const scrim: U.Events.Widget = @field(U.Events.Widget, partName(name, "scrim"));
+                const panel = ui.lastRect(comptime widgetRow(U, partName(name, "panel")));
+                var hits: Hits = .{
+                    .toggle = r.clicked,
+                    .outside = ui.pointer.pressed == scrim,
+                    .down = in.buttons.left,
+                    .inside = within(at, in.pointer) or within(panel, in.pointer),
+                };
+                optionHits(ui, st, in, &hits);
+                var next = advance(opts.texts, st, hits, in);
+                // Focus moved to another widget (Tab): the box no longer takes text.
+                // The list's own widgets (scrim, panel) take `ui.focus` on a press, but are no
+                // focus stop: only a focusable widget other than the box counts.
+                if (ui.focus) |w| inline for (U.Events.focus_order) |stop| {
+                    if (stop == w and !r.focused) next.focused = false;
+                };
+                ui.signals.set(comptime U.field(field), next);
+            }
+
+            /// Notes the option under the pointer and the one clicked, from last frame's shown
+            /// rows (hidden options have none, so the rows' places are looked up by id).
+            // ponytail: a click is a release over the option the pointer is on, as the left
+            // button was down; a press that began elsewhere counts too.
+            fn optionHits(ui: anytype, st: ComboState, in: *const Input, hits: *Hits) void {
+                if (!ui.built) return;
+                const t = &ui.tables.t;
+                for (0..opts.texts.len) |k| {
+                    const row = t.find(popover.itemId(.from(name), @intCast(k)));
+                    if (row == types.none or !within(t.rect(row), in.pointer)) continue;
+                    hits.hovered = @intCast(k);
+                    if (st.down and !in.buttons.left) hits.clicked = @intCast(k);
+                }
+            }
+
+            pub fn push(
+                ui: anytype,
+                comptime n: Spec,
+                parent: u32,
+                next: *u32,
+                in: *const Input,
+            ) void {
+                const tb = &ui.tables;
+                const st: ComboState = @field(ui.signals.state, field);
+                const r = ui.response(next.*, in);
+                const b = tb.t.push(
+                    parent,
+                    .from(name),
+                    &valued(inputFaced(&th, n.style, st.focused, r), st),
+                );
+                tb.t.c.role[b] = @backingInt(a11y.Role.combobox);
+                pushText(tb, b, st.text(), label_zig.labelText(&th));
+                tb.t.seal(b);
+                next.* += comptime @import("../comptime/flatten.zig").count(n);
+            }
+        };
+
+        pub const List = struct {
+            pub fn push(
+                ui: anytype,
+                comptime n: Spec,
+                parent: u32,
+                next: *u32,
+                in: *const Input,
+            ) void {
+                std.debug.assert(opts.texts.len > 0);
+                const tb = &ui.tables;
+                const t = &tb.t;
+                const st: ComboState = @field(ui.signals.state, field);
+                const k4 = ui.keep(Box).*;
+                const id: Id = .from(name);
+                const sc = t.push(
+                    parent,
+                    popover.partId(id, .scrim),
+                    &popover.scrimStyle(in.viewport),
+                );
+                const l = t.push(
+                    sc,
+                    popover.partId(id, .panel),
+                    &listStyle(&th, .{ .x0 = k4[0], .y0 = k4[1], .x1 = k4[2], .y1 = k4[3] }),
+                );
+                t.c.role[l] = @backingInt(a11y.Role.listbox);
+                const shown = filter(opts.texts, st.text());
+                inline for (opts.texts, 0..) |str, k| {
+                    if ((shown >> k) & 1 != 0) {
+                        const o = t.push(
+                            l,
+                            popover.itemId(id, k),
+                            &optionStyle(&th, st.active == k, st.selected == k),
+                        );
+                        t.c.role[o] = @backingInt(a11y.Role.option);
+                        pushText(tb, o, str, label_zig.labelText(&th));
+                        t.seal(o);
+                    }
+                }
+                t.seal(l);
+                t.seal(sc);
+                next.* += comptime @import("../comptime/flatten.zig").count(n);
+            }
+        };
+    };
+}
+
+/// A text leaf as `Frame.text` makes it, under tree row `parent` of the tables `tb`.
+fn pushText(tb: anytype, parent: u32, str: []const u8, ts: types.TextStyle) void {
+    const i = tb.t.push(parent, .none, &.{ .role = .label });
+    tb.t.c.text[i] = tb.tx.push(i, tb.strings.add(str), &ts);
+    tb.t.seal(i);
+}
+
 // ---- example page, replay and golden frames ---------------------------------------------------
 
 /// The example's options.
-pub const fruits: menu.Def = .{ .items = &.{ "apple", "apricot", "banana", "cherry" } };
 pub const fruit_texts = [_][]const u8{ "Apple", "Apricot", "Banana", "Cherry" };
+pub const fruit_options: Options = .{ .texts = &fruit_texts };
 
 /// The example page: a toolbar with a caption and the combo box, and the combo box's list, in
-/// both front ends, in theme `th`. The tests and the golden images (tools/golden/) run it.
+/// both front ends (`ct.input`, `ct.list` in `base.ComptimeUi`), in theme `th`. The tests and
+/// the golden images (tools/golden/) run it.
 pub fn Example(comptime th: Theme) type {
     return struct {
         const toolbar_style: Style = .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center, .fill = th.panel };
@@ -455,28 +655,22 @@ pub fn Example(comptime th: Theme) type {
                 _ = f.open(.none, page_style);
                 _ = f.open(.none, toolbar_style);
                 _ = label_zig.label(f, &th, "Fruit");
-                _ = input(f, &th, "fruit", fruits, &app.fruit, &fruit_texts);
+                _ = input(f, &th, .from("fruit"), &app.fruit, &fruit_texts);
                 f.close();
-                list(f, &th, "fruit", fruits, &app.fruit, &fruit_texts);
+                list(f, &th, .from("fruit"), &app.fruit, &fruit_texts);
                 f.close();
             }
         };
 
-        pub const State = struct {
-            fruit: ComboState = .{},
-            caption: []const u8 = "Fruit",
-            fruit_text: []const u8 = "",
-            apple: []const u8 = "Apple",
-            apricot: []const u8 = "Apricot",
-            banana: []const u8 = "Banana",
-            cherry: []const u8 = "Cherry",
-        };
-        pub const C = Combobox(th, .fruit, .fruit, .fruit_text, fruits);
+        pub const State = struct { fruit: ComboState = .{} };
         pub const spec = spec_zig.col(page_style, .{
-            spec_zig.row(toolbar_style, .{ label_zig.ct.label(th, .caption), C.input() }),
-            C.layer(),
+            spec_zig.row(
+                toolbar_style,
+                .{ label_zig.ct.label(th, "Fruit"), ct.input(th, .fruit, .fruit, fruit_options) },
+            ),
+            ct.list(th, .fruit, .fruit, fruit_options),
         });
-        pub const Ui = popover.ComptimePage(State, spec, th, C);
+        pub const Ui = base.ComptimeUi(State, spec, th);
         pub const limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 };
         pub const Run = base.Harness(App, Ui, limits);
     };
@@ -504,19 +698,18 @@ pub const golden = struct {
 // ---- tests ------------------------------------------------------------------------------------
 
 const testing = std.testing;
+const fruit_id: Id = .from("fruit");
 const Page = Example;
 
 const Default = Page(.default);
 var harness: Default.Run = .{};
 
-/// Sets the combo box's state in both front ends of `h` (and the comptime box's text, which
-/// points into that state) and builds two frames (the second sees the first's rects); returns
-/// the second's tree.
+/// Sets the combo box's state in both front ends of `h` and builds two frames (the second sees
+/// the first's rects); returns the second's tree.
 fn setState(h: anytype, st: ComboState) !*const Tree {
     const in: Input = .{ .viewport = .{ 400, 300 } };
     h.app.fruit = st;
     h.ui.signals.set(.fruit, st);
-    h.ui.signals.set(.fruit_text, h.ui.signals.state.fruit.text());
     _ = try h.frame(&in);
     return (try h.frame(&in)).runtime.tree;
 }
@@ -536,8 +729,8 @@ test "Combobox: the page agrees in both front ends, closed and open" {
     st.open = true;
     t = try setState(h, st);
     try testing.expectEqual(@as(u32, 6 + 2 + 2 * 2), t.len); // Apple, Apricot
-    const at = t.rect(t.find(.from("fruit")));
-    try testing.expectEqual(at.x0, t.rect(t.find(.from("fruit_panel"))).x0);
+    const at = t.rect(t.find(fruit_id));
+    try testing.expectEqual(at.x0, t.rect(t.find(popover.partId(fruit_id, .panel))).x0);
 }
 
 test "inputStyle, listStyle, optionStyle: the theme's tokens" {
@@ -568,11 +761,20 @@ test "Combobox: another theme restyles both front ends alike" {
     st.selected = 1;
     st.active = 0;
     const t = try setState(&S.h, st);
-    try testing.expectEqual(light.control.bitsOf(), t.c.look[t.find(.from("fruit_apricot"))].fill);
-    try testing.expectEqual(light.control_hot.bitsOf(), t.c.look[t.find(.from("fruit_apple"))].fill);
-    try testing.expectEqual(light.accent.bitsOf(), t.c.look[t.find(.from("fruit"))].border_color);
+    try testing.expectEqual(
+        light.control.bitsOf(),
+        t.c.look[t.find(popover.itemId(fruit_id, 1))].fill,
+    );
+    try testing.expectEqual(
+        light.control_hot.bitsOf(),
+        t.c.look[t.find(popover.itemId(fruit_id, 0))].fill,
+    );
+    try testing.expectEqual(light.accent.bitsOf(), t.c.look[t.find(fruit_id)].border_color);
     // The list is at least as wide as the box.
-    try testing.expect(t.rect(t.find(.from("fruit_panel"))).w() >= t.rect(t.find(.from("fruit"))).w());
+    try testing.expect(t.rect(t.find(popover.partId(
+        fruit_id,
+        .panel,
+    ))).w() >= t.rect(t.find(fruit_id)).w());
 }
 
 test "Combobox: the example replay gives the same frames in both front ends" {
@@ -591,17 +793,19 @@ test "Combobox: the example replay gives the same frames in both front ends" {
         const out = try h.frame(in);
         const t = out.runtime.tree;
         try testing.expectEqual(h.app.fruit, h.ui.signals.state.fruit);
-        try testing.expectEqualStrings(h.app.fruit.text(), h.ui.signals.state.fruit_text);
         st[k] = h.app.fruit;
         shown[k] = t.len;
         if (k == 2) {
             // The rects the replay's comments give.
-            const want = [_]struct { []const u8, Rect }{
-                .{ "fruit", .{ .x0 = 58, .y0 = 8, .x1 = 218, .y1 = 42 } },
-                .{ "fruit_panel", .{ .x0 = 58, .y0 = 48, .x1 = 218, .y1 = 172 } },
-                .{ "fruit_apricot", .{ .x0 = 61, .y0 = 81, .x1 = 215, .y1 = 110 } },
+            const want = [_]struct { Id, Rect }{
+                .{ fruit_id, .{ .x0 = 58, .y0 = 8, .x1 = 218, .y1 = 42 } },
+                .{
+                    popover.partId(fruit_id, .panel),
+                    .{ .x0 = 58, .y0 = 48, .x1 = 218, .y1 = 172 },
+                },
+                .{ popover.itemId(fruit_id, 1), .{ .x0 = 61, .y0 = 81, .x1 = 215, .y1 = 110 } },
             };
-            for (want) |w| try testing.expectEqual(w[1], t.rect(t.find(.hash(w[0]))));
+            for (want) |w| try testing.expectEqual(w[1], t.rect(t.find(w[0])));
         }
     }
     try testing.expectEqual(@as(u32, 14), h.frames);
@@ -690,7 +894,7 @@ test "advance: a press on the box focuses, elsewhere unfocuses; a click on an op
     try testing.expect(!s.open and !s.focused);
 }
 
-const Aim = union(enum) { part: []const u8, at: [2]f32 };
+const Aim = union(enum) { part: Id, at: [2]f32 };
 const Step = struct { aim: Aim, left: bool = false, key: ?u8 = null, text: []const u8 = "" };
 
 /// Runs `script` through both front ends, aiming at last frame's rects, with the combo box's
@@ -705,8 +909,8 @@ fn runScript(comptime n: usize, script: [n]Step) ![n]ComboState {
     for (script, &out) |st, *o| {
         in.pointer = switch (st.aim) {
             .at => |p| p,
-            .part => |name| blk: {
-                const r = last.rect(last.find(.hash(name)));
+            .part => |id| blk: {
+                const r = last.rect(last.find(id));
                 break :blk .{ (r.x0 + r.x1) * 0.5, (r.y0 + r.y1) * 0.5 };
             },
         };
@@ -724,7 +928,6 @@ fn runScript(comptime n: usize, script: [n]Step) ![n]ComboState {
         in.events = ev[0..k];
         last = (try h.frame(&in)).runtime.tree;
         try testing.expectEqual(h.app.fruit, h.ui.signals.state.fruit);
-        try testing.expectEqualStrings(h.app.fruit.text(), h.ui.signals.state.fruit_text);
         o.* = h.app.fruit;
     }
     return out;
@@ -733,17 +936,17 @@ fn runScript(comptime n: usize, script: [n]Step) ![n]ComboState {
 test "Combobox: focus, typing, arrows, Enter, clicks and Escape in both front ends" {
     const k = popover.keys;
     const s = try runScript(12, .{
-        .{ .aim = .{ .part = "fruit" }, .left = true }, // focus
-        .{ .aim = .{ .part = "fruit" } }, // click: the list opens, all shown
-        .{ .aim = .{ .part = "fruit" }, .text = "a" }, // Apple, Apricot
-        .{ .aim = .{ .part = "fruit" }, .text = "pr" }, // Apricot
-        .{ .aim = .{ .part = "fruit" }, .key = k.down },
-        .{ .aim = .{ .part = "fruit" }, .key = k.enter }, // chosen
-        .{ .aim = .{ .part = "fruit" }, .key = k.escape }, // cleared
-        .{ .aim = .{ .part = "fruit" }, .key = k.down }, // opens on Apple
-        .{ .aim = .{ .part = "fruit_cherry" } }, // the pointer reaches Cherry
-        .{ .aim = .{ .part = "fruit_cherry" }, .left = true },
-        .{ .aim = .{ .part = "fruit_cherry" } }, // chosen by click
+        .{ .aim = .{ .part = fruit_id }, .left = true }, // focus
+        .{ .aim = .{ .part = fruit_id } }, // click: the list opens, all shown
+        .{ .aim = .{ .part = fruit_id }, .text = "a" }, // Apple, Apricot
+        .{ .aim = .{ .part = fruit_id }, .text = "pr" }, // Apricot
+        .{ .aim = .{ .part = fruit_id }, .key = k.down },
+        .{ .aim = .{ .part = fruit_id }, .key = k.enter }, // chosen
+        .{ .aim = .{ .part = fruit_id }, .key = k.escape }, // cleared
+        .{ .aim = .{ .part = fruit_id }, .key = k.down }, // opens on Apple
+        .{ .aim = .{ .part = popover.itemId(fruit_id, 3) } }, // the pointer reaches Cherry
+        .{ .aim = .{ .part = popover.itemId(fruit_id, 3) }, .left = true },
+        .{ .aim = .{ .part = popover.itemId(fruit_id, 3) } }, // chosen by click
         .{ .aim = .{ .at = .{ 390, 290 } }, .left = true }, // press elsewhere: unfocused
     });
     try testing.expect(s[0].focused and !s[0].open);
@@ -773,35 +976,50 @@ test "Combobox: a combobox named by its caption, valued by its choice, with a li
     const t = try setState(h, st);
     const cp = &h.ui.tables.t;
     // The caption is the row before the box.
-    const caption = t.find(.from("fruit")) - 1;
-    semantics(t, sem[0].begin(), "fruit", fruits, h.app.fruit, caption);
-    semantics(cp, sem[1].begin(), "fruit", fruits, h.ui.signals.state.fruit, caption);
+    const caption = t.find(fruit_id) - 1;
+    semantics(t, sem[0].begin(), fruit_id, fruit_texts.len, h.app.fruit, caption);
+    semantics(cp, sem[1].begin(), fruit_id, fruit_texts.len, h.ui.signals.state.fruit, caption);
     const e = sem[0].finish(t, &h.ctx.texts[h.ctx.cur], h.ctx.strings[h.ctx.cur].buf);
     try testing.expect(popover.sameSemantics(e, sem[1].finish(cp, &h.ui.tables.tx, h.ui.tables.strings.buf)));
     const row = struct {
-        fn of(x: *const a11y.Export, tr: *const Tree, comptime id: []const u8) u32 {
-            return popover.exportRow(x, tr.find(.from(id)));
+        fn of(x: *const a11y.Export, tr: *const Tree, id: Id) u32 {
+            return popover.exportRow(x, tr.find(id));
         }
     }.of;
     const H = std.hash.Fnv1a_32;
-    const b = row(e, t, "fruit");
+    const b = row(e, t, fruit_id);
     try testing.expectEqual(@backingInt(a11y.Role.combobox), e.c.role[b]);
     try testing.expectEqual(H.hash("Fruit"), e.c.name_hash[b]);
     try testing.expectEqual(@as(f32, 0), e.c.value[b]);
     try testing.expectEqual(a11y.State.bitsOf(.{ .expandable = true, .expanded = true }), e.c.state[b]);
-    try testing.expectEqual(@backingInt(a11y.Role.listbox), e.c.role[row(e, t, "fruit_panel")]);
-    try testing.expectEqual(H.hash("Fruit"), e.c.name_hash[row(e, t, "fruit_panel")]);
-    try testing.expectEqual(@backingInt(a11y.Role.option), e.c.role[row(e, t, "fruit_apricot")]);
-    try testing.expectEqual(H.hash("Apricot"), e.c.name_hash[row(e, t, "fruit_apricot")]);
-    try testing.expectEqual(a11y.State.bitsOf(.{ .selected = true }), e.c.state[row(e, t, "fruit_apricot")]);
-    try testing.expectEqual(@as(u8, 0), e.c.state[row(e, t, "fruit_apple")]);
+    try testing.expectEqual(
+        @backingInt(a11y.Role.listbox),
+        e.c.role[row(e, t, popover.partId(fruit_id, .panel))],
+    );
+    try testing.expectEqual(
+        H.hash("Fruit"),
+        e.c.name_hash[row(e, t, popover.partId(fruit_id, .panel))],
+    );
+    try testing.expectEqual(
+        @backingInt(a11y.Role.option),
+        e.c.role[row(e, t, popover.itemId(fruit_id, 1))],
+    );
+    try testing.expectEqual(
+        H.hash("Apricot"),
+        e.c.name_hash[row(e, t, popover.itemId(fruit_id, 1))],
+    );
+    try testing.expectEqual(
+        a11y.State.bitsOf(.{ .selected = true }),
+        e.c.state[row(e, t, popover.itemId(fruit_id, 1))],
+    );
+    try testing.expectEqual(@as(u8, 0), e.c.state[row(e, t, popover.itemId(fruit_id, 0))]);
     // Filtered out: not in the tree, not exported.
-    try testing.expectEqual(types.none, t.find(.from("fruit_banana")));
+    try testing.expectEqual(types.none, t.find(popover.itemId(fruit_id, 2)));
     // Closed, no choice: collapsed, value -1.
     const t2 = try setState(h, withText("Kiwi"));
-    semantics(t2, sem[0].begin(), "fruit", fruits, h.app.fruit, caption);
+    semantics(t2, sem[0].begin(), fruit_id, fruit_texts.len, h.app.fruit, caption);
     const e2 = sem[0].finish(t2, &h.ctx.texts[h.ctx.cur], h.ctx.strings[h.ctx.cur].buf);
-    const b2 = row(e2, t2, "fruit");
+    const b2 = row(e2, t2, fruit_id);
     try testing.expectEqual(@as(f32, -1), e2.c.value[b2]);
     try testing.expectEqual(a11y.State.bitsOf(.{ .expandable = true }), e2.c.state[b2]);
 }
@@ -829,7 +1047,6 @@ test "input: text typed after Tab leaves the box goes to the focused field only"
     };
     const S = struct {
         var buf: [context.Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
-        const def: menu.Def = .{ .items = &.{ "apple", "banana" } };
     };
     var ctx = try context.Context.init(&S.buf, limits);
     const th: Theme = .default;
@@ -856,13 +1073,13 @@ test "input: text typed after Tab leaves the box goes to the focused field only"
         in.events = st.events;
         var f = ctx.begin(&in);
         _ = f.open(.from("page"), .{ .pad = @splat(8), .gap = 8 });
-        _ = input(&f, &th, "fruit", S.def, &cst, &texts);
+        _ = input(&f, &th, fruit_id, &cst, &texts);
         _ = textfield.textfield(&f, &th, .from("name"), &field, "Name");
         f.close();
-        list(&f, &th, "fruit", S.def, &cst, &texts);
+        list(&f, &th, fruit_id, &cst, &texts);
         const out = f.end(.{});
         if (i == 0) {
-            const b = out.tree.rect(out.tree.find(.from("fruit")));
+            const b = out.tree.rect(out.tree.find(fruit_id));
             in.pointer = .{ (b.x0 + b.x1) * 0.5, (b.y0 + b.y1) * 0.5 };
         }
     }
@@ -871,12 +1088,46 @@ test "input: text typed after Tab leaves the box goes to the focused field only"
     try testing.expectEqualStrings("", cst.text());
 }
 
-test "checkCombobox: the state field, the box's text and the options" {
-    try testing.expectEqual(null, comptime checkCombobox(Default.State, fruits, "fruit", "fruit_text"));
-    try testing.expectEqualStrings("combobox: field 'fruit' must be a combobox.ComboState", comptime checkCombobox(struct { fruit: u8 }, fruits, "fruit", "fruit_text").?);
-    try testing.expectEqualStrings("combobox: the box needs a string field 'fruit_text'", comptime checkCombobox(struct { fruit: ComboState }, fruits, "fruit", "fruit_text").?);
-    try testing.expectEqualStrings("combobox: options are a flat list", comptime checkCombobox(Default.State, .{ .items = &.{"apple"}, .sub_at = 0, .sub = &.{"banana"} }, "fruit", "fruit_text").?);
-    try testing.expectEqualStrings("combobox: option 'kiwi' needs a string field of its name", comptime checkCombobox(Default.State, .{ .items = &.{"kiwi"} }, "fruit", "fruit_text").?);
+test "inputFace, listFace: the theme's styles draw as input and list" {
+    const S = struct {
+        var st: [2]ComboState = .{ openWith("Ap"), openWith("Ap") };
+        fn openWith(str: []const u8) ComboState {
+            var c = withText(str);
+            c.open = true;
+            return c;
+        }
+        fn build(f: *Frame, k: u1) void {
+            const th: *const Theme = &.default;
+            if (k == 0) {
+                _ = input(f, th, fruit_id, &st[k], &fruit_texts);
+                list(f, th, fruit_id, &st[k], &fruit_texts);
+            } else {
+                _ = inputFace(f, th, fruit_id, &st[k], &fruit_texts, inputBase(th));
+                listFace(
+                    f,
+                    th,
+                    fruit_id,
+                    &st[k],
+                    &fruit_texts,
+                    menu.itemStyle(th, false),
+                    label_zig.labelText(th),
+                );
+            }
+        }
+    };
+    try base.expectSameFace(
+        .{ .nodes = 32, .texts = 8, .customs = 1, .strings = 256, .depth = 8 },
+        S.build,
+        .{ 300, 200 },
+    );
+    try testing.expectEqual(S.st[0], S.st[1]);
+}
+
+test "ComboState.visible: the list is shown while open" {
+    try testing.expect(!withText("x").visible());
+    var st = withText("x");
+    st.open = true;
+    try testing.expect(st.visible());
 }
 
 test {

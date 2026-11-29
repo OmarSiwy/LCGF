@@ -13,12 +13,12 @@
 //! takes the page's keyboard focus while the dialog is open (keys reach nothing behind it) and
 //! gives it back when it closes.
 //!
-//! Comptime: `const D = Dialog(th, .delete, .dialog, def);` gives the spec builders `D.button`
-//! and `D.layer` and the hooks `popover.ComptimePage(State, spec, th, D)` runs.
+//! Comptime, in `base.ComptimeUi` beside any widget: `ct.opener(th, .delete, .dialog, def,
+//! "Delete")` in the flow and `ct.confirm(th, .delete, .dialog, def, words)` last in the root.
 //!
 //! A dialog of any content (HTML `<dialog>`), opened by a bool field: `ct.dialog(th, .id,
 //! .open, children)` last in the root of a `base.ComptimeUi` page, and at run time
-//! `if (begin(f, th, "id", &open)) { children; end(f); }` under the root after the page.
+//! `if (begin(f, th, .from("id"), &open)) { children; end(f); }` under the root after the page.
 //! Escape closes it; Tab stays among its widgets. Keys reach the page's focused widget while
 //! it is open unless the application runs `focus.Focus` over the tree.
 
@@ -43,7 +43,8 @@ const Rect = types.Rect;
 const Style = types.Style;
 const Color = types.Color;
 const Response = types.Response;
-const Part = popover.Part;
+const partId = popover.partId;
+const itemId = popover.itemId;
 const partName = popover.partName;
 
 // ---- spec: what the dialog takes and keeps ---------------------------------------------------
@@ -65,82 +66,12 @@ pub const DialogState = struct {
     result: u8 = 0,
     /// The page's focused widget when the dialog opened, focused again when it closes.
     restore: u32 = 0,
-};
 
-/// `null` if `State` can hold dialog `def` bound to `field`, else the compile error.
-pub fn checkDialog(comptime State: type, comptime def: Def, comptime field: []const u8) ?[]const u8 {
-    if (!@hasField(State, field)) return "dialog: state " ++ @typeName(State) ++ " has no field '" ++ field ++ "'";
-    if (@FieldType(State, field) != DialogState) return "dialog: field '" ++ field ++ "' must be a dialog.DialogState";
-    if (def.buttons.len == 0) return "dialog: no buttons";
-    if (def.buttons.len >= 0xff) return "dialog: too many buttons";
-    for (def.buttons) |b| {
-        if (!@hasField(State, b) or @FieldType(State, b) != []const u8) return "dialog: button '" ++ b ++ "' needs a string field of its name";
+    /// Whether the dialog is shown: what `spec.when` over this field selects by (`ct.confirm`).
+    pub fn visible(s: DialogState) bool {
+        return s.open;
     }
-    return null;
-}
-
-/// Dialog `name` with buttons `def`, bound to the `DialogState` field `field`, in theme `th`:
-/// its spec builders and the hooks `popover.ComptimePage` calls.
-pub fn Dialog(comptime th: Theme, comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime def: Def) type {
-    const id = @tagName(name);
-    const field_name = @tagName(field);
-    return struct {
-        /// The button that opens the dialog, showing the string field `text`.
-        pub fn button(comptime text: anytype) Spec {
-            return button_zig.ct.button(th, name, text);
-        }
-
-        /// The backdrop and the dialog showing the string fields `title` and `message`, then
-        /// its buttons. Put it last in the page's root so it is drawn above the rest.
-        pub fn layer(comptime title: anytype, comptime message: anytype) Spec {
-            var buttons: [def.buttons.len]Spec = undefined;
-            for (&buttons, def.buttons) |*s, b| {
-                // As `button_zig.ct.button` builds one, from a name instead of an enum literal.
-                const caption = Spec{ .kind = .label, .bind = b, .style = .{ .role = .label } };
-                s.* = spec_zig.row(button_zig.buttonStyle(&th), .{caption});
-                s.id = partName(id, b);
-            }
-            const head = label_zig.ct.label(th, title);
-            const body = label_zig.ct.label(th, message);
-            var panel = spec_zig.col(.{}, .{ head, body, spec_zig.row(.{}, buttons) });
-            panel.id = partName(id, "panel");
-            var backdrop = spec_zig.col(.{}, .{panel});
-            backdrop.id = partName(id, "backdrop");
-            return backdrop;
-        }
-
-        pub fn check(comptime State: type) ?[]const u8 {
-            return checkDialog(State, def, field_name);
-        }
-
-        /// The opener's and the buttons' responses, then the keys, through `advance`.
-        pub fn step(sig: anytype, v: anytype) void {
-            var hits: Hits = .{ .open = v.responseOf(id).clicked };
-            inline for (def.buttons, 0..) |b, k| hits.add(k, v.responseOf(partName(id, b)));
-            sig.set(field, advance(def, @field(sig.state, field_name), hits, v.in.events));
-        }
-
-        pub fn part(comptime n: Spec, st: anytype, v: anytype) ?Part {
-            const ds: DialogState = @field(st, field_name);
-            if (comptime named(n, partName(id, "backdrop"))) {
-                if (!ds.open) return null;
-                return .{ .style = backdropStyle(&th, v.in.viewport) };
-            }
-            if (comptime named(n, partName(id, "panel"))) return .{ .style = panelStyle(&th), .role = role };
-            inline for (def.buttons, 0..) |b, k| {
-                if (comptime named(n, partName(id, b))) return .{ .style = buttonStyle(&th, v.response, ds.focus == k) };
-            }
-            // The button row: the panel's third child, the only unnamed row in the layer.
-            if (comptime n.kind == .row and n.id == null and n.children.len == def.buttons.len and
-                n.children[0].id != null and named(n.children[0], partName(id, def.buttons[0]))) return .{ .style = rowStyle(&th) };
-            return popover.plainPart(th, n, v.response);
-        }
-    };
-}
-
-fn named(comptime n: Spec, comptime want: []const u8) bool {
-    return n.id != null and std.mem.eql(u8, n.id.?, want);
-}
+};
 
 // ---- look -------------------------------------------------------------------------------------
 
@@ -216,7 +147,12 @@ pub const Hits = struct {
 /// button, a click chooses the clicked one, and either closes the dialog with `result` set for
 /// one frame; Escape closes it with `result` 0. The backdrop takes every other press, so
 /// nothing behind the dialog reacts. Keys are read in order.
-pub fn advance(comptime def: Def, st: DialogState, hits: Hits, evs: []const Input.Event) DialogState {
+pub fn advance(
+    comptime def: Def,
+    st: DialogState,
+    hits: Hits,
+    evs: []const Input.Event,
+) DialogState {
     const n: u8 = def.buttons.len;
     var s = st;
     s.result = 0;
@@ -245,41 +181,80 @@ pub fn advance(comptime def: Def, st: DialogState, hits: Hits, evs: []const Inpu
 /// text.
 pub const role: a11y.Role = .dialog;
 
-/// The semantics of dialog `name` the tree's columns cannot hold, written into `s` after
+/// The semantics of dialog `id` the tree's columns cannot hold, written into `s` after
 /// `Semantics.clear` and before `a11y.names` and `a11y.states`: the dialog is named by its
 /// title, the panel's first child (`aria-labelledby`). Works on either front end's tree.
-pub fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8) void {
-    const panel = t.find(.from(partName(name, "panel")));
+pub fn semantics(t: *const Tree, s: *a11y.Semantics, id: Id) void {
+    const panel = t.find(partId(id, .panel));
     if (panel != types.none) s.c.labelled_by[panel] = panel + 1;
 }
 
-/// Marks dialog `name`'s panel as a modal layer in `sc` (`focus.Scopes.trap`), for an
+/// Marks dialog `id`'s panel as a modal layer in `sc` (`focus.Scopes.trap`), for an
 /// application that runs `focus.Focus` over the tree: Tab then stays inside it, and focus goes
 /// back to what had it when the dialog closes. Call after the tree is built, before
 /// `focus.scan`.
-pub fn trapFocus(t: *const Tree, sc: *focus.Scopes, comptime name: []const u8) void {
-    const panel = t.find(.from(partName(name, "panel")));
+pub fn trapFocus(t: *const Tree, sc: *focus.Scopes, id: Id) void {
+    const panel = t.find(partId(id, .panel));
     if (panel != types.none) sc.c.kind[panel] |= focus.Scopes.trap;
 }
 
 // ---- runtime front end ------------------------------------------------------------------------
 
-/// The button that opens dialog `name`, showing `text`.
-pub fn trigger(f: *Frame, th: *const Theme, comptime name: []const u8, text: []const u8) Response {
-    return button_zig.button(f, th, .from(name), text);
+/// The button that opens dialog `id`, showing `text`.
+pub fn trigger(f: *Frame, th: *const Theme, id: Id, text: []const u8) Response {
+    return button_zig.button(f, th, id, text);
 }
 
-/// Builds dialog `name` (buttons `def`, labelled `texts`) showing `title` and `message`, if it
+/// Builds dialog `id` (buttons `def`, labelled `texts`) showing `title` and `message`, if it
 /// is open. Call it at the root's depth, after the rest of the page, so it is drawn on top.
-/// Returns the button chosen this frame plus one, or 0.
-pub fn show(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: Def, st: *DialogState, title: []const u8, message: []const u8, texts: []const []const u8) u8 {
+/// Returns the button chosen this frame plus one, or 0. Button k is `popover.itemId(id, k)`.
+// tidy: allow(too-many-parameters) the overlays' runtime entry: frame, theme, id, state, words
+pub fn show(
+    f: *Frame,
+    th: *const Theme,
+    id: Id,
+    comptime def: Def,
+    st: *DialogState,
+    title: []const u8,
+    message: []const u8,
+    texts: []const []const u8,
+) u8 {
+    return showFace(
+        f,
+        th,
+        id,
+        def,
+        st,
+        title,
+        message,
+        texts,
+        panelStyle(th),
+        label_zig.labelText(th),
+    );
+}
+
+/// `show` with the panel laid out by `face` instead of `panelStyle(th)` and the title, the
+/// message and the button captions drawn in `text` instead of the theme's label text.
+// tidy: allow(too-many-parameters) `show`'s arguments, then the face and the text style
+pub fn showFace(
+    f: *Frame,
+    th: *const Theme,
+    id: Id,
+    comptime def: Def,
+    st: *DialogState,
+    title: []const u8,
+    message: []const u8,
+    texts: []const []const u8,
+    face: Style,
+    text: types.TextStyle,
+) u8 {
     std.debug.assert(texts.len == def.buttons.len);
     // Every response is asked for before anything is built, so the rows show the frame's
     // final state, as in the comptime front end.
     const inter = &f.ctx.inter;
-    const trig = inter.response(.from(name));
+    const trig = inter.response(id);
     var hits: Hits = .{ .open = button_zig.activated(trig.clicked, trig.focused, f.in) };
-    inline for (def.buttons, 0..) |b, k| hits.add(k, inter.response(.from(partName(name, b))));
+    inline for (def.buttons, 0..) |_, k| hits.add(k, inter.response(itemId(id, k)));
     const was_open = st.open;
     const kept = st.restore; // `advance` builds its result afresh
     st.* = advance(def, st.*, hits, f.in.events);
@@ -293,17 +268,20 @@ pub fn show(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def
         st.restore = 0;
     }
     if (!st.open) return st.result;
-    _ = f.interact(f.open(.from(partName(name, "backdrop")), backdropStyle(th, f.in.viewport)), popover.overlay_sense);
-    const panel = f.open(.from(partName(name, "panel")), panelStyle(th));
+    _ = f.interact(
+        f.open(partId(id, .backdrop), backdropStyle(th, f.in.viewport)),
+        popover.overlay_sense,
+    );
+    const panel = f.open(partId(id, .panel), face);
     _ = f.interact(panel, popover.overlay_sense);
     f.tree().c.role[panel.ix()] = @backingInt(role);
-    _ = label_zig.label(f, th, title);
-    _ = label_zig.label(f, th, message);
+    _ = f.textStyled(title, text, label_zig.labelStyle(th));
+    _ = f.textStyled(message, text, label_zig.labelStyle(th));
     _ = f.open(.none, rowStyle(th));
-    inline for (def.buttons, 0..) |b, k| {
-        const bid: Id = .from(partName(name, b));
+    inline for (def.buttons, 0..) |_, k| {
+        const bid = itemId(id, k);
         _ = f.interact(f.open(bid, buttonStyle(th, inter.response(bid), st.focus == k)), .button);
-        _ = label_zig.label(f, th, texts[k]);
+        _ = f.textStyled(texts[k], text, label_zig.labelStyle(th));
         f.close();
     }
     f.close();
@@ -314,24 +292,31 @@ pub fn show(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def
 
 // ---- a dialog of any content, opened by a bool ------------------------------------------------
 
-/// Opens the backdrop and the panel of dialog `name` if `open.*`, and returns whether it did;
+/// Opens the backdrop and the panel of dialog `id` if `open.*`, and returns whether it did;
 /// the caller then adds the content and calls `end`. Call it at the root's depth, after the rest
 /// of the page, so it is drawn on top. Escape closes it first. The panel is a modal focus layer
 /// (`focus.Scopes.trap`): Tab stays inside it.
-pub fn begin(f: *Frame, th: *const Theme, comptime name: []const u8, open: *bool) bool {
-    return beginFace(f, th, name, open, panelStyle(th), dim);
+pub fn begin(f: *Frame, th: *const Theme, id: Id, open: *bool) bool {
+    return beginFace(f, th, id, open, panelStyle(th), dim);
 }
 
 /// `begin` with the panel laid out by `face` instead of `panelStyle(th)` and the backdrop
 /// filled with `backdrop` instead of `dim`, as `ct.dialogFace` lays out the comptime one (CSS
 /// on a `<dialog>` and its `::backdrop`).
-pub fn beginFace(f: *Frame, th: *const Theme, comptime name: []const u8, open: *bool, face: Style, backdrop: Color) bool {
+pub fn beginFace(
+    f: *Frame,
+    th: *const Theme,
+    id: Id,
+    open: *bool,
+    face: Style,
+    backdrop: Color,
+) bool {
     open.* = open.* and !popover.keyPressed(f.in, popover.keys.escape);
     if (!open.*) return false;
     var back = backdropStyle(th, f.in.viewport);
     back.fill = backdrop;
-    _ = f.interact(f.open(.from(partName(name, "backdrop")), back), popover.overlay_sense);
-    const panel = f.open(.from(partName(name, "panel")), face);
+    _ = f.interact(f.open(partId(id, .backdrop), back), popover.overlay_sense);
+    const panel = f.open(partId(id, .panel), face);
     _ = f.interact(panel, popover.overlay_sense);
     f.tree().c.role[panel.ix()] = @backingInt(role);
     f.focusScope(panel, focus.Scopes.trap);
@@ -348,34 +333,224 @@ pub const ct = struct {
     /// Dialog `id`, shown while the bool field `open` is true, holding `children` (any spec
     /// nodes, as `spec.col` takes them). Put it last in the page's root so it is drawn above
     /// the rest. Escape closes it (sets `open`); Tab and Shift+Tab stay among its widgets.
-    pub fn dialog(comptime th: Theme, comptime id: @EnumLiteral(), comptime open: @EnumLiteral(), comptime children: anytype) Spec {
+    pub fn dialog(
+        comptime th: Theme,
+        comptime id: @EnumLiteral(),
+        comptime open: @EnumLiteral(),
+        comptime children: anytype,
+    ) Spec {
         return dialogFace(th, id, open, panelStyle(&th), dim, children);
     }
 
     /// `dialog` with its panel laid out by `face` instead of `panelStyle(th)` and its backdrop
     /// filled with `backdrop` instead of `dim` (CSS on a `<dialog>` and its `::backdrop`); the
     /// runtime twin is `beginFace`.
-    pub fn dialogFace(comptime th: Theme, comptime id: @EnumLiteral(), comptime open: @EnumLiteral(), comptime face: Style, comptime backdrop: Color, comptime children: anytype) Spec {
+    pub fn dialogFace(
+        comptime th: Theme,
+        comptime id: @EnumLiteral(),
+        comptime open: @EnumLiteral(),
+        comptime face: Style,
+        comptime backdrop: Color,
+        comptime children: anytype,
+    ) Spec {
+        std.debug.assert(@typeInfo(@TypeOf(children)) == .@"struct");
         const name = @tagName(id);
         var panel = spec_zig.col(face, children);
         panel.style.dir = face.dir;
         panel.id = partName(name, "panel");
+        panel.id_value = partId(.from(name), .panel);
         const rows = 1 + @import("../comptime/flatten.zig").count(panel);
-        return spec_zig.when(open, .{ .kind = .col, .id = partName(name, "backdrop"), .bind = @tagName(open), .widget = ModalFill(th, name, @tagName(open), rows, backdrop), .children = &.{panel} });
+        return spec_zig.when(
+            open,
+            .{
+                .kind = .col,
+                .id = partName(name, "backdrop"),
+                .id_value = partId(.from(name), .backdrop),
+                .bind = @tagName(open),
+                .widget = Comptime(th, name, @tagName(open), rows, backdrop),
+                .children = &.{panel},
+            },
+        );
+    }
+
+    /// The button that opens dialog `name` (buttons `def`, state field `field`), showing `text`;
+    /// its twin at run time is `trigger`. Pair it with `confirm`.
+    pub fn opener(
+        comptime th: Theme,
+        comptime name: @EnumLiteral(),
+        comptime field: @EnumLiteral(),
+        comptime def: Def,
+        comptime text: anytype,
+    ) Spec {
+        var b = button_zig.ct.button(th, name, text);
+        b.bind = @tagName(field);
+        b.widget = Confirm(th, @tagName(name), @tagName(field), def).Opener;
+        return b;
+    }
+
+    /// The backdrop and the panel of dialog `name` showing `words`, shown while its state is
+    /// open (`DialogState.visible`); put it last in the page's root. Its twin at run time is
+    /// `show`.
+    pub fn confirm(
+        comptime th: Theme,
+        comptime name: @EnumLiteral(),
+        comptime field: @EnumLiteral(),
+        comptime def: Def,
+        comptime words: Words,
+    ) Spec {
+        comptime std.debug.assert(words.buttons.len == def.buttons.len);
+        const id = @tagName(name);
+        var rows: [def.buttons.len]Spec = undefined;
+        for (&rows, def.buttons, 0..) |*r, b, k| {
+            r.* = .{
+                .kind = .row,
+                .id = partName(id, b),
+                .id_value = itemId(.from(id), k),
+                .children = &.{.{ .kind = .label }},
+            };
+        }
+        const kids = rows;
+        const head: Spec = .{ .kind = .label };
+        const panel: Spec = .{
+            .kind = .col,
+            .id = partName(id, "panel"),
+            .id_value = partId(.from(id), .panel),
+            .children = &.{ head, head, .{ .kind = .row, .children = &kids } },
+        };
+        const back: Spec = .{
+            .kind = .col,
+            .id = partName(id, "backdrop"),
+            .id_value = partId(.from(id), .backdrop),
+            .widget = Confirm(th, id, @tagName(field), def).Layer(words),
+            .children = &.{panel},
+        };
+        return spec_zig.when(field, back);
     }
 };
+
+/// What a button dialog says in the comptime form: its title, its message and one caption per
+/// button (`show`'s `title`, `message` and `texts`).
+pub const Words = struct {
+    title: []const u8,
+    message: []const u8,
+    buttons: []const []const u8,
+};
+
+/// The custom widgets (`Spec.widget`) of `ct.opener` and `ct.confirm`: the opener's `step` reads
+/// its own, the buttons' responses and the keys through `advance`, as `show` does at run time.
+// tidy: allow-fn(function-too-long) one namespace: the opener and the layer share its parameters
+// tidy: allow-fn(large-generic-function) as above: splitting would repeat the comptime parameters
+pub fn Confirm(
+    comptime th: Theme,
+    comptime name: [:0]const u8,
+    comptime field: []const u8,
+    comptime def: Def,
+) type {
+    if (def.buttons.len == 0 or def.buttons.len >= 0xff) {
+        @compileError("dialog '" ++ name ++ "': 1 to 254 buttons");
+    }
+    return struct {
+        pub const Opener = struct {
+            pub const focusable = true;
+
+            pub fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8 {
+                return base.fieldError(State, "dialog '" ++ name ++ "'", bound, DialogState);
+            }
+
+            pub fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void {
+                const U = @TypeOf(ui.*);
+                const r = base.ctResponse(ui, row, event, in);
+                var hits: Hits = .{ .open = button_zig.activated(r.clicked, r.focused, in) };
+                inline for (def.buttons, 0..) |b, k| {
+                    const at: u32 = @backingInt(@field(U.Events.Widget, partName(name, b)));
+                    hits.add(k, popover.ctPress(ui, at, event, in));
+                }
+                ui.signals.set(
+                    comptime U.field(field),
+                    advance(def, @field(ui.signals.state, field), hits, in.events),
+                );
+            }
+
+            pub fn push(
+                ui: anytype,
+                comptime n: Spec,
+                parent: u32,
+                next: *u32,
+                in: *const Input,
+            ) void {
+                const t = &ui.tables.t;
+                var st = n.style;
+                st.fill = button_zig.buttonFill(&th, ui.response(next.*, in));
+                const i = t.push(parent, .from(name), &st);
+                next.* += 1;
+                ui.push(comptime spec_zig.inheritText(n.children[0], n.text_style), i, next, in);
+                t.seal(i);
+            }
+        };
+
+        /// The backdrop, panel, title, message and buttons, pushed as `show` builds them.
+        pub fn Layer(comptime words: Words) type {
+            return struct {
+                pub fn push(
+                    ui: anytype,
+                    comptime n: Spec,
+                    parent: u32,
+                    next: *u32,
+                    in: *const Input,
+                ) void {
+                    std.debug.assert(n.children.len == 1);
+                    const tb = &ui.tables;
+                    const t = &tb.t;
+                    const ds: DialogState = @field(ui.signals.state, field);
+                    const first = next.*;
+                    const text = label_zig.labelText(&th);
+                    const id: Id = .from(name);
+                    const back = t.push(
+                        parent,
+                        partId(id, .backdrop),
+                        &backdropStyle(&th, in.viewport),
+                    );
+                    const panel = t.push(back, partId(id, .panel), &panelStyle(&th));
+                    t.c.role[panel] = @backingInt(role);
+                    pushText(tb, panel, words.title, text);
+                    pushText(tb, panel, words.message, text);
+                    const row = t.push(panel, .none, &rowStyle(&th));
+                    inline for (0..def.buttons.len) |k| {
+                        // Rows: backdrop, panel, title, message, button row, then two per button.
+                        const r = ui.response(first + 5 + 2 * @as(u32, k), in);
+                        const b = t.push(row, itemId(id, k), &buttonStyle(&th, r, ds.focus == k));
+                        pushText(tb, b, words.buttons[k], text);
+                        t.seal(b);
+                    }
+                    t.seal(row);
+                    t.seal(panel);
+                    t.seal(back);
+                    next.* += comptime @import("../comptime/flatten.zig").count(n);
+                }
+            };
+        }
+    };
+}
+
+/// A text leaf as `Frame.textStyled` makes a label, under tree row `parent` of the tables `tb`.
+fn pushText(tb: anytype, parent: u32, str: []const u8, ts: types.TextStyle) void {
+    const i = tb.t.push(parent, .none, &.{ .role = .label });
+    tb.t.c.text[i] = tb.tx.push(i, tb.strings.add(str), &ts);
+    tb.t.seal(i);
+}
 
 /// The custom widget (`Spec.widget`) of `ct.dialog`'s backdrop: it pushes the backdrop and the
 /// panel as `begin` does, then the content; its `step` closes on Escape and keeps focus inside
 /// (focus outside the dialog, by a Tab past an end or a dialog just opened, goes to its first
 /// widget in Tab order, or its last after Shift+Tab).
-/// `rows` is the backdrop's subtree, itself included.
-pub fn Modal(comptime th: Theme, comptime name: [:0]const u8, comptime open: []const u8, comptime rows: u32) type {
-    return ModalFill(th, name, open, rows, dim);
-}
-
-/// `Modal` with its backdrop filled with `backdrop` (`ct.dialogFace`).
-pub fn ModalFill(comptime th: Theme, comptime name: [:0]const u8, comptime open: []const u8, comptime rows: u32, comptime backdrop: Color) type {
+/// `rows` is the backdrop's subtree, itself included; `backdrop` fills the backdrop.
+pub fn Comptime(
+    comptime th: Theme,
+    comptime name: [:0]const u8,
+    comptime open: []const u8,
+    comptime rows: u32,
+    comptime backdrop: Color,
+) type {
     return struct {
         pub const holds_content = true;
 
@@ -413,8 +588,9 @@ pub fn ModalFill(comptime th: Theme, comptime name: [:0]const u8, comptime open:
             const t = &ui.tables.t;
             var back = backdropStyle(&th, in.viewport);
             back.fill = backdrop;
-            const b = t.push(parent, .hash(partName(name, "backdrop")), &back);
-            const p = t.push(b, .hash(partName(name, "panel")), &n.children[0].style);
+            const id: Id = .from(name);
+            const b = t.push(parent, partId(id, .backdrop), &back);
+            const p = t.push(b, partId(id, .panel), &n.children[0].style);
             t.c.role[p] = @backingInt(role);
             next.* += 2;
             inline for (n.children[0].children) |c| ui.push(c, p, next, in);
@@ -431,8 +607,8 @@ pub const confirm: Def = .{ .buttons = &.{ "cancel", "ok" } };
 pub const confirm_texts = [_][]const u8{ "Cancel", "Delete" };
 
 /// The example page: a toolbar with the button that opens the dialog and a label, and the
-/// dialog, in both front ends, in theme `th`. The tests and the golden images
-/// (tools/golden/) run it.
+/// dialog (`ct.opener`, `ct.confirm`), in both front ends, in theme `th`. The tests and the
+/// golden images (tools/golden/) run it.
 pub fn Example(comptime th: Theme) type {
     return struct {
         pub const toolbar_style: Style = .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center, .fill = th.panel };
@@ -443,34 +619,40 @@ pub fn Example(comptime th: Theme) type {
             result: u8 = 0,
 
             pub fn build(app: *App, f: *Frame) void {
+                std.debug.assert(app.result <= confirm.buttons.len);
                 _ = f.open(.none, page_style);
                 _ = f.open(.none, toolbar_style);
-                _ = trigger(f, &th, "delete", "Delete scene");
+                _ = trigger(f, &th, .from("delete"), "Delete scene");
                 _ = label_zig.label(f, &th, "Scene 1");
                 f.close();
-                app.result = show(f, &th, "delete", confirm, &app.dialog, "Delete scene?", "This cannot be undone.", &confirm_texts);
+                app.result = show(
+                    f,
+                    &th,
+                    .from("delete"),
+                    confirm,
+                    &app.dialog,
+                    "Delete scene?",
+                    "This cannot be undone.",
+                    &confirm_texts,
+                );
                 f.close();
             }
         };
 
-        pub const State = struct {
-            dialog: DialogState = .{},
-            delete_text: []const u8 = "Delete scene",
-            scene: []const u8 = "Scene 1",
-            title: []const u8 = "Delete scene?",
-            message: []const u8 = "This cannot be undone.",
-            cancel: []const u8 = "Cancel",
-            ok: []const u8 = "Delete",
+        pub const State = struct { dialog: DialogState = .{} };
+        pub const words: Words = .{
+            .title = "Delete scene?",
+            .message = "This cannot be undone.",
+            .buttons = &confirm_texts,
         };
-        pub const D = Dialog(th, .delete, .dialog, confirm);
         pub const spec = spec_zig.col(page_style, .{
             spec_zig.row(toolbar_style, .{
-                D.button(.delete_text),
-                label_zig.ct.label(th, .scene),
+                ct.opener(th, .delete, .dialog, confirm, "Delete scene"),
+                label_zig.ct.label(th, "Scene 1"),
             }),
-            D.layer(.title, .message),
+            ct.confirm(th, .delete, .dialog, confirm, words),
         });
-        pub const Ui = popover.ComptimePage(State, spec, th, D);
+        pub const Ui = base.ComptimeUi(State, spec, th);
         pub const limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 };
         pub const Run = base.Harness(App, Ui, limits);
     };
@@ -521,7 +703,7 @@ test "Dialog: the page agrees in both front ends, closed and open" {
     // Backdrop, panel, title, message, row, two buttons with their labels.
     try testing.expectEqual(@as(u32, 6 + 9), t.len);
     // The dialog is centred on the backdrop.
-    const p = t.rect(t.find(.from("delete_panel")));
+    const p = t.rect(t.find(partId(.from("delete"), .panel)));
     try testing.expectApproxEqAbs(@as(f32, 200), (p.x0 + p.x1) * 0.5, 1);
     try testing.expectApproxEqAbs(@as(f32, 150), (p.y0 + p.y1) * 0.5, 1);
 }
@@ -551,8 +733,14 @@ test "Dialog: another theme restyles both front ends alike" {
     };
     S.h.init();
     const t = try setState(&S.h, .{ .open = true, .focus = 1 });
-    try testing.expectEqual(light.panel.bitsOf(), t.c.look[t.find(.from("delete_panel"))].fill);
-    try testing.expectEqual(light.accent.bitsOf(), t.c.look[t.find(.from("delete_ok"))].border_color);
+    try testing.expectEqual(
+        light.panel.bitsOf(),
+        t.c.look[t.find(partId(.from("delete"), .panel))].fill,
+    );
+    try testing.expectEqual(
+        light.accent.bitsOf(),
+        t.c.look[t.find(itemId(.from("delete"), 1))].border_color,
+    );
 }
 
 test "Dialog: the example replay gives the same frames in both front ends" {
@@ -573,13 +761,14 @@ test "Dialog: the example replay gives the same frames in both front ends" {
         st[k] = withoutRestore(h.app.dialog);
         if (k == 2) {
             // The rects the replay's comments give.
-            const want = [_]struct { []const u8, Rect }{
-                .{ "delete", .{ .x0 = 8, .y0 = 8, .x1 = 125, .y1 = 42 } },
-                .{ "delete_panel", .{ .x0 = 270, .y0 = 238, .x1 = 530, .y1 = 362 } },
-                .{ "delete_cancel", .{ .x0 = 375, .y0 = 313, .x1 = 442, .y1 = 346 } },
-                .{ "delete_ok", .{ .x0 = 448, .y0 = 313, .x1 = 514, .y1 = 346 } },
+            const id: Id = .from("delete");
+            const want = [_]struct { Id, Rect }{
+                .{ id, .{ .x0 = 8, .y0 = 8, .x1 = 125, .y1 = 42 } },
+                .{ partId(id, .panel), .{ .x0 = 270, .y0 = 238, .x1 = 530, .y1 = 362 } },
+                .{ itemId(id, 0), .{ .x0 = 375, .y0 = 313, .x1 = 442, .y1 = 346 } },
+                .{ itemId(id, 1), .{ .x0 = 448, .y0 = 313, .x1 = 514, .y1 = 346 } },
             };
-            for (want) |w| try testing.expectEqual(w[1], t.rect(t.find(.hash(w[0]))));
+            for (want) |w| try testing.expectEqual(w[1], t.rect(t.find(w[0])));
         }
     }
     try testing.expectEqual(@as(u32, 13), h.frames);
@@ -634,7 +823,7 @@ fn withoutRestore(st: DialogState) DialogState {
     return s;
 }
 
-const Aim = union(enum) { part: []const u8, at: [2]f32 };
+const Aim = union(enum) { part: Id, at: [2]f32 };
 const Step = struct { aim: Aim, left: bool = false, key: ?u8 = null, shift: bool = false };
 
 /// Runs `script` through both front ends, aiming at last frame's rects, with the dialog's
@@ -649,8 +838,8 @@ fn runScript(comptime n: usize, script: [n]Step) ![n]DialogState {
     for (script, &out) |st, *o| {
         in.pointer = switch (st.aim) {
             .at => |p| p,
-            .part => |name| blk: {
-                const r = last.rect(last.find(.hash(name)));
+            .part => |id| blk: {
+                const r = last.rect(last.find(id));
                 break :blk .{ (r.x0 + r.x1) * 0.5, (r.y0 + r.y1) * 0.5 };
             },
         };
@@ -671,18 +860,21 @@ fn runScript(comptime n: usize, script: [n]Step) ![n]DialogState {
 test "Dialog: opener, focus trap, keys and clicks in both front ends" {
     const k = popover.keys;
     const s = try runScript(12, .{
-        .{ .aim = .{ .part = "delete" }, .left = true },
-        .{ .aim = .{ .part = "delete" } }, // open, Cancel focused
-        .{ .aim = .{ .part = "delete" }, .key = k.tab }, // Delete
-        .{ .aim = .{ .part = "delete" }, .key = k.tab }, // wraps to Cancel
-        .{ .aim = .{ .part = "delete" }, .key = k.tab, .shift = true }, // back to Delete
-        .{ .aim = .{ .part = "delete" }, .left = true }, // a press behind the dialog: nothing
-        .{ .aim = .{ .part = "delete" } },
-        .{ .aim = .{ .part = "delete" }, .key = k.enter }, // Delete chosen
-        .{ .aim = .{ .part = "delete" }, .left = true },
-        .{ .aim = .{ .part = "delete" } }, // open again
-        .{ .aim = .{ .part = "delete_cancel" }, .left = true }, // press Cancel: focused
-        .{ .aim = .{ .part = "delete_cancel" } }, // click: chosen
+        .{ .aim = .{ .part = .from("delete") }, .left = true },
+        .{ .aim = .{ .part = .from("delete") } }, // open, Cancel focused
+        .{ .aim = .{ .part = .from("delete") }, .key = k.tab }, // Delete
+        .{ .aim = .{ .part = .from("delete") }, .key = k.tab }, // wraps to Cancel
+        .{ .aim = .{ .part = .from("delete") }, .key = k.tab, .shift = true }, // back to Delete
+        .{
+            .aim = .{ .part = .from("delete") },
+            .left = true,
+        }, // a press behind the dialog: nothing
+        .{ .aim = .{ .part = .from("delete") } },
+        .{ .aim = .{ .part = .from("delete") }, .key = k.enter }, // Delete chosen
+        .{ .aim = .{ .part = .from("delete") }, .left = true },
+        .{ .aim = .{ .part = .from("delete") } }, // open again
+        .{ .aim = .{ .part = itemId(.from("delete"), 0) }, .left = true }, // press Cancel: focused
+        .{ .aim = .{ .part = itemId(.from("delete"), 0) } }, // click: chosen
     });
     try testing.expect(!s[0].open and s[1].open and s[1].focus == 0);
     try testing.expectEqual(@as(u8, 1), s[2].focus);
@@ -702,15 +894,15 @@ test "Dialog: a dialog named by its title, with its buttons; the same in both fr
     h.init();
     const t = try setState(h, .{ .open = true });
     const cp = &h.ui.tables.t;
-    semantics(t, sem[0].begin(), "delete");
-    semantics(cp, sem[1].begin(), "delete");
+    semantics(t, sem[0].begin(), .from("delete"));
+    semantics(cp, sem[1].begin(), .from("delete"));
     const e = sem[0].finish(t, &h.ctx.texts[h.ctx.cur], h.ctx.strings[h.ctx.cur].buf);
     try testing.expect(popover.sameSemantics(e, sem[1].finish(cp, &h.ui.tables.tx, h.ui.tables.strings.buf)));
-    const d = popover.exportRow(e, t.find(.from("delete_panel")));
+    const d = popover.exportRow(e, t.find(partId(.from("delete"), .panel)));
     try testing.expectEqual(@backingInt(a11y.Role.dialog), e.c.role[d]);
     try testing.expectEqual(std.hash.Fnv1a_32.hash("Delete scene?"), e.c.name_hash[d]);
     try testing.expectEqual(@as(f32, 0), e.c.value[d]);
-    const ok = popover.exportRow(e, t.find(.from("delete_ok")));
+    const ok = popover.exportRow(e, t.find(itemId(.from("delete"), 1)));
     try testing.expectEqual(@backingInt(a11y.Role.button), e.c.role[ok]);
     try testing.expectEqual(std.hash.Fnv1a_32.hash("Delete"), e.c.name_hash[ok]);
 }
@@ -725,9 +917,9 @@ test "trapFocus: the panel is the modal layer focus.scan finds" {
     var carver: @import("../core/mem.zig").Carver = .{ .buf = &S.buf };
     var sc = focus.Scopes.init(&carver, t.cap);
     sc.reset();
-    trapFocus(t, &sc, "delete");
+    trapFocus(t, &sc, .from("delete"));
     focus.scan(t, &sc);
-    try testing.expectEqual(t.find(.from("delete_panel")), sc.modal);
+    try testing.expectEqual(t.find(partId(.from("delete"), .panel)), sc.modal);
 }
 
 /// A page with a dialog of any content (`ct.dialog`, `begin`/`end`): a toolbar with the
@@ -752,7 +944,7 @@ const AnyPage = struct {
             _ = checkbox_zig.checkbox(f, &th, .from("grid"), &app.grid, "Grid");
             f.close();
             app.closed = false;
-            if (begin(f, &th, "prefs", &app.open)) {
+            if (begin(f, &th, .from("prefs"), &app.open)) {
                 _ = label_zig.label(f, &th, "Preferences");
                 _ = checkbox_zig.checkbox(f, &th, .from("snap"), &app.snap, "Snap");
                 app.closed = button_zig.button(f, &th, .from("done"), "Done").clicked;
@@ -789,7 +981,12 @@ test "ct.dialog, begin: any content, opened by a bool, closed by Escape, Tab kep
     const S = struct {
         /// Clicks the centre of last frame's `id`, press then release, and applies the click
         /// events to the comptime state as a page would.
-        fn click(hh: *AnyPage.Run, last: *const Tree, inp: *Input, comptime id: []const u8) !*const Tree {
+        fn click(
+            hh: *AnyPage.Run,
+            last: *const Tree,
+            inp: *Input,
+            comptime id: []const u8,
+        ) !*const Tree {
             const r = last.rect(last.find(.from(id)));
             inp.pointer = .{ (r.x0 + r.x1) * 0.5, (r.y0 + r.y1) * 0.5 };
             inp.events = &.{};
@@ -804,7 +1001,13 @@ test "ct.dialog, begin: any content, opened by a bool, closed by Escape, Tab kep
             };
             return (try hh.frame(inp)).runtime.tree;
         }
-        fn key(hh: *AnyPage.Run, inp: *Input, e: *[1]Input.Event, code: u8, shift: bool) !*const Tree {
+        fn key(
+            hh: *AnyPage.Run,
+            inp: *Input,
+            e: *[1]Input.Event,
+            code: u8,
+            shift: bool,
+        ) !*const Tree {
             e[0] = .{ .kind = .press, .code = code, .mods = .{ .shift = shift } };
             inp.events = e;
             const t_ = (try hh.frame(inp)).runtime.tree;
@@ -816,7 +1019,10 @@ test "ct.dialog, begin: any content, opened by a bool, closed by Escape, Tab kep
     try testing.expect(h.app.open and h.ui.signals.state.open);
     // Backdrop, panel, the label, the checkbox (row, box, dash, label) and the button (row, label).
     try testing.expectEqual(rows_closed + 2 + 1 + 4 + 2, t.len);
-    try testing.expectEqual(@backingInt(a11y.Role.dialog), t.c.role[t.find(.from("prefs_panel"))]);
+    try testing.expectEqual(
+        @backingInt(a11y.Role.dialog),
+        t.c.role[t.find(partId(.from("prefs"), .panel))],
+    );
     // Focus moves into the dialog the frame after it is first built (a step reads last
     // frame's tree); Tab and Shift+Tab move between its two focus stops, the checkbox and the
     // button, as at run time, and stay inside the panel's rows.
@@ -827,7 +1033,7 @@ test "ct.dialog, begin: any content, opened by a bool, closed by Escape, Tab kep
         _ = try S.key(h, &in, &ev, popover.keys.tab, shift);
         try testing.expectEqual(@as(?W, want), h.ui.focus);
         const rt = &h.ctx.trees[h.ctx.cur];
-        const panel = rt.find(.from("prefs_panel"));
+        const panel = rt.find(partId(.from("prefs"), .panel));
         const at = rt.find(@fromBackingInt(h.ctx.inter.focus));
         try testing.expect(at > panel and at < rt.c.end[panel]);
     }
@@ -849,14 +1055,52 @@ test "ct.dialog, begin: any content, opened by a bool, closed by Escape, Tab kep
 }
 
 test "ct.dialog: the open field must be a bool" {
-    try testing.expectEqualStrings("dialog 'prefs' 'open' needs a bool field, not u8", comptime Modal(.default, "prefs", "open", 2).bindError(struct { open: u8 }, "open").?);
+    try testing.expectEqualStrings(
+        "dialog 'prefs' 'open' needs a bool field, not u8",
+        comptime Comptime(.default, "prefs", "open", 2, dim).bindError(
+            struct { open: u8 },
+            "open",
+        ).?,
+    );
 }
 
-test "checkDialog: the state field and the buttons" {
-    try testing.expectEqual(null, comptime checkDialog(Default.State, confirm, "dialog"));
-    try testing.expectEqualStrings("dialog: field 'dialog' must be a dialog.DialogState", comptime checkDialog(struct { dialog: bool }, confirm, "dialog").?);
-    try testing.expectEqualStrings("dialog: button 'cancel' needs a string field of its name", comptime checkDialog(struct { dialog: DialogState }, confirm, "dialog").?);
-    try testing.expectEqualStrings("dialog: no buttons", comptime checkDialog(Default.State, .{ .buttons = &.{} }, "dialog").?);
+test "ct.opener: the state field must be a DialogState" {
+    const W = Confirm(.default, "delete", "dialog", confirm).Opener;
+    try testing.expectEqual(null, comptime W.bindError(Default.State, "dialog"));
+    try testing.expect(comptime W.bindError(struct { dialog: bool }, "dialog") != null);
+}
+
+test "showFace: the theme's styles draw as show" {
+    const S = struct {
+        var st: [2]DialogState = .{ .{ .open = true }, .{ .open = true } };
+        fn build(f: *Frame, k: u1) void {
+            const th: *const Theme = &.default;
+            _ = f.open(.none, .{});
+            _ = trigger(f, th, .from("x"), "Open");
+            const texts = [_][]const u8{ "No", "Yes" };
+            _ = if (k == 0)
+                show(f, th, .from("x"), confirm, &st[k], "Title", "Message", &texts)
+            else
+                showFace(
+                    f,
+                    th,
+                    .from("x"),
+                    confirm,
+                    &st[k],
+                    "Title",
+                    "Message",
+                    &texts,
+                    panelStyle(th),
+                    label_zig.labelText(th),
+                );
+            f.close();
+        }
+    };
+    try base.expectSameFace(
+        .{ .nodes = 32, .texts = 8, .customs = 1, .strings = 128, .depth = 8 },
+        S.build,
+        .{ 300, 200 },
+    );
 }
 
 test {

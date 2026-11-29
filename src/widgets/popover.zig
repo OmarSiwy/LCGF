@@ -8,16 +8,14 @@
 //! panel. A press on the scrim (anywhere outside the panel) closes the popover and is not
 //! passed on, as a light-dismiss popover does.
 //!
-//! Also here, for the other overlay widgets (tooltip, menu, dialog, ...): `ComptimePage`, the
-//! comptime front end of a page whose widget shows and hides parts of itself, and `keys`.
+//! Also here, for the other overlay widgets (tooltip, menu, dialog, ...): `Part`, `partId` and
+//! `itemId` (the ids of an overlay's parts under its `Id`) and `keys`.
 //!
 //! Runtime: `trigger` in the page's flow, then, under the root after the page,
-//! `if (begin(...)) { content; end(f); }`.
+//! `if (begin(f, th, .from("more"), &open)) { content; end(f); }`.
 //!
-//! Comptime: `const P = Popover(th, .details, .open);` gives the spec builders `P.button` and
-//! `P.layer` and the hooks `ComptimePage(State, spec, th, P)` runs. Or, in `base.ComptimeUi`
-//! beside any widget: `ct.button(th, .details, .open, "Details")` in the flow and
-//! `ct.popover(th, .details, .open, children)` last in the root.
+//! Comptime, in `base.ComptimeUi` beside any widget: `ct.button(th, .details, .open, "Details")`
+//! in the flow and `ct.popover(th, .details, .open, children)` last in the root.
 
 const std = @import("std");
 const base = @import("base.zig");
@@ -28,19 +26,10 @@ const simd = @import("../core/simd.zig");
 const mem = @import("../core/mem.zig");
 const Tree = @import("../core/tree.zig").Tree;
 const Texts = @import("../core/texts.zig").Texts;
-const Customs = @import("../core/customs.zig").Customs;
-const Strings = @import("../core/strings.zig").Strings;
 const Input = @import("../core/input.zig").Input;
-const DrawList = @import("../draw/draw_list.zig").DrawList;
-const paint = @import("../draw/paint.zig");
-const layout = @import("../layout/layout.zig");
-const Mono = @import("../text/protocol.zig").Mono;
 const Frame = @import("../runtime/frame.zig").Frame;
 const context = @import("../runtime/context.zig");
 const spec_zig = @import("../comptime/spec.zig");
-const events = @import("../comptime/events.zig");
-const signals = @import("../comptime/signals.zig");
-const flatten = @import("../comptime/flatten.zig");
 const a11y = @import("../a11y/tree.zig");
 const Spec = spec_zig.Spec;
 const Theme = base.Theme;
@@ -50,99 +39,37 @@ const Style = types.Style;
 const Response = types.Response;
 const none = types.none;
 
-// ---- spec: what the popover takes and keeps --------------------------------------------------
+// ---- parts: what an overlay names under its id -----------------------------------------------
 
-/// The application state a popover binds: whether it is open. A `*bool` in the runtime front
-/// end, a bool field of the state struct in the comptime one.
-pub const Open = bool;
+/// The parts an overlay names under its id: `id.with(@intFromEnum(part))`, and an item k
+/// `id.with(item_base + k)`. Both front ends build the same ids.
+pub const Part = enum(u32) { trigger = 1, scrim, panel, backdrop, list, sub, input, button, grid, prev, next, title, bar, dialog, _ };
 
-/// Ids of a popover's parts, from its name: the trigger is `name`, the scrim `name_scrim`, the
-/// panel `name_panel`.
+/// Where an overlay's items start under its id, clear of every `Part`.
+pub const item_base: u32 = 0x100;
+
+/// The id of part `p` of the overlay `id`.
+pub fn partId(id: Id, p: Part) Id {
+    return id.with(@backingInt(p));
+}
+
+/// `base.ctResponse` with `pressed` set to `held`: `ComptimeUi` reports a press as held, and
+/// the behaviour functions read `pressed` where the runtime's `Interaction` sets it.
+pub fn ctPress(ui: anytype, comptime row: u32, event: anytype, in: *const Input) Response {
+    var r = base.ctResponse(ui, row, event, in);
+    r.pressed = r.held;
+    return r;
+}
+
+/// The id of item `k` (by position) of the overlay `id`.
+pub fn itemId(id: Id, k: u32) Id {
+    return id.with(item_base + k);
+}
+
+/// The name of a part in the comptime form's `Events.Widget` (`Spec.id`): `name_part`. The
+/// tree's id of the row is `partId` / `itemId` (`Spec.id_value`), not the hash of this.
 pub fn partName(comptime name: []const u8, comptime part: []const u8) [:0]const u8 {
     return name ++ "_" ++ part;
-}
-
-/// What `ComptimePage` pushes for one spec row: its style, and a role from the accessibility
-/// roles (`a11y.Role`) where `types.Role` has none, written to the `role` column after `push`.
-pub const Part = struct {
-    style: Style,
-    role: ?a11y.Role = null,
-    /// Optional label typography supplied by a composing hook. Null keeps the stock theme.
-    text: ?types.TextStyle = null,
-    /// Optional label bytes borrowed until this build copies them into the existing bounded
-    /// Strings buffer. Null keeps the label's bound State string and its original behavior.
-    content: ?[]const u8 = null,
-};
-
-/// `null` if `State` can hold a popover named `name` bound to `open`, else the compile error:
-/// `open` must be a bool field.
-pub fn checkOpen(comptime State: type, comptime name: []const u8, comptime open: []const u8) ?[]const u8 {
-    if (!@hasField(State, open)) return "popover '" ++ name ++ "': state " ++ @typeName(State) ++ " has no field '" ++ open ++ "'";
-    if (@FieldType(State, open) != Open) return "popover '" ++ name ++ "': field '" ++ open ++ "' must be a bool, not " ++ @typeName(@FieldType(State, open));
-    return null;
-}
-
-/// `null` if every label of `spec` shows a string field of `State`, else the compile error.
-pub fn checkLabels(comptime State: type, comptime spec: Spec) ?[]const u8 {
-    if (spec.kind == .label) {
-        if (spec_zig.labelError(spec)) |msg| return msg;
-        const f = spec.bind orelse return null;
-        if (!@hasField(State, f)) return "label: state " ++ @typeName(State) ++ " has no field '" ++ f ++ "'";
-        if (@FieldType(State, f) != []const u8) return "label: field '" ++ f ++ "' must be a []const u8";
-    }
-    for (spec.children) |c| if (checkLabels(State, c)) |msg| return msg;
-    return null;
-}
-
-/// The popover named `name` bound to the bool field `open`, in theme `th`: its spec builders
-/// and the hooks `ComptimePage` calls.
-pub fn Popover(comptime th: Theme, comptime name: @EnumLiteral(), comptime open: @EnumLiteral()) type {
-    const id = @tagName(name);
-    const scrim = partName(id, "scrim");
-    const panel = partName(id, "panel");
-    return struct {
-        pub const trigger_name = id;
-        pub const scrim_name = scrim;
-        pub const panel_name = panel;
-
-        /// The button that opens and closes the popover, showing the string field `text`.
-        pub fn button(comptime text: anytype) Spec {
-            return button_zig.ct.button(th, name, text);
-        }
-
-        /// The scrim and the panel holding `children`, shown while the popover is open. Put it
-        /// last in the page's root so it is drawn above the rest.
-        pub fn layer(comptime children: anytype) Spec {
-            var p = spec_zig.col(.{}, children);
-            p.id = panel;
-            return .{ .kind = .col, .id = scrim, .children = &.{p} };
-        }
-
-        pub fn check(comptime State: type) ?[]const u8 {
-            return checkOpen(State, id, @tagName(open));
-        }
-
-        /// The trigger's click toggles; a press on the scrim or Escape closes.
-        pub fn step(sig: anytype, v: anytype) void {
-            const was = @field(sig.state, @tagName(open));
-            const toggled = toggle(was, isWidget(v.event, id));
-            sig.set(open, dismiss(toggled, isWidget(v.pressed, scrim), keyPressed(v.in, keys.escape)));
-        }
-
-        pub fn part(comptime n: Spec, st: anytype, v: anytype) ?Part {
-            const is = struct {
-                fn named(comptime want: []const u8) bool {
-                    return n.id != null and std.mem.eql(u8, n.id.?, want);
-                }
-            };
-            if (comptime is.named(scrim)) {
-                if (!@field(st, @tagName(open))) return null;
-                return .{ .style = scrimStyle(v.in.viewport) };
-            }
-            if (comptime is.named(panel)) return .{ .style = panelStyle(&th, v.last.of(id)), .role = role };
-            return plainPart(th, n, v.response);
-        }
-    };
 }
 
 // ---- look -------------------------------------------------------------------------------------
@@ -178,13 +105,6 @@ pub fn anchored(face: Style, placed: Style) Style {
 }
 
 /// The style of a row no overlay hook claims: a label as specified, a container with an id
-/// (a button) filled by its state, anything else as specified.
-pub fn plainPart(comptime th: Theme, comptime n: Spec, r: Response) Part {
-    var s = n.style;
-    if (n.kind != .label and n.id != null) s.fill = button_zig.buttonFill(&th, r);
-    return .{ .style = s };
-}
-
 // ---- behaviour: pure functions of the state and what happened --------------------------------
 
 /// Scancodes of the keys the overlay widgets read, as USB HID usage ids (as `focus.Keymap`;
@@ -242,32 +162,32 @@ pub fn isWidget(w: anytype, comptime name: []const u8) bool {
 
 // ---- runtime front end ------------------------------------------------------------------------
 
-/// The trigger: a button named `name` showing `text`. A click toggles `open`.
-pub fn trigger(f: *Frame, th: *const Theme, comptime name: []const u8, open: *bool, text: []const u8) Response {
-    const r = button_zig.button(f, th, .from(name), text);
+/// The trigger: a button `id` showing `text`. A click toggles `open`.
+pub fn trigger(f: *Frame, th: *const Theme, id: Id, open: *bool, text: []const u8) Response {
+    const r = button_zig.button(f, th, id, text);
     open.* = toggle(open.*, r.clicked);
     return r;
 }
 
-/// Opens the scrim and the panel of popover `name` if it is open, and returns whether it did;
+/// Opens the scrim and the panel of popover `id` if it is open, and returns whether it did;
 /// the caller then adds the content and calls `end`. Call it at the root's depth, after the
 /// rest of the page, so the panel is drawn on top.
 /// A press outside the panel (on the scrim, which last frame's tree has while it is open) or
 /// Escape closes it first.
-pub fn begin(f: *Frame, th: *const Theme, comptime name: []const u8, open: *bool) bool {
-    return beginFace(f, th, name, open, panelStyle(th, .{}));
+pub fn begin(f: *Frame, th: *const Theme, id: Id, open: *bool) bool {
+    return beginFace(f, th, id, open, panelStyle(th, .{}));
 }
 
 /// `begin` with the panel laid out by `face` instead of `panelStyle`; it still floats below
 /// the trigger (`anchored`).
-pub fn beginFace(f: *Frame, th: *const Theme, comptime name: []const u8, open: *bool, face: Style) bool {
-    const scrim: Id = .from(partName(name, "scrim"));
+pub fn beginFace(f: *Frame, th: *const Theme, id: Id, open: *bool, face: Style) bool {
+    const scrim = partId(id, .scrim);
     // The scrim's response is asked for before it is built: if it closes the popover, the
     // scrim is not built at all, as in the comptime front end.
     open.* = dismiss(open.*, f.ctx.inter.response(scrim).pressed, keyPressed(f.in, keys.escape));
     if (!open.*) return false;
     _ = f.interact(f.open(scrim, scrimStyle(f.in.viewport)), overlay_sense);
-    const p = f.open(.from(partName(name, "panel")), anchored(face, panelStyle(th, f.lastRect(.from(name)))));
+    const p = f.open(partId(id, .panel), anchored(face, panelStyle(th, f.lastRect(id))));
     _ = f.interact(p, overlay_sense);
     f.tree().c.role[p.ix()] = @backingInt(role);
     return true;
@@ -287,14 +207,14 @@ pub fn end(f: *Frame) void {
 /// The panel's role: a non-modal dialog (WAI-ARIA APG dialog pattern). Its value is 0.
 pub const role: a11y.Role = .dialog;
 
-/// The semantics of popover `name` the tree's columns cannot hold, written into `s` after
+/// The semantics of popover `id` the tree's columns cannot hold, written into `s` after
 /// `Semantics.clear` and before `a11y.names` and `a11y.states`: the trigger is expandable, and
 /// expanded while the panel is in `t` (`aria-expanded`); the panel is named by the trigger
 /// (`aria-labelledby`), so the dialog reads as "Details". Works on either front end's tree.
-pub fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8) void {
-    const trig = t.find(.from(name));
+pub fn semantics(t: *const Tree, s: *a11y.Semantics, id: Id) void {
+    const trig = t.find(id);
     if (trig == none) return;
-    const panel = t.find(.from(partName(name, "panel")));
+    const panel = t.find(partId(id, .panel));
     s.c.state[trig] |= a11y.State.bitsOf(.{ .expandable = true, .expanded = panel != none });
     if (panel != none) s.c.labelled_by[panel] = trig;
 }
@@ -347,209 +267,6 @@ pub fn sameSemantics(a: *const a11y.Export, b: *const a11y.Export) bool {
         std.mem.eql(u32, a.c.parent[0..n], b.c.parent[0..n]);
 }
 
-// ---- comptime front end: a page whose widgets show and hide parts of themselves ---------------
-
-/// The comptime front end of a page with an overlay widget. As `base.ComptimeUi`, but each row's
-/// style comes from the widget's hook `H.part`, which may hide the row and its subtree (null),
-/// and behaviour from `H.step`, run once per frame before the rows are built. `H` also has
-/// `check(State) ?[]const u8`, a compile error when not null. Rows are `row`, `col` and `label`
-/// spec nodes; a label shows a string field.
-///
-/// The hooks see a `View`: the frame's input, last frame's rects of every spec row (zero for a
-/// row that was not shown), the pointer event `Events.pointer` made, the widget the left button
-/// went down on this frame, and, in `part`, the row's own `Response` as `Interaction` reports
-/// it.
-pub fn ComptimePage(comptime State: type, comptime spec: Spec, comptime th: Theme, comptime H: type) type {
-    if (comptime H.check(State)) |msg| @compileError(msg);
-    if (comptime checkLabels(State, spec)) |msg| @compileError(msg);
-    const E = events.Events(spec);
-    const S = signals.Signals(State, spec);
-    const spec_rows: u32 = flatten.count(spec);
-    // One root row (the runtime front end's) above the spec's rows.
-    const rows: u32 = spec_rows + 1;
-    const runs: u32 = @max(labelCount(spec), 1);
-    return struct {
-        const Self = @This();
-        pub const Events = E;
-        pub const Signals = S;
-
-        buf: [bytes]u8 align(mem.column_align) = undefined,
-        tables: Tables = undefined,
-        signals: S.Runtime = .{},
-        pointer: E.Pointer = .{},
-        /// Last frame's widget rects, which this frame's input is judged against.
-        rects: E.Rects = .{},
-        last: Last = .{},
-        /// This frame's tree row of each spec row, `none` when hidden.
-        tree_row: [spec_rows]u32 = @splat(none),
-        font: Mono = .{},
-
-        /// Last frame's layout rect of every spec row; zero for a row that was not shown.
-        pub const Last = struct {
-            rect: [spec_rows]Rect = @splat(.{}),
-
-            /// The rect of the spec row with id `name`.
-            pub fn of(l: *const Last, comptime name: []const u8) Rect {
-                return l.rect[comptime rowOf(spec, name)];
-            }
-        };
-
-        pub const View = struct {
-            in: *const Input,
-            last: *const Last,
-            event: ?E.Event,
-            /// The widget the left button went down on this frame.
-            pressed: ?E.Widget,
-            response: Response = .{},
-            page: *const Self,
-
-            /// The response of the widget named `name` this frame, as `part` sees its own.
-            pub fn responseOf(v: *const View, comptime name: []const u8) Response {
-                return v.page.response(comptime rowOf(spec, name), v);
-            }
-        };
-
-        const Tables = struct {
-            t: Tree,
-            tx: Texts,
-            cu: Customs,
-            strings: Strings,
-            d: DrawList,
-
-            fn carve(carver: *mem.Carver) Tables {
-                return .{
-                    .t = Tree.init(carver, rows),
-                    .tx = Texts.init(carver, runs),
-                    .cu = Customs.init(carver, 1),
-                    .strings = .{ .buf = carver.slice(u8, string_bytes) },
-                    .d = DrawList.init(carver, rows, runs, 1),
-                };
-            }
-        };
-        const string_bytes = spec_zig.stringCapacity(spec, 1024);
-        const bytes = blk: {
-            @setEvalBranchQuota(20_000);
-            var counter: mem.Carver = .{ .buf = null };
-            _ = Tables.carve(&counter);
-            break :blk counter.off;
-        };
-
-        pub const Output = struct { draw: *const DrawList, tree: *const Tree, event: ?E.Event };
-
-        /// Steps input against last frame's rects, runs the widget's behaviour on the state,
-        /// then builds, lays out and paints the frame.
-        pub fn frame(ui: *Self, in: *const Input) Output {
-            const press = in.buttons.left and !ui.pointer.down;
-            const pressed = if (press) E.at(&ui.rects, in.pointer[0], in.pointer[1]) else null;
-            const event = E.pointer(&ui.pointer, &ui.rects, in);
-            var v: View = .{ .in = in, .last = &ui.last, .event = event, .pressed = pressed, .page = ui };
-            H.step(&ui.signals, &v);
-
-            var carver: mem.Carver = .{ .buf = &ui.buf };
-            ui.tables = Tables.carve(&carver);
-            const tb = &ui.tables;
-            tb.t.reset();
-            tb.tx.reset();
-            tb.cu.reset();
-            tb.strings.reset();
-            // The runtime front end's root (`Context.begin`).
-            _ = tb.t.push(0, context.root_id, &.{ .size = .{ .px(in.viewport[0]), .px(in.viewport[1]) }, .clip = true, .role = .group });
-            var next: u32 = 0;
-            ui.push(spec, 0, &next, &v);
-            tb.t.seal(0);
-
-            // `Frame.end`'s pass sequence.
-            const t = &tb.t;
-            const tx = &tb.tx;
-            ui.font.measure(tx);
-            layout.prepare(t);
-            layout.applyText(t, tx, .x);
-            layout.fit(t, .x);
-            layout.resolve(t, .x, in.viewport[0]);
-            layout.textAvail(t, tx);
-            ui.font.wrap(tx);
-            layout.applyText(t, tx, .y);
-            layout.fit(t, .y);
-            layout.resolve(t, .y, in.viewport[1]);
-            layout.place(t);
-            layout.finalize(t);
-            paint.emit(t, tx, &tb.cu, tb.strings.buf[0..tb.strings.len], &tb.d);
-
-            for (&ui.last.rect, ui.tree_row) |*r, i| r.* = if (i == none) .{} else t.rect(i);
-            ui.rects = .{};
-            for (E.widget_nodes, 0..) |node, k| {
-                const i = ui.tree_row[node];
-                if (i == none) continue;
-                for (0..4) |side| ui.rects.c[side][k] = t.c.vis[side][i];
-            }
-            return .{ .draw = &tb.d, .tree = t, .event = event };
-        }
-
-        /// Pushes `n` (spec row `next.*`) and its subtree under tree row `parent`, unless the
-        /// widget's hook hides it.
-        fn push(ui: *Self, comptime n: Spec, parent: u32, next: *u32, v: *View) void {
-            const tb = &ui.tables;
-            const row = next.*;
-            next.* += 1;
-            v.response = if (n.id != null) ui.response(row, v) else .{};
-            const p: Part = H.part(n, &ui.signals.state, v) orelse {
-                const size = comptime flatten.count(n);
-                @memset(ui.tree_row[row..][0..size], none);
-                next.* = row + size;
-                return;
-            };
-            const i = tb.t.push(parent, if (n.id) |name| .hash(name) else .none, &p.style);
-            if (p.role) |r| tb.t.c.role[i] = @backingInt(r);
-            ui.tree_row[row] = i;
-            switch (n.kind) {
-                .label => {
-                    const span = tb.strings.add(p.content orelse spec_zig.labelBytes(n, &ui.signals.state));
-                    const text_style = p.text orelse n.text_style orelse label_zig.labelText(&th);
-                    tb.t.c.text[i] = tb.tx.push(i, span, &text_style);
-                },
-                .row, .col => inline for (n.children) |c| ui.push(c, i, next, v),
-                .checkbox, .slider => @compileError("ComptimePage builds rows, columns and labels; use base.ComptimeUi for checkboxes and sliders"),
-            }
-            tb.t.seal(i);
-        }
-
-        /// What `Interaction.response` reports for the widget at spec row `row`: while a widget
-        /// is held, only it shows hover.
-        fn response(ui: *const Self, row: u32, v: *const View) Response {
-            const w: E.Widget = @fromBackingInt(@as(E.Index, @intCast(row)));
-            const held = ui.pointer.pressed == w;
-            const owned = ui.pointer.pressed == null or held;
-            const under = E.at(&ui.rects, v.in.pointer[0], v.in.pointer[1]) == w;
-            const clicked = if (v.event) |e| e == w else false;
-            return .{ .hovered = under and owned, .held = held, .pressed = v.pressed == w, .clicked = clicked };
-        }
-    };
-}
-
-/// Spec nodes in `n`'s subtree that show text.
-fn labelCount(comptime n: Spec) u32 {
-    var k: u32 = @intFromBool(n.kind == .label);
-    for (n.children) |c| k += labelCount(c);
-    return k;
-}
-
-/// Depth-first row of the spec node with id `name`; a compile error if there is none.
-pub fn rowOf(comptime n: Spec, comptime name: []const u8) u32 {
-    comptime {
-        @setEvalBranchQuota(10_000);
-        var i: u32 = 0;
-        return rowWalk(n, name, &i) orelse @compileError("no spec node '" ++ name ++ "'");
-    }
-}
-
-fn rowWalk(comptime n: Spec, comptime name: []const u8, comptime next: *u32) ?u32 {
-    const i = next.*;
-    next.* += 1;
-    if (n.id != null and std.mem.eql(u8, n.id.?, name)) return i;
-    for (n.children) |c| if (rowWalk(c, name, next)) |r| return r;
-    return null;
-}
-
 // ---- comptime front end in base.ComptimeUi ----------------------------------------------------
 
 pub const ct = struct {
@@ -575,7 +292,8 @@ pub const ct = struct {
         const id = @tagName(name);
         var panel = spec_zig.col(face, children);
         panel.id = partName(id, "panel");
-        return spec_zig.when(open, .{ .kind = .col, .id = partName(id, "scrim"), .widget = Comptime(th, id, @tagName(open)).Layer, .children = &.{panel} });
+        panel.id_value = partId(.from(id), .panel);
+        return spec_zig.when(open, .{ .kind = .col, .id = partName(id, "scrim"), .id_value = partId(.from(id), .scrim), .widget = Comptime(th, id, @tagName(open)).Layer, .children = &.{panel} });
     }
 };
 
@@ -605,7 +323,7 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime open: 
                 const t = &ui.tables.t;
                 var st = n.style;
                 st.fill = button_zig.buttonFill(&th, ui.response(next.*, in));
-                const i = t.push(parent, .hash(name), &st);
+                const i = t.push(parent, .from(name), &st);
                 next.* += 1;
                 ui.push(comptime spec_zig.inheritText(n.children[0], n.text_style), i, next, in);
                 t.seal(i);
@@ -618,8 +336,8 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime open: 
             pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
                 const t = &ui.tables.t;
                 const k = ui.keep(Trigger).*;
-                const sc = t.push(parent, .hash(partName(name, "scrim")), &scrimStyle(in.viewport));
-                const p = t.push(sc, .hash(partName(name, "panel")), &anchored(n.children[0].style, panelStyle(&th, .{ .x0 = k[0], .y0 = k[1], .x1 = k[2], .y1 = k[3] })));
+                const sc = t.push(parent, partId(.from(name), .scrim), &scrimStyle(in.viewport));
+                const p = t.push(sc, partId(.from(name), .panel), &anchored(n.children[0].style, panelStyle(&th, .{ .x0 = k[0], .y0 = k[1], .x1 = k[2], .y1 = k[3] })));
                 t.c.role[p] = @backingInt(role);
                 next.* += 2;
                 inline for (n.children[0].children) |c| ui.push(c, p, next, in);
@@ -633,7 +351,7 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime open: 
 // ---- example page, replay and golden frames ---------------------------------------------------
 
 /// The example page: a toolbar with the trigger and a label, and the popover's panel with two
-/// labels, in both front ends, in theme `th`. The tests and the golden images
+/// labels, in both front ends (`ct.button`, `ct.popover` in `base.ComptimeUi`), in theme `th`. The tests and the golden images
 /// (tools/golden/) run it.
 pub fn Example(comptime th: Theme) type {
     return struct {
@@ -645,10 +363,10 @@ pub fn Example(comptime th: Theme) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, .{});
                 _ = f.open(.none, toolbar_style);
-                _ = trigger(f, &th, "details", &app.open, "Details");
+                _ = trigger(f, &th, .from("details"), &app.open, "Details");
                 _ = label_zig.label(f, &th, "Layer 0");
                 f.close();
-                if (begin(f, &th, "details", &app.open)) {
+                if (begin(f, &th, .from("details"), &app.open)) {
                     _ = label_zig.label(f, &th, "Exposure 0.25");
                     _ = label_zig.label(f, &th, "Gamma 2.2");
                     end(f);
@@ -657,17 +375,12 @@ pub fn Example(comptime th: Theme) type {
             }
         };
 
-        pub const State = struct {
-            open: bool = false,
-            layer: []const u8 = "Layer 0",
-            exposure: []const u8 = "Exposure 0.25",
-        };
-        pub const P = Popover(th, .details, .open);
+        pub const State = struct { open: bool = false };
         pub const spec = spec_zig.col(.{}, .{
-            spec_zig.row(toolbar_style, .{ P.button("Details"), label_zig.ct.label(th, .layer) }),
-            P.layer(.{ label_zig.ct.label(th, .exposure), label_zig.ct.label(th, "Gamma 2.2") }),
+            spec_zig.row(toolbar_style, .{ ct.button(th, .details, .open, "Details"), label_zig.ct.label(th, "Layer 0") }),
+            ct.popover(th, .details, .open, .{ label_zig.ct.label(th, "Exposure 0.25"), label_zig.ct.label(th, "Gamma 2.2") }),
         });
-        pub const Ui = ComptimePage(State, spec, th, P);
+        pub const Ui = base.ComptimeUi(State, spec, th);
         pub const limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 };
         pub const Run = base.Harness(App, Ui, limits);
     };
@@ -705,8 +418,8 @@ test "beginFace: the theme's styles draw as begin" {
         var open: [2]bool = .{ true, true };
         fn build(f: *Frame, k: u1) void {
             const th: *const Theme = &.default;
-            _ = trigger(f, th, "info", &open[k], "Info");
-            if (if (k == 0) begin(f, th, "info", &open[k]) else beginFace(f, th, "info", &open[k], panelStyle(th, .{}))) {
+            _ = trigger(f, th, .from("info"), &open[k], "Info");
+            if (if (k == 0) begin(f, th, .from("info"), &open[k]) else beginFace(f, th, .from("info"), &open[k], panelStyle(th, .{}))) {
                 _ = label_zig.label(f, th, "Details");
                 end(f);
             }
@@ -731,41 +444,9 @@ test "Popover: the page agrees in both front ends, closed and open" {
     // The panel hangs below the trigger.
     const t = (try h.frame(&in)).runtime.tree;
     const at = t.rect(t.find(.from("details")));
-    const panel = t.rect(t.find(.from("details_panel")));
+    const panel = t.rect(t.find(partId(.from("details"), .panel)));
     try testing.expectEqual(at.x0, panel.x0);
     try testing.expectEqual(at.y1 + Theme.default.gap, panel.y0);
-}
-
-/// The example page with the popover as `ct.button` and `ct.popover` in `base.ComptimeUi`;
-/// the runtime side is `Example`'s app.
-const CtPage = struct {
-    const th: Theme = .default;
-    const E = Example(th);
-    pub const State = struct { open: bool = false };
-    pub const spec = spec_zig.col(.{}, .{
-        spec_zig.row(E.toolbar_style, .{ ct.button(th, .details, .open, "Details"), label_zig.ct.label(th, "Layer 0") }),
-        ct.popover(th, .details, .open, .{ label_zig.ct.label(th, "Exposure 0.25"), label_zig.ct.label(th, "Gamma 2.2") }),
-    });
-    pub const Ui = base.ComptimeUi(State, spec, th);
-    pub const Run = base.Harness(E.App, Ui, E.limits);
-};
-var ct_harness: CtPage.Run = .{};
-
-test "ct.button, ct.popover: the example replay in base.ComptimeUi gives the runtime popover's frames" {
-    const Replay = @import("../core/input.zig").Replay;
-    const h = &ct_harness;
-    h.init();
-    var text: [16]u8 = undefined;
-    var evs: [8]Input.Event = undefined;
-    var contacts: [1]Input.Contact = undefined;
-    var r: Replay = .{ .src = replay };
-    var opened: u32 = 0;
-    while (try r.next(.{ .text = &text, .events = &evs, .contacts = &contacts })) |in| {
-        _ = try h.frame(in);
-        try testing.expectEqual(h.app.open, h.ui.signals.state.open);
-        opened += @intFromBool(h.app.open);
-    }
-    try testing.expect(opened > 0);
 }
 
 /// The popover restyled as a page does from data: `beginFace` against `ct.popoverFace`.
@@ -784,10 +465,10 @@ const restyled = struct {
         pub fn build(app: *App, f: *Frame) void {
             _ = f.open(.none, .{});
             _ = f.open(.none, E.toolbar_style);
-            _ = trigger(f, &th, "details", &app.open, "Details");
+            _ = trigger(f, &th, .from("details"), &app.open, "Details");
             _ = label_zig.label(f, &th, "Layer 0");
             f.close();
-            if (beginFace(f, &th, "details", &app.open, face)) {
+            if (beginFace(f, &th, .from("details"), &app.open, face)) {
                 _ = label_zig.label(f, &th, "Exposure 0.25");
                 end(f);
             }
@@ -798,7 +479,7 @@ const restyled = struct {
         spec_zig.row(E.toolbar_style, .{ ct.button(th, .details, .open, "Details"), label_zig.ct.label(th, "Layer 0") }),
         ct.popoverFace(th, .details, .open, face, .{label_zig.ct.label(th, "Exposure 0.25")}),
     });
-    var h: base.Harness(App, base.ComptimeUi(CtPage.State, spec, th), E.limits) = .{};
+    var h: base.Harness(App, base.ComptimeUi(E.State, spec, th), E.limits) = .{};
 };
 
 test "ct.popoverFace: the same frames as beginFace over the replay" {
@@ -826,6 +507,23 @@ test "panelStyle: the theme's tokens, below the trigger" {
 /// Other tokens, for the restyling tests.
 const light: Theme = .{ .panel = .rgb(240, 240, 240), .control_hot = .rgb(180, 180, 190), .text = .rgb(20, 20, 20), .pad = 12, .gap = 10, .radius = 0 };
 
+test "ct.button, ct.popover: the example replay in base.ComptimeUi gives the runtime popover's frames" {
+    const Replay = @import("../core/input.zig").Replay;
+    const h = &harness;
+    h.init();
+    var text: [16]u8 = undefined;
+    var evs: [8]Input.Event = undefined;
+    var contacts: [1]Input.Contact = undefined;
+    var r: Replay = .{ .src = replay };
+    var opened: u32 = 0;
+    while (try r.next(.{ .text = &text, .events = &evs, .contacts = &contacts })) |in| {
+        _ = try h.frame(in);
+        try testing.expectEqual(h.app.open, h.ui.signals.state.open);
+        opened += @intFromBool(h.app.open);
+    }
+    try testing.expect(opened > 0);
+}
+
 test "Popover: another theme restyles both front ends alike" {
     const th = light;
     const S = struct {
@@ -839,7 +537,7 @@ test "Popover: another theme restyles both front ends alike" {
     _ = try S.h.frame(&in);
     const out = try S.h.frame(&in);
     const t = out.runtime.tree;
-    const panel = t.find(.from("details_panel"));
+    const panel = t.find(partId(.from("details"), .panel));
     try testing.expectEqual(th.panel.bitsOf(), t.c.look[panel].fill);
     try testing.expectEqual(t.rect(t.find(.from("details"))).y1 + 10, t.rect(panel).y0);
 }
@@ -867,8 +565,8 @@ test "Popover: the example replay gives the same frames in both front ends" {
         if (k == 3) {
             // The rects the replay's comments give.
             try testing.expectEqual(Rect{ .x0 = 8, .y0 = 8, .x1 = 83, .y1 = 42 }, t.rect(t.find(.from("details"))));
-            try testing.expectEqual(Rect{ .x0 = 8, .y0 = 48, .x1 = 133, .y1 = 105 }, t.rect(t.find(.from("details_panel"))));
-            try testing.expectEqual(Rect{ .x0 = 0, .y0 = 0, .x1 = 800, .y1 = 600 }, t.rect(t.find(.from("details_scrim"))));
+            try testing.expectEqual(Rect{ .x0 = 8, .y0 = 48, .x1 = 133, .y1 = 105 }, t.rect(t.find(partId(.from("details"), .panel))));
+            try testing.expectEqual(Rect{ .x0 = 0, .y0 = 0, .x1 = 800, .y1 = 600 }, t.rect(t.find(partId(.from("details"), .scrim))));
         }
     }
     try testing.expectEqual(@as(u32, 12), h.frames);
@@ -899,7 +597,7 @@ test "dismiss, toggle, keyPressed: the behaviour as pure functions" {
 }
 
 /// Where a step of a scripted run points: the centre of a part's rect last frame, or a point.
-const Aim = union(enum) { part: []const u8, at: [2]f32 };
+const Aim = union(enum) { part: Id, at: [2]f32 };
 const Step = struct { aim: Aim, left: bool = false, key: ?u8 = null, open: bool };
 
 /// Runs `script` through both front ends in theme `th`, aiming at last frame's rects, and
@@ -916,8 +614,8 @@ fn expectScript(comptime th: Theme, script: []const Step) !void {
     for (script) |st| {
         in.pointer = switch (st.aim) {
             .at => |p| p,
-            .part => |name| blk: {
-                const r = last.rect(last.find(.hash(name)));
+            .part => |id| blk: {
+                const r = last.rect(last.find(id));
                 break :blk .{ (r.x0 + r.x1) * 0.5, (r.y0 + r.y1) * 0.5 };
             },
         };
@@ -935,22 +633,22 @@ fn expectScript(comptime th: Theme, script: []const Step) !void {
 
 test "Popover: click opens; a press inside keeps it; a press outside or Escape closes" {
     try expectScript(.default, &.{
-        .{ .aim = .{ .part = "details" }, .open = false }, // hover
-        .{ .aim = .{ .part = "details" }, .left = true, .open = false }, // hold
-        .{ .aim = .{ .part = "details" }, .open = true }, // click: open
-        .{ .aim = .{ .part = "details_panel" }, .open = true },
-        .{ .aim = .{ .part = "details_panel" }, .left = true, .open = true }, // press inside
-        .{ .aim = .{ .part = "details_panel" }, .open = true },
+        .{ .aim = .{ .part = .from("details") }, .open = false }, // hover
+        .{ .aim = .{ .part = .from("details") }, .left = true, .open = false }, // hold
+        .{ .aim = .{ .part = .from("details") }, .open = true }, // click: open
+        .{ .aim = .{ .part = partId(.from("details"), .panel) }, .open = true },
+        .{ .aim = .{ .part = partId(.from("details"), .panel) }, .left = true, .open = true }, // press inside
+        .{ .aim = .{ .part = partId(.from("details"), .panel) }, .open = true },
         .{ .aim = .{ .at = .{ 380, 280 } }, .left = true, .open = false }, // press outside: closed
         .{ .aim = .{ .at = .{ 380, 280 } }, .open = false },
-        .{ .aim = .{ .part = "details" }, .left = true, .open = false },
-        .{ .aim = .{ .part = "details" }, .open = true }, // open again
-        .{ .aim = .{ .part = "details" }, .left = true, .open = false }, // the trigger is under the scrim: closes
-        .{ .aim = .{ .part = "details" }, .open = false }, // and its release is no click
-        .{ .aim = .{ .part = "details" }, .left = true, .open = false },
-        .{ .aim = .{ .part = "details" }, .open = true },
-        .{ .aim = .{ .part = "details" }, .key = keys.escape, .open = false }, // Escape
-        .{ .aim = .{ .part = "details" }, .key = keys.escape, .open = false }, // Escape when closed: nothing
+        .{ .aim = .{ .part = .from("details") }, .left = true, .open = false },
+        .{ .aim = .{ .part = .from("details") }, .open = true }, // open again
+        .{ .aim = .{ .part = .from("details") }, .left = true, .open = false }, // the trigger is under the scrim: closes
+        .{ .aim = .{ .part = .from("details") }, .open = false }, // and its release is no click
+        .{ .aim = .{ .part = .from("details") }, .left = true, .open = false },
+        .{ .aim = .{ .part = .from("details") }, .open = true },
+        .{ .aim = .{ .part = .from("details") }, .key = keys.escape, .open = false }, // Escape
+        .{ .aim = .{ .part = .from("details") }, .key = keys.escape, .open = false }, // Escape when closed: nothing
     });
 }
 
@@ -964,11 +662,11 @@ var sem: [2]Semantic(64) = .{ .{}, .{} };
 
 /// The accessibility export of the harness's last frame in each front end, with popover
 /// `name`'s semantics.
-fn exports(h: anytype, comptime name: []const u8, pair: anytype) [2]*const a11y.Export {
+fn exports(h: anytype, id: Id, pair: anytype) [2]*const a11y.Export {
     const rt = pair.runtime;
     const cp = pair.comptime_;
-    semantics(rt.tree, sem[0].begin(), name);
-    semantics(cp.tree, sem[1].begin(), name);
+    semantics(rt.tree, sem[0].begin(), id);
+    semantics(cp.tree, sem[1].begin(), id);
     return .{
         sem[0].finish(rt.tree, rt.texts, h.ctx.strings[h.ctx.cur].buf),
         sem[1].finish(cp.tree, &h.ui.tables.tx, h.ui.tables.strings.buf),
@@ -980,7 +678,7 @@ test "Popover: the panel is a dialog named by its trigger, which is expanded whi
     h.init();
     const in: Input = .{ .viewport = .{ 400, 300 } };
     var pair = try h.frame(&in);
-    var e = exports(h, "details", pair);
+    var e = exports(h, .from("details"), pair);
     try testing.expect(sameSemantics(e[0], e[1]));
     var trig = exportRow(e[0], pair.runtime.tree.find(.from("details")));
     const trig_closed = e[0].c.state[trig];
@@ -990,10 +688,10 @@ test "Popover: the panel is a dialog named by its trigger, which is expanded whi
     h.ui.signals.set(.open, true);
     _ = try h.frame(&in);
     pair = try h.frame(&in);
-    e = exports(h, "details", pair);
+    e = exports(h, .from("details"), pair);
     try testing.expect(sameSemantics(e[0], e[1]));
     trig = exportRow(e[0], pair.runtime.tree.find(.from("details")));
-    const dialog = exportRow(e[0], pair.runtime.tree.find(.from("details_panel")));
+    const dialog = exportRow(e[0], pair.runtime.tree.find(partId(.from("details"), .panel)));
     try testing.expectEqual(@backingInt(a11y.Role.dialog), e[0].c.role[dialog]);
     try testing.expectEqual(a11y.State.bitsOf(.{ .expandable = true, .expanded = true }), e[0].c.state[trig]);
     try testing.expectEqual(std.hash.Fnv1a_32.hash("Details"), e[0].c.name_hash[dialog]);
@@ -1003,21 +701,12 @@ test "Popover: the panel is a dialog named by its trigger, which is expanded whi
     try testing.expectEqual(e[0].c.parent[dialog + 1], dialog);
 }
 
-test "check: a popover's open field must be a bool" {
-    try testing.expectEqual(null, comptime checkOpen(Default.State, "details", "open"));
-    const Bad = struct { open: u8 = 0 };
-    try testing.expectEqualStrings("popover 'details': field 'open' must be a bool, not u8", comptime checkOpen(Bad, "details", "open").?);
-    try testing.expect(comptime checkOpen(struct {}, "details", "shown") != null);
-    try testing.expectEqual(null, comptime checkLabels(Default.State, Default.spec));
-    const NoText = struct { open: bool = false };
-    try testing.expect(comptime checkLabels(NoText, Default.spec) != null);
-}
-
-test "Popover: spec rows and the parts' ids" {
-    try testing.expectEqual(9, comptime flatten.count(Default.spec));
-    try testing.expectEqual(5, comptime rowOf(Default.spec, "details_scrim"));
-    try testing.expectEqual(6, comptime rowOf(Default.spec, "details_panel"));
-    try testing.expectEqualStrings("details_panel", Default.P.panel_name);
+test "Popover: the parts' ids are distinct and the items clear of them" {
+    const id: Id = .from("details");
+    try testing.expect(partId(id, .scrim) != partId(id, .panel));
+    try testing.expect(partId(id, .panel) != id);
+    try testing.expect(itemId(id, 0) != partId(id, .dialog));
+    try testing.expect(itemId(id, 1) != itemId(id, 0));
 }
 
 test {

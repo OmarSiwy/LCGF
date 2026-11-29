@@ -8,12 +8,9 @@
 //!
 //! Runtime: `button(...)` in the page's flow, then `list(...)` under the root after the page.
 //!
-//! Comptime: `const S = Select(th, .shape, .shape_state, .shape_text, def);` gives the spec
-//! builders `S.button` and `S.layer` and the hooks `popover.ComptimePage(State, spec, th, S)`
-//! runs. The button's label shows the string field `shape_text`, which the hooks keep equal to
-//! the chosen option's field. Or, in `base.ComptimeUi` beside any other widget:
-//! `ct.select(th, .shape, .shape, opts)` in the flow and `ct.list(th, .shape, .shape, opts)`
-//! last in the root, the options given by their captions (`Options`).
+//! Comptime, in `base.ComptimeUi` beside any other widget: `ct.select(th, .shape, .shape,
+//! opts)` in the flow and `ct.list(th, .shape, .shape, opts)` last in the root, the options
+//! given by their captions (`Options`). Option k has the id `popover.itemId(id, k)` in both.
 
 const std = @import("std");
 const base = @import("base.zig");
@@ -34,7 +31,6 @@ const Id = types.Id;
 const Rect = types.Rect;
 const Style = types.Style;
 const Response = types.Response;
-const Part = popover.Part;
 const partName = popover.partName;
 
 // ---- spec: what the select takes and keeps ---------------------------------------------------
@@ -69,8 +65,9 @@ pub const Options = struct {
 
 pub const Group = struct { at: u8, label: []const u8 };
 
-/// The `menu.Def` of `n` options named by position: "0", "1", ..., so option k's id is
-/// `name_k`. For the runtime twin of `ct.select`: `button(f, th, "name", positional(n), ...)`.
+/// The `menu.Def` of `n` options named by position: "0", "1", ..., so option k's widget is
+/// `name_k` in the comptime form. For the runtime twin of `ct.select`:
+/// `button(f, th, .from("name"), positional(n), ...)`.
 pub fn positional(comptime n: usize) menu.Def {
     comptime {
         var items: [n][:0]const u8 = undefined;
@@ -94,58 +91,6 @@ pub fn checkSelect(comptime State: type, comptime def: menu.Def, comptime field:
         if (!@hasField(State, o) or @FieldType(State, o) != []const u8) return "select: option '" ++ o ++ "' needs a string field of its name";
     }
     return null;
-}
-
-/// Select `name` with options `def`, bound to the `SelectState` field `field`, its button
-/// showing the string field `text`, in theme `th`: its spec builders and the hooks
-/// `popover.ComptimePage` calls.
-pub fn Select(comptime th: Theme, comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime text: @EnumLiteral(), comptime def: menu.Def) type {
-    const id = @tagName(name);
-    const field_name = @tagName(field);
-    return struct {
-        /// The button, showing the chosen option (the string field `text`).
-        pub fn button() Spec {
-            return button_zig.ct.button(th, name, text);
-        }
-
-        /// The scrim and the list, shown while it is open, as menu.zig builds a menu's. Put it
-        /// last in the page's root so it is drawn above the rest.
-        pub fn layer() Spec {
-            return menu.Menu(th, name, field, def).layer();
-        }
-
-        pub fn check(comptime State: type) ?[]const u8 {
-            return checkSelect(State, def, field_name, @tagName(text));
-        }
-
-        /// The button's, the scrim's and the options' responses and the keys, through
-        /// `advance`; then the button's text follows the value.
-        pub fn step(sig: anytype, v: anytype) void {
-            var hits: menu.Hits = .{ .toggle = v.responseOf(id).clicked, .outside = v.responseOf(partName(id, "scrim")).pressed };
-            inline for (def.items, 0..) |o, k| hits.add(k, v.responseOf(partName(id, o)));
-            const ss = advance(def, @field(sig.state, field_name), hits, v.in.events);
-            sig.set(field, ss);
-            inline for (def.items, 0..) |o, k| if (ss.selected == k) sig.set(text, @field(sig.state, o));
-        }
-
-        pub fn part(comptime n: Spec, st: anytype, v: anytype) ?Part {
-            const ss: SelectState = @field(st, field_name);
-            if (comptime named(n, id)) return .{ .style = valued(buttonStyle(&th, v.response), ss), .role = .combobox };
-            if (comptime named(n, partName(id, "scrim"))) {
-                if (!ss.menu.open) return null;
-                return .{ .style = popover.scrimStyle(v.in.viewport) };
-            }
-            if (comptime named(n, partName(id, "panel"))) return .{ .style = listStyle(&th, v.last.of(id)), .role = .listbox };
-            inline for (def.items, 0..) |o, k| {
-                if (comptime named(n, partName(id, o))) return .{ .style = optionStyle(&th, ss.menu.active == k, ss.selected == k), .role = .option };
-            }
-            return popover.plainPart(th, n, v.response);
-        }
-    };
-}
-
-fn named(comptime n: Spec, comptime want: []const u8) bool {
-    return n.id != null and std.mem.eql(u8, n.id.?, want);
 }
 
 // ---- look -------------------------------------------------------------------------------------
@@ -233,23 +178,23 @@ pub fn valued(s: Style, st: SelectState) Style {
     return out;
 }
 
-/// The semantics of select `name` the tree's columns cannot hold, written into `s` after
+/// The semantics of select `id` the tree's columns cannot hold, written into `s` after
 /// `Semantics.clear` and before `a11y.names` and `a11y.states`. The columns hold the roles
 /// (the button `combobox`, its value the chosen option's position; the list `listbox`; the
 /// options `option`, named by their text). Here: the combobox is named by the row `label` (its
 /// caption, `aria-labelledby`; `none` for none), is expandable and expanded while the list is
 /// shown (`aria-expanded`), and names the list; the chosen option is `selected`
 /// (`aria-selected`). Works on either front end's tree.
-pub fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8, comptime def: menu.Def, st: SelectState, label: u32) void {
-    const b = t.find(.from(name));
+pub fn semantics(t: *const Tree, s: *a11y.Semantics, id: Id, comptime def: menu.Def, st: SelectState, label: u32) void {
+    const b = t.find(id);
     if (b == types.none) return;
-    const l = t.find(.from(partName(name, "panel")));
+    const l = t.find(popover.partId(id, .panel));
     s.c.state[b] |= a11y.State.bitsOf(.{ .expandable = true, .expanded = l != types.none });
     if (label != types.none) s.c.labelled_by[b] = label;
     if (l == types.none) return;
     s.c.labelled_by[l] = if (label != types.none) label else b;
-    inline for (def.items, 0..) |o, k| {
-        const row = t.find(.from(partName(name, o)));
+    inline for (0..def.items.len) |k| {
+        const row = t.find(popover.itemId(id, k));
         if (row != types.none and st.selected == k) s.c.state[row] |= a11y.State.bitsOf(.{ .selected = true });
     }
 }
@@ -260,27 +205,27 @@ fn role(f: *Frame, n: types.Node, r: a11y.Role) void {
 
 // ---- runtime front end ------------------------------------------------------------------------
 
-/// The button of select `name` (options `def`, labelled `texts`), in the page's flow, showing
+/// The button of select `id` (options `def`, labelled `texts`), in the page's flow, showing
 /// the chosen option.
-pub fn button(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: menu.Def, st: *SelectState, texts: []const []const u8) Response {
-    return buttonFace(f, th, name, def, st, texts, buttonStyle(th, .{}));
+pub fn button(f: *Frame, th: *const Theme, id: Id, comptime def: menu.Def, st: *SelectState, texts: []const []const u8) Response {
+    return buttonFace(f, th, id, def, st, texts, buttonStyle(th, .{}));
 }
 
 /// `button` laid out by `face` instead of `buttonStyle`, as `spec.styled` restyles
 /// `ct.select` (CSS on a `<select>`); the fill still follows hover and held.
-pub fn buttonFace(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: menu.Def, st: *SelectState, texts: []const []const u8, face: Style) Response {
+pub fn buttonFace(f: *Frame, th: *const Theme, id: Id, comptime def: menu.Def, st: *SelectState, texts: []const []const u8, face: Style) Response {
     std.debug.assert(texts.len == def.items.len);
     // Every response is asked for before anything is built, so the rows show the frame's
     // final state, as in the comptime front end.
     const inter = &f.ctx.inter;
-    const r = inter.response(.from(name));
+    const r = inter.response(id);
     // Enter on a focused button opens the list; once open it chooses, so it must not close it.
     const open = button_zig.activated(r.clicked, r.focused and !st.menu.open, f.in);
-    const scrim = inter.response(.from(partName(name, "scrim")));
+    const scrim = inter.response(popover.partId(id, .scrim));
     var hits: menu.Hits = .{ .toggle = open, .outside = scrim.pressed };
-    inline for (def.items, 0..) |o, k| hits.add(k, inter.response(.from(partName(name, o))));
+    inline for (0..def.items.len) |k| hits.add(k, inter.response(popover.itemId(id, k)));
     st.* = advance(def, st.*, hits, f.in.events);
-    const b = f.open(.from(name), valued(faced(th, face, r), st.*));
+    const b = f.open(id, valued(faced(th, face, r), st.*));
     _ = f.interact(b, .button);
     role(f, b, .combobox);
     _ = label_zig.label(f, th, texts[st.selected]);
@@ -288,33 +233,33 @@ pub fn buttonFace(f: *Frame, th: *const Theme, comptime name: []const u8, compti
     return r;
 }
 
-/// The list of select `name`, if it is open. Call it at the root's depth, after the rest of
+/// The list of select `id`, if it is open. Call it at the root's depth, after the rest of
 /// the page, so it is drawn on top.
-pub fn list(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: menu.Def, st: *const SelectState, texts: []const []const u8) void {
-    listGrouped(f, th, name, def, st, texts, &.{});
+pub fn list(f: *Frame, th: *const Theme, id: Id, comptime def: menu.Def, st: *const SelectState, texts: []const []const u8) void {
+    listGrouped(f, th, id, def, st, texts, &.{});
 }
 
 /// `list`, with group headers (`Options.groups`) among the options.
-pub fn listGrouped(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: menu.Def, st: *const SelectState, texts: []const []const u8, comptime groups: []const Group) void {
+pub fn listGrouped(f: *Frame, th: *const Theme, id: Id, comptime def: menu.Def, st: *const SelectState, texts: []const []const u8, comptime groups: []const Group) void {
     const item = menu.itemStyle(th, false);
-    listFace(f, th, name, def, st, texts, groups, item, label_zig.labelText(th));
+    listFace(f, th, id, def, st, texts, groups, item, label_zig.labelText(th));
 }
 
 /// `listGrouped` with every option row laid out by `face` (`optionFaced`) and its text in
 /// `text`, as `Options.option` and `Options.option_text` restyle `ct.list` (CSS on `<option>`).
-pub fn listFace(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: menu.Def, st: *const SelectState, texts: []const []const u8, comptime groups: []const Group, face: Style, text: types.TextStyle) void {
+pub fn listFace(f: *Frame, th: *const Theme, id: Id, comptime def: menu.Def, st: *const SelectState, texts: []const []const u8, comptime groups: []const Group, face: Style, text: types.TextStyle) void {
     if (!st.menu.open) return;
-    _ = f.interact(f.open(.from(partName(name, "scrim")), popover.scrimStyle(f.in.viewport)), popover.overlay_sense);
-    const l = f.open(.from(partName(name, "panel")), listStyle(th, f.lastRect(.from(name))));
+    _ = f.interact(f.open(popover.partId(id, .scrim), popover.scrimStyle(f.in.viewport)), popover.overlay_sense);
+    const l = f.open(popover.partId(id, .panel), listStyle(th, f.lastRect(id)));
     _ = f.interact(l, popover.overlay_sense);
     role(f, l, .listbox);
-    inline for (def.items, 0..) |o, k| {
+    inline for (0..def.items.len) |k| {
         inline for (groups) |g| if (g.at == k) {
             _ = f.open(.none, headerStyle(th));
             _ = f.text(g.label, headerText(th));
             f.close();
         };
-        const row = f.open(.from(partName(name, o)), optionFaced(th, face, st.menu.active == k, st.selected == k));
+        const row = f.open(popover.itemId(id, k), optionFaced(th, face, st.menu.active == k, st.selected == k));
         _ = f.interact(row, popover.overlay_sense);
         role(f, row, .option);
         _ = f.text(texts[k], text);
@@ -350,10 +295,10 @@ pub const ct = struct {
             inline for (opts.groups) |g| if (g.at == k) {
                 rows = rows ++ .{Spec{ .kind = .col, .children = &.{.{ .kind = .label }} }};
             };
-            rows = rows ++ .{Spec{ .kind = .row, .id = partName(name, W.def.items[k]), .children = &.{.{ .kind = .label }} }};
+            rows = rows ++ .{Spec{ .kind = .row, .id = partName(name, W.def.items[k]), .id_value = popover.itemId(.from(name), k), .children = &.{.{ .kind = .label }} }};
         }
-        const panel: Spec = .{ .kind = .col, .id = partName(name, "panel"), .children = rows };
-        return spec_zig.when(field, .{ .kind = .col, .id = partName(name, "scrim"), .widget = W.List, .children = &.{panel} });
+        const panel: Spec = .{ .kind = .col, .id = partName(name, "panel"), .id_value = popover.partId(.from(name), .panel), .children = rows };
+        return spec_zig.when(field, .{ .kind = .col, .id = partName(name, "scrim"), .id_value = popover.partId(.from(name), .scrim), .widget = W.List, .children = &.{panel} });
     }
 };
 
@@ -401,7 +346,7 @@ pub fn ComptimeWith(comptime th: Theme, comptime id: [:0]const u8, comptime fiel
                 if (Face) |F| return F.push(ui, n, parent, next, in);
                 const tb = &ui.tables;
                 const st: SelectState = @field(ui.signals.state, field);
-                const b = tb.t.push(parent, .hash(id), &valued(faced(&th, n.style, ui.response(next.*, in)), st));
+                const b = tb.t.push(parent, .from(id), &valued(faced(&th, n.style, ui.response(next.*, in)), st));
                 tb.t.c.role[b] = @backingInt(a11y.Role.combobox);
                 pushText(tb, b, opts.texts[st.selected], label_zig.labelText(&th));
                 tb.t.seal(b);
@@ -415,16 +360,16 @@ pub fn ComptimeWith(comptime th: Theme, comptime id: [:0]const u8, comptime fiel
                 const t = &tb.t;
                 const st: SelectState = @field(ui.signals.state, field);
                 const k4 = ui.keep(Button).*;
-                const sc = t.push(parent, .hash(partName(id, "scrim")), &popover.scrimStyle(in.viewport));
-                const l = t.push(sc, .hash(partName(id, "panel")), &listStyle(&th, .{ .x0 = k4[0], .y0 = k4[1], .x1 = k4[2], .y1 = k4[3] }));
+                const sc = t.push(parent, popover.partId(.from(id), .scrim), &popover.scrimStyle(in.viewport));
+                const l = t.push(sc, popover.partId(.from(id), .panel), &listStyle(&th, .{ .x0 = k4[0], .y0 = k4[1], .x1 = k4[2], .y1 = k4[3] }));
                 t.c.role[l] = @backingInt(a11y.Role.listbox);
-                inline for (def.items, 0..) |o, k| {
+                inline for (0..def.items.len) |k| {
                     inline for (opts.groups) |g| if (g.at == k) {
                         const h = t.push(l, .none, &headerStyle(&th));
                         pushText(tb, h, g.label, headerText(&th));
                         t.seal(h);
                     };
-                    const r = t.push(l, .hash(partName(id, o)), &optionFaced(&th, opts.option orelse menu.itemStyle(&th, false), st.menu.active == k, st.selected == k));
+                    const r = t.push(l, popover.itemId(.from(id), k), &optionFaced(&th, opts.option orelse menu.itemStyle(&th, false), st.menu.active == k, st.selected == k));
                     t.c.role[r] = @backingInt(a11y.Role.option);
                     const text = opts.option_text orelse label_zig.labelText(&th);
                     pushText(tb, r, opts.texts[k], text);
@@ -456,7 +401,8 @@ pub const shapes: menu.Def = .{ .items = &.{ "circle", "square", "triangle" } };
 pub const shape_texts = [_][]const u8{ "Circle", "Square", "Triangle" };
 
 /// The example page: a toolbar with a caption and the select, and the select's list, in both
-/// front ends, in theme `th`. The tests and the golden images (tools/golden/) run it.
+/// front ends (`ct.select`, `ct.list` in `base.ComptimeUi`), in theme `th`. The tests and the
+/// golden images (tools/golden/) run it.
 pub fn Example(comptime th: Theme) type {
     return struct {
         pub const toolbar_style: Style = .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center, .fill = th.panel };
@@ -469,27 +415,20 @@ pub fn Example(comptime th: Theme) type {
                 _ = f.open(.none, page_style);
                 _ = f.open(.none, toolbar_style);
                 _ = label_zig.label(f, &th, "Shape");
-                _ = button(f, &th, "shape", shapes, &app.shape, &shape_texts);
+                _ = button(f, &th, .from("shape"), shapes, &app.shape, &shape_texts);
                 f.close();
-                list(f, &th, "shape", shapes, &app.shape, &shape_texts);
+                list(f, &th, .from("shape"), shapes, &app.shape, &shape_texts);
                 f.close();
             }
         };
 
-        pub const State = struct {
-            shape: SelectState = .{},
-            caption: []const u8 = "Shape",
-            shape_text: []const u8 = "Circle",
-            circle: []const u8 = "Circle",
-            square: []const u8 = "Square",
-            triangle: []const u8 = "Triangle",
-        };
-        pub const S = Select(th, .shape, .shape, .shape_text, shapes);
+        pub const State = struct { shape: SelectState = .{} };
+        pub const opts: Options = .{ .texts = &shape_texts };
         pub const spec = spec_zig.col(page_style, .{
-            spec_zig.row(toolbar_style, .{ label_zig.ct.label(th, .caption), S.button() }),
-            S.layer(),
+            spec_zig.row(toolbar_style, .{ label_zig.ct.label(th, "Shape"), ct.select(th, .shape, .shape, opts) }),
+            ct.list(th, .shape, .shape, opts),
         });
-        pub const Ui = popover.ComptimePage(State, spec, th, S);
+        pub const Ui = base.ComptimeUi(State, spec, th);
         pub const limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 };
         pub const Run = base.Harness(App, Ui, limits);
     };
@@ -517,17 +456,21 @@ pub const golden = struct {
 
 const testing = std.testing;
 const Page = Example;
+const shape_id: Id = .from("shape");
+
+/// Option `k`'s id in the example select.
+fn option(k: u32) Id {
+    return popover.itemId(shape_id, k);
+}
 
 const Default = Page(.default);
 var harness: Default.Run = .{};
 
-/// Sets the select's state in both front ends of `h` (and the comptime button's text) and
-/// builds two frames (the second sees the first's rects); returns the second's tree.
+/// Sets the select's state in both front ends of `h` and builds two frames (the second sees the first's rects); returns the second's tree.
 fn setState(h: anytype, st: SelectState) !*const Tree {
     const in: Input = .{ .viewport = .{ 400, 300 } };
     h.app.shape = st;
     h.ui.signals.set(.shape, st);
-    h.ui.signals.set(.shape_text, shape_texts[st.selected]);
     _ = try h.frame(&in);
     return (try h.frame(&in)).runtime.tree;
 }
@@ -539,8 +482,8 @@ test "Select: the page agrees in both front ends, closed and open" {
     try testing.expectEqual(@as(u32, 6), t.len);
     t = try setState(h, .{ .selected = 1, .menu = .{ .open = true, .active = 1 } });
     try testing.expectEqual(@as(u32, 6 + 2 + 6), t.len);
-    const at = t.rect(t.find(.from("shape")));
-    try testing.expectEqual(at.x0, t.rect(t.find(.from("shape_panel"))).x0);
+    const at = t.rect(t.find(shape_id));
+    try testing.expectEqual(at.x0, t.rect(t.find(popover.partId(shape_id, .panel))).x0);
 }
 
 test "buttonStyle, listStyle, optionStyle: the theme's tokens" {
@@ -564,10 +507,10 @@ test "Select: another theme restyles both front ends alike" {
     };
     S.h.init();
     const t = try setState(&S.h, .{ .selected = 2, .menu = .{ .open = true } });
-    try testing.expectEqual(light.control.bitsOf(), t.c.look[t.find(.from("shape_triangle"))].fill);
-    try testing.expectEqual(light.control_hot.bitsOf(), t.c.look[t.find(.from("shape_circle"))].fill);
+    try testing.expectEqual(light.control.bitsOf(), t.c.look[t.find(option(2))].fill);
+    try testing.expectEqual(light.control_hot.bitsOf(), t.c.look[t.find(option(0))].fill);
     // The list is at least as wide as the button.
-    try testing.expect(t.rect(t.find(.from("shape_panel"))).w() >= t.rect(t.find(.from("shape"))).w());
+    try testing.expect(t.rect(t.find(popover.partId(shape_id, .panel))).w() >= t.rect(t.find(shape_id)).w());
 }
 
 test "Select: the example replay gives the same frames in both front ends" {
@@ -585,16 +528,15 @@ test "Select: the example replay gives the same frames in both front ends" {
         const out = try h.frame(in);
         const t = out.runtime.tree;
         try testing.expectEqual(h.app.shape, h.ui.signals.state.shape);
-        try testing.expectEqualStrings(shape_texts[h.app.shape.selected], h.ui.signals.state.shape_text);
         st[k] = h.app.shape;
         if (k == 2) {
             // The rects the replay's comments give.
-            const want = [_]struct { []const u8, Rect }{
-                .{ "shape", .{ .x0 = 58, .y0 = 8, .x1 = 178, .y1 = 42 } },
-                .{ "shape_panel", .{ .x0 = 58, .y0 = 48, .x1 = 178, .y1 = 143 } },
-                .{ "shape_square", .{ .x0 = 61, .y0 = 81, .x1 = 175, .y1 = 110 } },
+            const want = [_]struct { Id, Rect }{
+                .{ shape_id, .{ .x0 = 58, .y0 = 8, .x1 = 178, .y1 = 42 } },
+                .{ popover.partId(shape_id, .panel), .{ .x0 = 58, .y0 = 48, .x1 = 178, .y1 = 143 } },
+                .{ option(1), .{ .x0 = 61, .y0 = 81, .x1 = 175, .y1 = 110 } },
             };
-            for (want) |w| try testing.expectEqual(w[1], t.rect(t.find(.hash(w[0]))));
+            for (want) |w| try testing.expectEqual(w[1], t.rect(t.find(w[0])));
         }
     }
     try testing.expectEqual(@as(u32, 14), h.frames);
@@ -636,7 +578,7 @@ test "advance: opens on the chosen option; a choice becomes the value" {
     try testing.expectEqual(@as(u8, 1), s.selected);
 }
 
-const Aim = union(enum) { part: []const u8, at: [2]f32 };
+const Aim = union(enum) { part: Id, at: [2]f32 };
 const Step = struct { aim: Aim, left: bool = false, key: ?u8 = null };
 
 /// Runs `script` through both front ends, aiming at last frame's rects, with the select's
@@ -651,8 +593,8 @@ fn runScript(comptime n: usize, script: [n]Step) ![n]SelectState {
     for (script, &out) |st, *o| {
         in.pointer = switch (st.aim) {
             .at => |p| p,
-            .part => |name| blk: {
-                const r = last.rect(last.find(.hash(name)));
+            .part => |id| blk: {
+                const r = last.rect(last.find(id));
                 break :blk .{ (r.x0 + r.x1) * 0.5, (r.y0 + r.y1) * 0.5 };
             },
         };
@@ -664,7 +606,6 @@ fn runScript(comptime n: usize, script: [n]Step) ![n]SelectState {
         }
         last = (try h.frame(&in)).runtime.tree;
         try testing.expectEqual(h.app.shape, h.ui.signals.state.shape);
-        try testing.expectEqualStrings(shape_texts[h.app.shape.selected], h.ui.signals.state.shape_text);
         o.* = h.app.shape;
     }
     return out;
@@ -673,18 +614,18 @@ fn runScript(comptime n: usize, script: [n]Step) ![n]SelectState {
 test "Select: open, arrows, Enter, Escape and clicks in both front ends" {
     const k = popover.keys;
     const s = try runScript(13, .{
-        .{ .aim = .{ .part = "shape" }, .left = true },
-        .{ .aim = .{ .part = "shape" } }, // open on Circle
-        .{ .aim = .{ .part = "shape" }, .key = k.down }, // Square
-        .{ .aim = .{ .part = "shape" }, .key = k.down }, // Triangle
-        .{ .aim = .{ .part = "shape" }, .key = k.enter }, // chosen
-        .{ .aim = .{ .part = "shape" }, .left = true },
-        .{ .aim = .{ .part = "shape" } }, // open on Triangle
-        .{ .aim = .{ .part = "shape" }, .key = k.home }, // Circle highlighted
-        .{ .aim = .{ .part = "shape" }, .key = k.escape }, // closed, still Triangle
-        .{ .aim = .{ .part = "shape" }, .left = true },
-        .{ .aim = .{ .part = "shape" } }, // open
-        .{ .aim = .{ .part = "shape_square" } }, // the pointer reaches Square
+        .{ .aim = .{ .part = shape_id }, .left = true },
+        .{ .aim = .{ .part = shape_id } }, // open on Circle
+        .{ .aim = .{ .part = shape_id }, .key = k.down }, // Square
+        .{ .aim = .{ .part = shape_id }, .key = k.down }, // Triangle
+        .{ .aim = .{ .part = shape_id }, .key = k.enter }, // chosen
+        .{ .aim = .{ .part = shape_id }, .left = true },
+        .{ .aim = .{ .part = shape_id } }, // open on Triangle
+        .{ .aim = .{ .part = shape_id }, .key = k.home }, // Circle highlighted
+        .{ .aim = .{ .part = shape_id }, .key = k.escape }, // closed, still Triangle
+        .{ .aim = .{ .part = shape_id }, .left = true },
+        .{ .aim = .{ .part = shape_id } }, // open
+        .{ .aim = .{ .part = option(1) } }, // the pointer reaches Square
         .{ .aim = .{ .at = .{ 390, 290 } }, .left = true }, // press outside: closed
     });
     try testing.expect(s[1].menu.open and s[1].menu.active == 0);
@@ -705,28 +646,28 @@ test "Select: a combobox named by its caption, valued by its choice, with a list
     const t = try setState(h, .{ .selected = 1, .menu = .{ .open = true, .active = 2 } });
     const cp = &h.ui.tables.t;
     // The caption is the row before the button.
-    const caption = t.find(.from("shape")) - 1;
-    semantics(t, sem[0].begin(), "shape", shapes, h.app.shape, caption);
-    semantics(cp, sem[1].begin(), "shape", shapes, h.ui.signals.state.shape, caption);
+    const caption = t.find(shape_id) - 1;
+    semantics(t, sem[0].begin(), shape_id, shapes, h.app.shape, caption);
+    semantics(cp, sem[1].begin(), shape_id, shapes, h.ui.signals.state.shape, caption);
     const e = sem[0].finish(t, &h.ctx.texts[h.ctx.cur], h.ctx.strings[h.ctx.cur].buf);
     try testing.expect(popover.sameSemantics(e, sem[1].finish(cp, &h.ui.tables.tx, h.ui.tables.strings.buf)));
     const row = struct {
-        fn of(x: *const a11y.Export, tr: *const Tree, comptime id: []const u8) u32 {
-            return popover.exportRow(x, tr.find(.from(id)));
+        fn of(x: *const a11y.Export, tr: *const Tree, id: Id) u32 {
+            return popover.exportRow(x, tr.find(id));
         }
     }.of;
     const H = std.hash.Fnv1a_32;
-    const b = row(e, t, "shape");
+    const b = row(e, t, shape_id);
     try testing.expectEqual(@backingInt(a11y.Role.combobox), e.c.role[b]);
     try testing.expectEqual(H.hash("Shape"), e.c.name_hash[b]);
     try testing.expectEqual(@as(f32, 1), e.c.value[b]);
     try testing.expectEqual(a11y.State.bitsOf(.{ .expandable = true, .expanded = true }), e.c.state[b]);
-    try testing.expectEqual(@backingInt(a11y.Role.listbox), e.c.role[row(e, t, "shape_panel")]);
-    try testing.expectEqual(H.hash("Shape"), e.c.name_hash[row(e, t, "shape_panel")]);
-    try testing.expectEqual(@backingInt(a11y.Role.option), e.c.role[row(e, t, "shape_square")]);
-    try testing.expectEqual(H.hash("Square"), e.c.name_hash[row(e, t, "shape_square")]);
-    try testing.expectEqual(a11y.State.bitsOf(.{ .selected = true }), e.c.state[row(e, t, "shape_square")]);
-    try testing.expectEqual(@as(u8, 0), e.c.state[row(e, t, "shape_triangle")]);
+    try testing.expectEqual(@backingInt(a11y.Role.listbox), e.c.role[row(e, t, popover.partId(shape_id, .panel))]);
+    try testing.expectEqual(H.hash("Shape"), e.c.name_hash[row(e, t, popover.partId(shape_id, .panel))]);
+    try testing.expectEqual(@backingInt(a11y.Role.option), e.c.role[row(e, t, option(1))]);
+    try testing.expectEqual(H.hash("Square"), e.c.name_hash[row(e, t, option(1))]);
+    try testing.expectEqual(a11y.State.bitsOf(.{ .selected = true }), e.c.state[row(e, t, option(1))]);
+    try testing.expectEqual(@as(u8, 0), e.c.state[row(e, t, option(2))]);
 }
 
 /// The example page with the select as `ct.select` and `ct.list` in `base.ComptimeUi`, and,
@@ -744,9 +685,9 @@ fn CtPage(comptime groups: []const Group) type {
                 _ = f.open(.none, E.page_style);
                 _ = f.open(.none, E.toolbar_style);
                 _ = label_zig.label(f, &th, "Shape");
-                _ = button(f, &th, "shape", positional(3), &app.shape, &shape_texts);
+                _ = button(f, &th, .from("shape"), positional(3), &app.shape, &shape_texts);
                 f.close();
-                listGrouped(f, &th, "shape", positional(3), &app.shape, &shape_texts, groups);
+                listGrouped(f, &th, .from("shape"), positional(3), &app.shape, &shape_texts, groups);
                 f.close();
             }
         };
@@ -800,17 +741,24 @@ test "ct.list: group headers sit before their options in both front ends, and th
     _ = try h.frame(&in);
     const t = (try h.frame(&in)).runtime.tree;
     // Header "Round", option 0, header "Angular", option 1, option 2: 2 + 2 + 2 + 2 + 2 rows.
-    const panel = t.find(.from("shape_panel"));
+    const panel = t.find(popover.partId(shape_id, .panel));
     try testing.expectEqual(panel + 1 + 10, t.c.end[panel]);
-    try testing.expect(t.find(.from("shape_0")) == panel + 3);
+    try testing.expect(t.find(option(0)) == panel + 3);
 }
 
 test "checkSelect: the state field, the button's text and the options" {
-    try testing.expectEqual(null, comptime checkSelect(Default.State, shapes, "shape", "shape_text"));
+    const Full = struct {
+        shape: SelectState = .{},
+        shape_text: []const u8 = "",
+        circle: []const u8 = "",
+        square: []const u8 = "",
+        triangle: []const u8 = "",
+    };
+    try testing.expectEqual(null, comptime checkSelect(Full, shapes, "shape", "shape_text"));
     try testing.expectEqualStrings("select: field 'shape' must be a select.SelectState", comptime checkSelect(struct { shape: u8 }, shapes, "shape", "shape_text").?);
     try testing.expectEqualStrings("select: the button needs a string field 'shape_text'", comptime checkSelect(struct { shape: SelectState }, shapes, "shape", "shape_text").?);
-    try testing.expectEqualStrings("select: options are a flat list", comptime checkSelect(Default.State, .{ .items = &.{"circle"}, .sub_at = 0, .sub = &.{"square"} }, "shape", "shape_text").?);
-    try testing.expectEqualStrings("select: option 'hexagon' needs a string field of its name", comptime checkSelect(Default.State, .{ .items = &.{"hexagon"} }, "shape", "shape_text").?);
+    try testing.expectEqualStrings("select: options are a flat list", comptime checkSelect(Full, .{ .items = &.{"circle"}, .sub_at = 0, .sub = &.{"square"} }, "shape", "shape_text").?);
+    try testing.expectEqualStrings("select: option 'hexagon' needs a string field of its name", comptime checkSelect(Full, .{ .items = &.{"hexagon"} }, "shape", "shape_text").?);
 }
 
 test {

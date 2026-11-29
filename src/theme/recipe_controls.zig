@@ -497,21 +497,21 @@ pub fn link(f: *Frame, id: types.Id, text: []const u8, options: Options) style.E
     return control.response;
 }
 
-/// The button of select `name` (`select.button`) in the recipe's look (`model.select`); its
+/// The button of select `id` (`select.button`) in the recipe's look (`model.select`); its
 /// list is `select.list` or `listGrouped`, as for the theme select.
-pub fn select(f: *Frame, comptime name: []const u8, comptime def: menu_zig.Def, st: *select_zig.SelectState, texts: []const []const u8, options: Options) style.Error!types.Response {
+pub fn select(f: *Frame, id: types.Id, comptime def: menu_zig.Def, st: *select_zig.SelectState, texts: []const []const u8, options: Options) style.Error!types.Response {
     std.debug.assert(texts.len == def.items.len);
     try checkSemantics(f, options);
     const recipe = options.recipe orelse model.select;
     const inter = &f.ctx.inter;
     // Every response before anything is built, as `select.button` asks them.
-    const response = try policyResponse(f, .from(name), recipe, options, options.states);
-    var hits: menu_zig.Hits = .{ .toggle = response.clicked, .outside = inter.response(.from(popover_zig.partName(name, "scrim"))).pressed };
-    inline for (def.items, 0..) |o, k| hits.add(k, inter.response(.from(popover_zig.partName(name, o))));
+    const response = try policyResponse(f, id, recipe, options, options.states);
+    var hits: menu_zig.Hits = .{ .toggle = response.clicked, .outside = inter.response(popover_zig.partId(id, .scrim)).pressed };
+    inline for (0..def.items.len) |k| hits.add(k, inter.response(popover_zig.itemId(id, k)));
     st.* = select_zig.advance(def, st.*, hits, f.in.events);
     const states = statesFor(options.states, response, visibleFocus(f, options));
     var control = try resolvedControl(f, recipe, options, states);
-    control.node = f.open(.from(name), select_zig.valued(control.root.box, st.*));
+    control.node = f.open(id, select_zig.valued(control.root.box, st.*));
     _ = f.interact(control.node, .button);
     f.tree().c.role[control.node.ix()] = @backingInt(a11y_tree.Role.combobox);
     _ = label(f, &control, texts[st.selected]);

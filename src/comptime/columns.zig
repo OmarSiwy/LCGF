@@ -105,7 +105,7 @@ fn Element(comptime FT: type) type {
 /// Pushes `s` and its subtree under `parent` depth-first, as the front end's `open` / `leaf` /
 /// `close` would; `flatten.Flat` numbers rows the same way.
 fn pushAll(t: anytype, comptime s: Spec, parent: u32) void {
-    const id: Id = if (s.id) |name| .hash(name) else .none;
+    const id: Id = s.id_value orelse (if (s.id) |name| Id.hash(name) else .none);
     const i = t.push(parent, id, &s.style);
     inline for (s.children) |c| pushAll(t, c, i);
     t.seal(i);
