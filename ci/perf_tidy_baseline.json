@@ -1,7 +1,7 @@
 {
  "build.zig": {
   "function-too-long": 1,
-  "line-too-long": 331
+  "line-too-long": 322
  },
  "src/a11y/accesskit/bridge.zig": {
   "compound-assertion": 1,
@@ -122,7 +122,7 @@
   "line-too-long": 1
  },
  "src/comptime/compile_fail/empty_name_slider.zig": {
-  "line-too-long": 2
+  "line-too-long": 1
  },
  "src/comptime/compile_fail/label_two_sources.zig": {
   "line-too-long": 1
@@ -151,15 +151,14 @@
  },
  "src/comptime/events.zig": {
   "function-too-long": 1,
-  "inline-always-large": 1,
-  "line-too-long": 46,
+  "line-too-long": 44,
   "missing-assertion": 4,
   "recursion": 5,
   "swallowed-error": 1,
   "unbounded-loop": 1
  },
  "src/comptime/examples.zig": {
-  "line-too-long": 16
+  "line-too-long": 15
  },
  "src/comptime/feature_size_probe.zig": {
   "line-too-long": 2
@@ -182,11 +181,11 @@
   "function-too-long": 2,
   "inline-always-large": 2,
   "large-generic-function": 1,
-  "line-too-long": 58,
+  "line-too-long": 38,
   "missing-assertion": 3,
   "recursion": 8,
   "swallowed-error": 2,
-  "too-many-parameters": 5
+  "too-many-parameters": 3
  },
  "src/comptime/layout_bench.zig": {
   "function-too-long": 1,
@@ -231,9 +230,9 @@
   "line-too-long": 5
  },
  "src/comptime/spec.zig": {
-  "compound-assertion": 13,
+  "compound-assertion": 12,
   "inline-always-large": 1,
-  "line-too-long": 44,
+  "line-too-long": 36,
   "missing-assertion": 1,
   "recursion": 3
  },
@@ -245,7 +244,7 @@
   "too-many-parameters": 3
  },
  "src/comptime/validate.zig": {
-  "line-too-long": 18,
+  "line-too-long": 17,
   "missing-assertion": 2,
   "recursion": 2
  },
@@ -573,10 +572,10 @@
  "src/layout/grid.zig": {
   "compound-assertion": 2,
   "large-generic-function": 2,
-  "line-too-long": 41,
+  "line-too-long": 40,
   "member-accumulator": 1,
   "missing-assertion": 7,
-  "swallowed-error": 2,
+  "swallowed-error": 1,
   "too-many-parameters": 1,
   "unbounded-loop": 1
  },
@@ -585,7 +584,7 @@
   "missing-assertion": 2
  },
  "src/layout/incremental.zig": {
-  "compound-assertion": 2,
+  "compound-assertion": 1,
   "fixed-vector-width": 4,
   "function-too-long": 1,
   "line-too-long": 8,
@@ -595,7 +594,7 @@
   "compound-assertion": 4,
   "inline-always-large": 2,
   "large-generic-function": 3,
-  "line-too-long": 24,
+  "line-too-long": 22,
   "swallowed-error": 2
  },
  "src/layout/levels.zig": {
@@ -1056,7 +1055,7 @@
  "src/runtime/reuse.zig": {
   "fixed-vector-width": 3,
   "function-too-long": 1,
-  "line-too-long": 65,
+  "line-too-long": 64,
   "member-accumulator": 1,
   "missing-assertion": 9,
   "swallowed-error": 1,
@@ -1270,7 +1269,7 @@
   "missing-assertion": 1
  },
  "src/style/locale.zig": {
-  "line-too-long": 25,
+  "line-too-long": 22,
   "swallowed-error": 1
  },
  "src/style/paragraph.zig": {
@@ -1333,7 +1332,7 @@
   "line-too-long": 13
  },
  "src/text/fallback/fallback.zig": {
-  "line-too-long": 8,
+  "line-too-long": 7,
   "missing-assertion": 1
  },
  "src/text/fallback/fontconfig.zig": {
@@ -1437,7 +1436,7 @@
   "too-many-parameters": 1
  },
  "src/text/layout/stack.zig": {
-  "line-too-long": 32,
+  "line-too-long": 31,
   "missing-assertion": 1,
   "swallowed-error": 2,
   "too-many-parameters": 1
@@ -1514,7 +1513,7 @@
   "line-too-long": 16,
   "missing-assertion": 3,
   "print-in-loop": 1,
-  "swallowed-error": 3
+  "swallowed-error": 2
  },
  "src/text/unicode/bidi.zig": {
   "compound-assertion": 1,
@@ -1582,7 +1581,7 @@
   "bool-heavy-struct": 1,
   "function-too-long": 1,
   "large-generic-function": 2,
-  "line-too-long": 65,
+  "line-too-long": 64,
   "missing-assertion": 11,
   "too-many-parameters": 2
  },
@@ -1635,13 +1634,13 @@
  },
  "src/widgets/base.zig": {
   "bool-parameters": 1,
-  "function-too-long": 3,
+  "function-too-long": 2,
   "inline-always-large": 1,
   "large-generic-function": 1,
-  "line-too-long": 140,
+  "line-too-long": 126,
   "missing-assertion": 2,
   "recursion": 16,
-  "swallowed-error": 4
+  "swallowed-error": 2
  },
  "src/widgets/breadcrumb.zig": {
   "line-too-long": 16,
@@ -1649,7 +1648,7 @@
  },
  "src/widgets/button.zig": {
   "bool-parameters": 1,
-  "line-too-long": 28
+  "line-too-long": 27
  },
  "src/widgets/card.zig": {
   "line-too-long": 10
@@ -1672,27 +1671,25 @@
  "src/widgets/combobox.zig": {
   "bool-heavy-struct": 2,
   "bool-parameters": 1,
-  "line-too-long": 41,
-  "missing-assertion": 2,
+  "line-too-long": 19,
+  "missing-assertion": 1,
   "unbounded-loop": 1
  },
  "src/widgets/contextmenu.zig": {
-  "line-too-long": 34,
-  "missing-assertion": 1,
-  "too-many-parameters": 2
+  "line-too-long": 9,
+  "missing-assertion": 1
  },
  "src/widgets/datepicker.zig": {
   "bool-heavy-struct": 1,
   "large-generic-function": 1,
-  "line-too-long": 31,
+  "line-too-long": 15,
   "missing-assertion": 2,
   "swallowed-error": 2
  },
  "src/widgets/dialog.zig": {
   "bool-heavy-struct": 2,
-  "line-too-long": 36,
-  "missing-assertion": 2,
-  "too-many-parameters": 1
+  "line-too-long": 7,
+  "missing-assertion": 2
  },
  "src/widgets/dock.zig": {
   "bool-heavy-struct": 1,
@@ -1711,11 +1708,10 @@
   "missing-assertion": 1
  },
  "src/widgets/keys.zig": {
-  "line-too-long": 4
+  "line-too-long": 2
  },
  "src/widgets/kit.zig": {
   "line-too-long": 5,
-  "missing-assertion": 1,
   "swallowed-error": 1
  },
  "src/widgets/label.zig": {
@@ -1727,7 +1723,7 @@
  },
  "src/widgets/list.zig": {
   "bool-parameters": 1,
-  "line-too-long": 28,
+  "line-too-long": 26,
   "missing-assertion": 2,
   "recursion": 2,
   "too-many-parameters": 1
@@ -1740,7 +1736,7 @@
  "src/widgets/menubar.zig": {
   "bool-parameters": 1,
   "line-too-long": 73,
-  "missing-assertion": 7,
+  "missing-assertion": 5,
   "too-many-parameters": 4
  },
  "src/widgets/number.zig": {
@@ -1751,10 +1747,7 @@
  },
  "src/widgets/popover.zig": {
   "bool-parameters": 1,
-  "function-too-long": 1,
-  "line-too-long": 48,
-  "missing-assertion": 2,
-  "recursion": 3
+  "line-too-long": 33
  },
  "src/widgets/progress.zig": {
   "line-too-long": 8
@@ -1766,7 +1759,7 @@
  "src/widgets/range.zig": {
   "bool-parameters": 1,
   "line-too-long": 26,
-  "missing-assertion": 2,
+  "missing-assertion": 1,
   "too-many-parameters": 1
  },
  "src/widgets/records.zig": {
@@ -1791,7 +1784,7 @@
  },
  "src/widgets/select.zig": {
   "bool-parameters": 2,
-  "line-too-long": 58,
+  "line-too-long": 53,
   "missing-assertion": 2,
   "too-many-parameters": 3
  },
@@ -1804,7 +1797,7 @@
   "too-many-parameters": 1
  },
  "src/widgets/spacer.zig": {
-  "line-too-long": 7
+  "line-too-long": 5
  },
  "src/widgets/spinner.zig": {
   "line-too-long": 6
@@ -1825,7 +1818,7 @@
   "bool-parameters": 3,
   "large-generic-function": 1,
   "line-too-long": 35,
-  "missing-assertion": 4,
+  "missing-assertion": 3,
   "too-many-parameters": 3
  },
  "src/widgets/tabs.zig": {
@@ -1848,7 +1841,7 @@
  },
  "src/widgets/toast.zig": {
   "bool-parameters": 1,
-  "line-too-long": 20
+  "line-too-long": 11
  },
  "src/widgets/toggle.zig": {
   "bool-heavy-struct": 2,
@@ -1856,12 +1849,12 @@
  },
  "src/widgets/toolbar.zig": {
   "compound-assertion": 1,
-  "line-too-long": 30,
+  "line-too-long": 29,
   "too-many-parameters": 1
  },
  "src/widgets/tooltip.zig": {
   "bool-parameters": 1,
-  "line-too-long": 29,
+  "line-too-long": 14,
   "too-many-parameters": 1
  },
  "src/widgets/tree.zig": {
@@ -1874,7 +1867,7 @@
  "src/widgets/vlist.zig": {
   "large-generic-function": 1,
   "line-too-long": 32,
-  "missing-assertion": 2,
+  "missing-assertion": 1,
   "too-many-parameters": 2
  }
 }

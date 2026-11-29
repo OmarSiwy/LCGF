@@ -25,6 +25,58 @@ A job's header lines choose how it runs: `# shell: <name>` the Nix dev shell (`g
 wgpu-py on lavapipe, Xvfb, weston and Wine), `# all: no` leaves it out of `ci/run.sh all`, and
 `# runner: windows|macos` the GitHub runner (default ubuntu).
 
+### The edit loop
+
+Debug builds are for editing; never quote one as a performance result. The steps below change nothing
+about what `zig build test` and the CI jobs run.
+
+| Command | What it does |
+|---|---|
+| `zig build check` | The compiler's analysis of the tests, `lcgf_app` (Linux), the text service and `lcgf_render`, with no code generation or link (each is a `Compile` whose binary nobody asks for, so Zig passes `-fno-emit-bin`). Comptime errors show here; runtime failures do not. |
+| `zig build test-<area> [-Dtest-filter=NAME]` | One area's tests: `core` (core, interact, style, anim, assets, i18n and the files in `src/`), `layout`, `draw`, `text`, `widgets`, `runtime` (runtime, a11y, devtools), `render`, `shell` (shell, embedded), `comptime`, `theme`, `app` (app, example). `zig build test-areas` runs all eleven. |
+| `zig build test -Dtest-filter=NAME` | The tests whose name contains NAME, in every test binary `test` builds. Test names start with the file's path (`widgets.button.test.x`). |
+| `zig build test-widgets --watch -fincremental --debounce 100` | Rebuild after each save in one compiler process. `-fincremental` pays only with `--watch` (the compiler stays alive between builds); keep both out of CI. |
+| `ci/run.sh release` | The release gates in one job (outside `all`): `release-safe`, `release-fast`, `lanes-1`, `lanes-2`, `lanes-16`, `census-src` and `zig build size`. Not a build step: `-Doptimize` and `-Dlanes` are fixed per `zig build` invocation. |
+| `zig build precommit` | `check`, `test` and `lint` (which includes `fmt`): what to pass before a commit. |
+
+How the areas work: every test is named after its file, and a test that a filter does not match is not
+analysed or compiled, so `test-widgets` compiles and runs the widgets' tests alone (one filter per file,
+`widgets.button.`, written by `build.zig` from `src/`). Unnamed `test {}` blocks (the `refAllDecls` ones, 65
+of them) match every filter and run in each area. `test` stays the one binary of everything: Zig runs the tests of
+every file a root loads, so separate roots would each load, and run, the tests of what they import. The file
+loads are the same for every area, so an edit in any file rebuilds every area binary; the saving is that each one
+compiles only its own tests. `ci/test_coverage.py` (in `zig build lint`) fails when a file with tests is reachable from
+no root of `build.zig`, when a directory of `src/` belongs to no area (or two), and when one file's filter would
+match another area's files.
+
+There is no `-Ddev` flag: the self-hosted backend is already the Debug default on x86_64 Linux (measured: the binary is
+byte-identical with `-fno-llvm`), so the loop above is the dev profile. Keep `--watch` and `-fincremental` out of
+every CI job and gate: the branch census and the size gates measure the default backend.
+
+`zig build lint` runs `ci/perf_tidy_gate.py`, which leaves a stamp in the local cache keyed on the bytes of the
+sources, the linter and the baseline and answers "cached" at once when they are unchanged. `fmt` skips `zig-pkg/`
+and `.zig-cache/`.
+
+`lcgf_app`'s test run (`app-test`, and `test` on Linux) caches like any other when `LCGF_X11_TEST_DISPLAY` is not
+set (the tests that need a server skip), and runs every time when it is. `build.zig` reads that variable while
+configuring, which the configuration cache cannot see, so `build.zig` turns the configuration cache off (about 60 ms
+per `zig build`).
+
+### Fetching
+
+`build.zig.zon` pins 21 packages; a plain `zig build` or `zig build test` fetches `ucd` and `vulkan_headers` only
+(77 MB). Each lazy package is fetched when a step that uses it is in the run: `vs-clay`, `vs-imgui`, `vs-lvgl` and
+`vs-resize-adapters`, `harfbuzz`, `i18n-cldr`, `accesskit*`, and the Vulkan steps (`lazyFor` in `build.zig`). `zig build --fetch`
+still fetches everything (about 1.4 GB, with the wgpu archives).
+
+### The build cache
+
+Zig never collects `o/`: every edit of `src/` leaves a Debug test binary of about 0.5 GB behind, per checkout. Keep
+a checkout's cache in one place (`ZIG_LOCAL_CACHE_DIR=/tmp/lcgf-<branch>` or the default `.zig-cache`) so that
+`rm -rf` of it is the whole cleanup when the branch merges. `ci/gc.sh [--dry-run] [--days N] [--min-mb M] [DIR]`
+removes the `o/` entries holding a big file unread for N days and, with them, every manifest in `h/` (a manifest
+whose output is gone fails the next build rather than missing). Run it with `--dry-run` first.
+
 ## 2. Branch census
 
 ```sh

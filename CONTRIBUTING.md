@@ -16,10 +16,10 @@ Without Nix, install Zig 0.18.0-dev.1151+8dfb7a7cc exactly (ziglang.org/builds);
   two unrelated things, it is two commits.
 - **Every commit builds and passes its tests.** Before committing:
   ```
-  zig build test
-  zig build fmt
-  zig build lint
+  zig build precommit      # check, test and lint (lint includes fmt)
   ```
+  While editing, `zig build check` is the quickest compile and `zig build test-<area>` runs one area's tests
+  (`docs/CHECKS.md`, "The edit loop").
   No "fix the build" follow-ups. A history in which every commit is green is what makes
   `git bisect` and reverting one commit safe.
 - Compress after the second use: duplicate once, extract when a second caller appears

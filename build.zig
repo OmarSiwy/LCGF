@@ -11,6 +11,10 @@ pub fn build(b: *std.Build) void {
     options.addOption(?u32, "lanes", b.option(u32, "lanes", "SIMD lanes per vector (default: the target's)"));
 
     options.addOption(bool, "fixed_point", b.option(bool, "fixed-point", "Embedded panel coordinates in signed Q12.4") orelse false);
+    // The edit loop (docs/CHECKS.md, "The edit loop"): `-Dtest-filter` runs the tests whose name
+    // contains the string. It does not belong in a CI job: the gates run every test.
+    const test_filter = b.option([]const u8, "test-filter", "Run only the tests whose name contains this (zig build test-widgets -Dtest-filter=button)");
+    const user_filters: []const []const u8 = if (test_filter) |f| b.dupeStrings(&.{f}) else &.{};
 
     // The package root. Every lane exports its file from here, so one module sees them all.
     const lcgf = b.addModule("lcgf", .{
@@ -19,6 +23,9 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     lcgf.addOptions("build_options", options);
+    // What most modules below are made from: a root file over `lcgf`, for this target and mode.
+    const here: Over = .{ .target = target, .optimize = optimize, .lcgf = lcgf };
+    const here_libc: Over = .{ .target = target, .optimize = optimize, .lcgf = lcgf, .libc = true };
 
     // Unicode property tables, generated on the host from the UCD files (src/text/unicode/gen.zig).
     const ucd_gen = b.addRunArtifact(b.addExecutable(.{ .name = "ucd-gen", .root_module = b.createModule(.{
@@ -42,30 +49,12 @@ pub fn build(b: *std.Build) void {
     // The wgpu-native back end (src/render/wgpu/native.zig): outside the tiers, a module of its
     // own over lcgf. wgpu-native's release archive for the target (build.zig.zon, lazy), its
     // headers translated here (@cImport is gone), its static library linked.
-    const wgpu_tests = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/wgpu/native.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const wgpu_tests = lcgfTest(b, "src/render/wgpu/native.zig", here_libc);
     // Draws the render conformance scenes as PNGs (src/render/wgpu/play.zig).
-    const wgpu_play = b.addExecutable(.{ .name = "wgpu-play", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/wgpu/play.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const wgpu_play = lcgfExe(b, "wgpu-play", "src/render/wgpu/play.zig", here_libc);
     // The wgpu side of the Vulkan back end's probe (src/render/vk/probe_wgpu.zig), over the
     // wgpu back end's native.zig as a module.
-    const vk_probe_wgpu = b.addExecutable(.{ .name = "vk-probe-wgpu", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/vk/probe_wgpu.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const vk_probe_wgpu = lcgfExe(b, "vk-probe-wgpu", "src/render/vk/probe_wgpu.zig", here_libc);
     const wgpu_native_mod = b.createModule(.{
         .root_source_file = b.path("src/render/wgpu/native.zig"),
         .target = target,
@@ -199,12 +188,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/example/font.zig"),
         .imports = &.{.{ .name = "lcgf", .module = lcgf }},
     });
-    const styling_gallery = b.addExecutable(.{ .name = "styling-gallery", .root_module = b.createModule(.{
-        .root_source_file = b.path("examples/styling/main.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ .{ .name = "lcgf", .module = lcgf }, .{ .name = "gallery_font", .module = gallery_font } },
-    }) });
+    const styling_gallery = lcgfExe(b, "styling-gallery", "examples/styling/main.zig", .{ .target = target, .optimize = optimize, .lcgf = lcgf, .with = &.{.{ .name = "gallery_font", .module = gallery_font }} });
     const render_gallery = b.addRunArtifact(styling_gallery);
     render_gallery.addArg(b.option([]const u8, "gallery-output", "Styling gallery PNG path") orelse "styling-gallery.png");
     b.step("styling-gallery", "Render the portable styling gallery as a PNG (-Dgallery-output=path)").dependOn(&render_gallery.step);
@@ -214,50 +198,51 @@ pub fn build(b: *std.Build) void {
     token_check.has_side_effects = true;
     styling_check.dependOn(&token_check.step);
 
-    const tests = b.addTest(.{ .root_module = lcgf });
+    const tests = b.addTest(.{ .root_module = lcgf, .filters = user_filters });
     const test_step = b.step("test", "Run all tests");
+    // The edit loop: analysis only. A `Compile` whose binary nobody asks for gets -fno-emit-bin, so
+    // these run the compiler's semantic analysis of the tests, lcgf_app and lcgf_render and stop
+    // before code generation and linking. (`test-build` shares its binary with `test`, so it links.)
+    const check = b.step("check", "Analyse the tests, lcgf_app and lcgf_render without code generation (the quickest compile)");
+    check.dependOn(&b.addTest(.{ .root_module = lcgf }).step);
     test_step.dependOn(&b.addRunArtifact(tests).step);
+    // One area of src/ at a time, for the edit loop. Every test is named after its file (`widgets.button.test.x`),
+    // and the tests of a filtered `Compile` that do not match are not analysed or compiled, so
+    // `zig build test-widgets` compiles and runs the widgets' tests alone. `test` stays the one binary
+    // of everything: separate roots would each load the files they import, whose tests then run in
+    // every binary, and the unnamed `test {}` blocks (refAllDecls) run under any filter. A filter
+    // matches a substring, so `text.` also takes `app.text.`: ci/test_coverage.py lists such overlaps.
+    // The areas below must name every directory of src/ once (the same script checks it).
+    const test_areas_step = b.step("test-areas", "Run every area's tests (test-core, test-layout, ...), the unnamed ones in each: the area names partition src/");
+    for (test_areas) |area| {
+        const area_tests = b.addTest(.{
+            .name = b.fmt("test-{s}", .{area.name}),
+            .root_module = lcgf,
+            .filters = if (test_filter != null) user_filters else areaFilters(b, area),
+        });
+        const run = b.addRunArtifact(area_tests);
+        b.step(b.fmt("test-{s}", .{area.name}), b.fmt("Run the tests of src/{{{s}}} only (-Dtest-filter=NAME for one)", .{std.mem.join(b.allocator, ",", area.dirs) catch @panic("OOM")})).dependOn(&run.step);
+        test_areas_step.dependOn(&run.step);
+    }
     // For targets this machine cannot run (ci/run.sh cross).
     b.step("test-build", "Compile the tests without running them").dependOn(&tests.step);
     // The Unicode conformance files (src/text/unicode/conformance.zig): seconds, so not in `test`.
-    const conformance = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/text/unicode/conformance.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const conformance = lcgfTest(b, "src/text/unicode/conformance.zig", here);
     for ([_][]const u8{ "auxiliary/GraphemeBreakTest", "auxiliary/WordBreakTest", "auxiliary/LineBreakTest", "BidiTest", "BidiCharacterTest", "Scripts" }) |f|
         conformance.root_module.addAnonymousImport(b.fmt("{s}.txt", .{std.fs.path.basename(f)}), .{ .root_source_file = ucd.path(b.fmt("{s}.txt", .{f})) });
-    b.step("conformance", "Run the Unicode conformance files").dependOn(&b.addRunArtifact(conformance).step);
+    runStep(b, "conformance", "Run the Unicode conformance files", conformance, false);
     // Lines laid out and reordered for display against BidiCharacterTest (src/text/layout/conformance.zig).
-    const text_conformance = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/text/layout/conformance.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const text_conformance = lcgfTest(b, "src/text/layout/conformance.zig", here);
     text_conformance.root_module.addAnonymousImport("BidiCharacterTest.txt", .{ .root_source_file = ucd.path("BidiCharacterTest.txt") });
-    b.step("text-conformance", "Lay out and reorder BidiCharacterTest lines").dependOn(&b.addRunArtifact(text_conformance).step);
+    runStep(b, "text-conformance", "Lay out and reorder BidiCharacterTest lines", text_conformance, false);
 
     // The package root built ReleaseFast, for the branch census and the benchmark.
-    const lcgf_fast = b.createModule(.{ .root_source_file = b.path("src/lcgf.zig"), .target = target, .optimize = .ReleaseFast });
-    lcgf_fast.addOptions("build_options", options);
-    // The data scene's text fields segment text (bench/scenes/data.zig).
-    lcgf_fast.addAnonymousImport("unicode_tables", .{ .root_source_file = ucd_tables });
-    const census_probe = b.addObject(.{ .name = "census_src", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/census_probes.zig"),
-        .target = target,
-        .optimize = .ReleaseFast,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf_fast }},
-    }) });
+    const lcgf_fast = lcgfFor(b, target, .ReleaseFast, options, ucd_tables);
+    const fast: Over = .{ .target = target, .optimize = .ReleaseFast, .lcgf = lcgf_fast };
+    const census_probe = lcgfObj(b, "census_src", "src/census_probes.zig", fast);
     // Separate format objects preserve the actual shader loops under each probe
     // symbol: LLVM can otherwise merge cross-format bodies into uncounted helpers.
-    const census_alpha8_probe = b.addObject(.{ .name = "census_alpha8", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/sw/census_probe_alpha8.zig"),
-        .target = target,
-        .optimize = .ReleaseFast,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf_fast }},
-    }) });
+    const census_alpha8_probe = lcgfObj(b, "census_alpha8", "src/render/sw/census_probe_alpha8.zig", fast);
     const census_step = b.step("census-src-obj", "Emit census_src.o and census_alpha8.o for independent branch censuses");
     census_step.dependOn(&b.addInstallFile(census_probe.getEmittedBin(), "census_src.o").step);
     census_step.dependOn(&b.addInstallFile(census_alpha8_probe.getEmittedBin(), "census_alpha8.o").step);
@@ -274,44 +259,24 @@ pub fn build(b: *std.Build) void {
         },
     });
     draw_dump_mod.addAnonymousImport("layout.ttf", .{ .root_source_file = b.path("src/text/layout/testdata/layout.ttf") });
-    const draw_dump = b.addRunArtifact(b.addExecutable(.{ .name = "draw-dump", .root_module = draw_dump_mod }));
-    draw_dump.addPassthruArgs();
-    b.step("draw-dump", "Dump a draw-feature scene: -- <scene> <dir>").dependOn(&draw_dump.step);
+    runStep(b, "draw-dump", "Dump a draw-feature scene: -- <scene> <dir>", b.addExecutable(.{ .name = "draw-dump", .root_module = draw_dump_mod }), true);
 
     // tools/golden/: dumps a reference-widget frame for tools/golden/gpu.py (ci/run.sh widget-golden).
-    const widget_dump = b.addRunArtifact(b.addExecutable(.{ .name = "widget-dump", .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/golden/widgets.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) }));
-    widget_dump.addPassthruArgs();
-    b.step("widget-dump", "Dump a reference-widget frame: -- <frame> <dir>").dependOn(&widget_dump.step);
+    runStep(b, "widget-dump", "Dump a reference-widget frame: -- <frame> <dir>", lcgfExe(b, "widget-dump", "tools/golden/widgets.zig", here), true);
 
     // The benchmark and comparison harnesses drive the production runtime.
     const src_scenes_root = b.path("bench/scenes/scenes.zig");
     const bench_src_ui = b.createModule(.{ .root_source_file = b.path("bench/micro/src_ui.zig"), .imports = &.{.{ .name = "lcgf", .module = lcgf_fast }} });
     const bench_src_scenes = b.createModule(.{ .root_source_file = src_scenes_root, .imports = &.{.{ .name = "ui", .module = bench_src_ui }} });
-    const bench = b.addExecutable(.{ .name = "bench", .root_module = b.createModule(.{
-        .root_source_file = b.path("bench/micro/bench.zig"),
-        .target = target,
-        .optimize = .ReleaseFast,
-        .imports = &.{ .{ .name = "lcgf", .module = lcgf_fast }, .{ .name = "scenes", .module = bench_src_scenes } },
-    }) });
+    const bench = lcgfExe(b, "bench", "bench/micro/bench.zig", .{ .target = target, .optimize = .ReleaseFast, .lcgf = lcgf_fast, .with = &.{.{ .name = "scenes", .module = bench_src_scenes }} });
     const bench_run = b.addRunArtifact(bench);
     bench_run.addPassthruArgs();
     b.step("bench", "Run the frame benchmark (Linux)").dependOn(&bench_run.step);
     // The software renderer over whole frames and isolated quad kinds (bench/micro/swbench.zig).
-    const swbench = b.addExecutable(.{ .name = "swbench", .root_module = b.createModule(.{
-        .root_source_file = b.path("bench/micro/swbench.zig"),
-        .target = target,
-        .optimize = .ReleaseFast,
-        .imports = &.{ .{ .name = "lcgf", .module = lcgf_fast }, .{ .name = "scenes", .module = bench_src_scenes } },
-    }) });
+    const swbench = lcgfExe(b, "swbench", "bench/micro/swbench.zig", .{ .target = target, .optimize = .ReleaseFast, .lcgf = lcgf_fast, .with = &.{.{ .name = "scenes", .module = bench_src_scenes }} });
     const swbench_run = b.addRunArtifact(swbench);
     swbench_run.addPassthruArgs();
     b.step("swbench", "Run the software renderer benchmark (Linux)").dependOn(&swbench_run.step);
-    b.step("swbench-build", "Build zig-out/bin/swbench").dependOn(&b.addInstallArtifact(swbench, .{}).step);
     // The window layer's text service over 300 runs (bench/micro/apptext.zig).
     const apptext_mod = b.createModule(.{
         .root_source_file = b.path("bench/micro/apptext.zig"),
@@ -341,34 +306,16 @@ pub fn build(b: *std.Build) void {
     const canvastext_run = b.addRunArtifact(canvastext);
     b.step("canvas-text-bench", "Measure canvas label candidates under zoom (Linux)").dependOn(&canvastext_run.step);
     // The canvas batch in software: 100k primitives panned and zoomed (bench/micro/canvasbench.zig).
-    const canvasbench = b.addExecutable(.{ .name = "canvasbench", .root_module = b.createModule(.{
-        .root_source_file = b.path("bench/micro/canvasbench.zig"),
-        .target = target,
-        .optimize = .ReleaseFast,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf_fast }},
-    }) });
-    b.step("canvasbench-build", "Build zig-out/bin/canvasbench (the canvas benchmark, Linux)").dependOn(&b.addInstallArtifact(canvasbench, .{}).step);
+    const canvasbench = lcgfExe(b, "canvasbench", "bench/micro/canvasbench.zig", fast);
+    installStep(b, "canvasbench-build", "Build zig-out/bin/canvasbench (the canvas benchmark, Linux)", canvasbench);
     const probe = b.addSystemCommand(&.{ "python3", "bench/micro/probe.py", "--" });
     probe.addArtifactArg(bench);
     probe.addArg("--idle");
     b.step("probe", "Print resident memory and idle wake-ups after one frame (Linux)").dependOn(&probe.step);
-    const styling_bench = b.addRunArtifact(b.addExecutable(.{ .name = "styling-bench", .root_module = b.createModule(.{
-        .root_source_file = b.path("examples/styling/bench.zig"),
-        .target = target,
-        .optimize = .ReleaseFast,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf_fast }},
-    }) }));
-    styling_bench.addPassthruArgs();
-    b.step("styling-bench", "Measure five styling workloads in software (Linux; -- output.json)").dependOn(&styling_bench.step);
+    runStep(b, "styling-bench", "Measure five styling workloads in software (Linux; -- output.json)", lcgfExe(b, "styling-bench", "examples/styling/bench.zig", fast), true);
 
     // Input-to-photon latency of the example in the headless shell (bench/gates/latency.zig).
-    const gates_latency = b.addRunArtifact(b.addExecutable(.{ .name = "gates-latency", .root_module = b.createModule(.{
-        .root_source_file = b.path("bench/gates/latency.zig"),
-        .target = target,
-        .optimize = .ReleaseFast,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf_fast }},
-    }) }));
-    b.step("gates-latency", "Print input-to-photon latency of the example, headless (bench/gates/)").dependOn(&gates_latency.step);
+    runStep(b, "gates-latency", "Print input-to-photon latency of the example, headless (bench/gates/)", lcgfExe(b, "gates-latency", "bench/gates/latency.zig", fast), false);
 
     // Section sizes of the software frame dumper and benchmark (ReleaseSmall, ELF64).
     const size_tool = b.addExecutable(.{ .name = "size", .root_module = b.createModule(.{
@@ -376,9 +323,7 @@ pub fn build(b: *std.Build) void {
         .target = b.graph.host,
     }) });
     const size_run = b.addRunArtifact(size_tool);
-    const lcgf_small = b.createModule(.{ .root_source_file = b.path("src/lcgf.zig"), .target = target, .optimize = .ReleaseSmall });
-    lcgf_small.addOptions("build_options", options);
-    lcgf_small.addAnonymousImport("unicode_tables", .{ .root_source_file = ucd_tables });
+    const lcgf_small = lcgfFor(b, target, .ReleaseSmall, options, ucd_tables);
     const small_src_ui = b.createModule(.{ .root_source_file = b.path("bench/micro/src_ui.zig"), .imports = &.{.{ .name = "lcgf", .module = lcgf_small }} });
     const small_src_scenes = b.createModule(.{ .root_source_file = src_scenes_root, .imports = &.{.{ .name = "ui", .module = small_src_ui }} });
     // The reference row of docs/perf/vs.md: bench/vs/lcgf/, harness.h's driver over LCGF's
@@ -409,20 +354,21 @@ pub fn build(b: *std.Build) void {
         }) });
         size_run.addArtifactArg(exe);
         if (std.mem.eql(u8, ex[0], "golden-dump")) {
-            b.step("golden-dump", "Build the production GPU pixel-check fixture").dependOn(&b.addInstallArtifact(exe, .{}).step);
+            installStep(b, "golden-dump", "Build the production GPU pixel-check fixture", exe);
         }
     }
     b.step("size", "Print text, rodata, data and bss of each example (Linux)").dependOn(&size_run.step);
-    const size_tests = b.addTest(.{ .root_module = size_tool.root_module });
+    const size_tests = b.addTest(.{ .root_module = size_tool.root_module, .filters = user_filters });
     test_step.dependOn(&b.addRunArtifact(size_tests).step);
 
     // Competitor harnesses (bench/vs/, docs/perf/vs.md, ci/jobs/vs-*.sh): `zig build vs-NAME`
     // installs zig-out/bin/vs-NAME (ReleaseFast, timed), vs-NAME-small (ReleaseSmall, sized) and
-    // the size tool. Each framework is a lazy dependency, fetched only for its own step.
+    // the size tool. Each framework is a lazy dependency, fetched only when its own step (or the
+    // resize adapters) is in the run (lazyFor).
     const resize_adapters = b.step("vs-resize-adapters", "Build the native comparison adapters for bench/vs/window-resize/build.sh");
     const vs_clay = b.step("vs-clay", "Build the Clay comparison harness (bench/vs/clay/)");
     vs_clay.dependOn(&b.addInstallArtifact(size_tool, .{}).step);
-    if (b.lazyDependency("clay", .{})) |clay| {
+    if (lazyFor(b, &.{ vs_clay, resize_adapters }, "clay")) |clay| {
         const adapter = resizeAdapter(b, resize_adapters, target, "clay", false);
         adapter.addCSourceFile(.{ .file = b.path("bench/vs/window-resize/clay.c"), .flags = &.{"-std=gnu99"} });
         adapter.addIncludePath(clay.path(""));
@@ -451,7 +397,7 @@ pub fn build(b: *std.Build) void {
     }
     const vs_imgui = b.step("vs-imgui", "Build the Dear ImGui comparison harness (bench/vs/imgui/)");
     vs_imgui.dependOn(&b.addInstallArtifact(size_tool, .{}).step);
-    if (b.lazyDependency("imgui", .{})) |imgui| {
+    if (lazyFor(b, &.{ vs_imgui, resize_adapters }, "imgui")) |imgui| {
         const imgui_sources: []const []const u8 = &.{ "imgui.cpp", "imgui_draw.cpp", "imgui_widgets.cpp", "imgui_tables.cpp", "backends/imgui_impl_null.cpp" };
         const adapter = resizeAdapter(b, resize_adapters, target, "imgui", true);
         adapter.addCSourceFile(.{ .file = b.path("bench/vs/window-resize/imgui.cpp"), .flags = &.{"-std=c++17"} });
@@ -469,7 +415,7 @@ pub fn build(b: *std.Build) void {
     }
     const vs_lvgl = b.step("vs-lvgl", "Build the LVGL comparison harness (bench/vs/lvgl/)");
     vs_lvgl.dependOn(&b.addInstallArtifact(size_tool, .{}).step);
-    if (b.lazyDependency("lvgl", .{})) |lvgl| {
+    if (lazyFor(b, &.{ vs_lvgl, resize_adapters }, "lvgl")) |lvgl| {
         // LVGL's defaults (LV_CONF_SKIP, no lv_conf.h) plus: 32-bit colour, Montserrat 20 for the
         // headings, and the C library's malloc instead of LVGL's fixed 64 KiB pool.
         const flags: []const []const u8 = &.{ "-std=gnu99", "-DLV_CONF_SKIP", "-DLV_COLOR_DEPTH=32", "-DLV_FONT_MONTSERRAT_20=1", "-DLV_USE_STDLIB_MALLOC=LV_STDLIB_CLIB", "-DLV_USE_STDLIB_STRING=LV_STDLIB_CLIB", "-DLV_USE_STDLIB_SPRINTF=LV_STDLIB_CLIB" };
@@ -489,30 +435,15 @@ pub fn build(b: *std.Build) void {
     }
 
     // Conformance scenes as files for a real GPU (src/render/conformance/, ci/run.sh conformance).
-    const conformance_dump = b.addExecutable(.{ .name = "conformance-dump", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/conformance/dump.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
-    b.step("conformance-dump", "Build zig-out/bin/conformance-dump (writes the render conformance scenes)").dependOn(&b.addInstallArtifact(conformance_dump, .{}).step);
+    const conformance_dump = lcgfExe(b, "conformance-dump", "src/render/conformance/dump.zig", here);
+    installStep(b, "conformance-dump", "Build zig-out/bin/conformance-dump (writes the render conformance scenes)", conformance_dump);
     // The software renderer drawing a dumped frame as a PNG (src/render/sw/play.zig, ci/run.sh sw-golden).
-    const sw_play = b.addExecutable(.{ .name = "sw-play", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/sw/play.zig"),
-        .target = target,
-        .optimize = .ReleaseFast,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf_fast }},
-    }) });
-    b.step("sw-play", "Build zig-out/bin/sw-play (draws a dumped frame in software)").dependOn(&b.addInstallArtifact(sw_play, .{}).step);
+    const sw_play = lcgfExe(b, "sw-play", "src/render/sw/play.zig", fast);
+    installStep(b, "sw-play", "Build zig-out/bin/sw-play (draws a dumped frame in software)", sw_play);
 
     // Every shader variant as files for a real GPU to validate (src/render/shaders/, ci/run.sh shaders).
-    const shaders_dump = b.addExecutable(.{ .name = "shaders-dump", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/shaders/dump.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
-    b.step("shaders-dump", "Build zig-out/bin/shaders-dump (writes every shader variant)").dependOn(&b.addInstallArtifact(shaders_dump, .{}).step);
+    const shaders_dump = lcgfExe(b, "shaders-dump", "src/render/shaders/dump.zig", here);
+    installStep(b, "shaders-dump", "Build zig-out/bin/shaders-dump (writes every shader variant)", shaders_dump);
 
     // Fuzz the production frame, layout and hit-test paths.
     const fuzz_mod = b.createModule(.{
@@ -522,64 +453,23 @@ pub fn build(b: *std.Build) void {
         .imports = &.{.{ .name = "lcgf", .module = lcgf }},
     });
     const fuzz_tests = b.addTest(.{ .root_module = fuzz_mod });
-    b.step("fuzz", "Run the fuzz tests (add --fuzz=N to fuzz)").dependOn(&b.addRunArtifact(fuzz_tests).step);
-    const fuzz_run = b.addRunArtifact(b.addExecutable(.{ .name = "fuzz", .root_module = fuzz_mod }));
-    fuzz_run.addPassthruArgs();
-    b.step("fuzz-run", "Fuzz for a time: -- [seconds] [seed] [first]").dependOn(&fuzz_run.step);
+    runStep(b, "fuzz", "Run the fuzz tests (add --fuzz=N to fuzz)", fuzz_tests, false);
+    runStep(b, "fuzz-run", "Fuzz for a time: -- [seconds] [seed] [first]", b.addExecutable(.{ .name = "fuzz", .root_module = fuzz_mod }), true);
 
     // Object whose exported functions read the comptime flatten tables (ci/jobs/ct-rodata.sh
     // checks they land in read-only data).
-    const ct_rodata = b.addObject(.{ .name = "ct_rodata", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/comptime/rodata_probe.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const ct_rodata = lcgfObj(b, "ct_rodata", "src/comptime/rodata_probe.zig", here);
     b.step("ct-rodata", "Build the object the read-only-data check reads").dependOn(&b.addInstallFile(ct_rodata.getEmittedBin(), "ct_rodata.o").step);
     // Read-only and RAM bytes of each example comptime UI (ci/jobs/ct-sizes.sh).
-    const ct_sizes = b.addRunArtifact(b.addExecutable(.{ .name = "ct-sizes", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/comptime/sizes.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) }));
-    b.step("ct-sizes", "Print read-only and RAM bytes of each example comptime UI").dependOn(&ct_sizes.step);
+    runStep(b, "ct-sizes", "Print read-only and RAM bytes of each example comptime UI", lcgfExe(b, "ct-sizes", "src/comptime/sizes.zig", here), false);
     // Layout time of each example comptime UI against the runtime tree (ReleaseFast).
-    const ct_layout_bench = b.addRunArtifact(b.addExecutable(.{ .name = "ct-layout-bench", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/comptime/layout_bench.zig"),
-        .target = target,
-        .optimize = .ReleaseFast,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf_fast }},
-    }) }));
-    b.step("ct-layout-bench", "Time comptime layout against the runtime tree per example").dependOn(&ct_layout_bench.step);
+    runStep(b, "ct-layout-bench", "Time comptime layout against the runtime tree per example", lcgfExe(b, "ct-layout-bench", "src/comptime/layout_bench.zig", fast), false);
     // Both front ends in one program and one draw list (C0193-C0196): its tests, then the program.
-    const ct_mixed_mod = b.createModule(.{
-        .root_source_file = b.path("src/comptime/mixed.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    });
+    const ct_mixed_mod = lcgfModule(b, "src/comptime/mixed.zig", here);
     const ct_mixed_step = b.step("ct-mixed", "Run the mixed front-end example (src/comptime/mixed.zig) and its tests");
     ct_mixed_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = ct_mixed_mod })).step);
     ct_mixed_step.dependOn(&b.addRunArtifact(b.addExecutable(.{ .name = "ct-mixed", .root_module = ct_mixed_mod })).step);
-    const ct_paint_bench = b.addRunArtifact(b.addExecutable(.{ .name = "ct-paint-bench", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/comptime/paint_bench.zig"),
-        .target = target,
-        .optimize = .ReleaseFast,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf_fast }},
-    }) }));
-    b.step("ct-paint-bench", "Time full static paint and single-field patches against runtime paint").dependOn(&ct_paint_bench.step);
-    // Code size of comptime layout, table-driven against unrolled (C0165): installs
-    // zig-out/bin/ct-layout-size for `nm --size-sort` and runs it for the timings.
-    const ct_layout_size = b.addExecutable(.{ .name = "ct-layout-size", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/comptime/layout_size_probe.zig"),
-        .target = target,
-        .optimize = .ReleaseFast,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf_fast }},
-    }) });
-    const ct_layout_size_run = b.addRunArtifact(ct_layout_size);
-    ct_layout_size_run.step.dependOn(&b.addInstallArtifact(ct_layout_size, .{}).step);
-    b.step("ct-layout-size", "Time and install comptime layout, table-driven and unrolled").dependOn(&ct_layout_size_run.step);
+    runStep(b, "ct-paint-bench", "Time full static paint and single-field patches against runtime paint", lcgfExe(b, "ct-paint-bench", "src/comptime/paint_bench.zig", fast), false);
     const ct_feature_sizes = b.step("ct-feature-sizes", "Link stripped renderer feature variants for the size comparison");
     for ([_][]const u8{ "plain", "caption", "full" }, 0..) |name, mode| {
         const size_probe = b.createModule(.{
@@ -623,12 +513,7 @@ pub fn build(b: *std.Build) void {
         }
     }
     // Object exporting the comptime setter (ci/jobs/ct-setter.sh checks it is a store and an OR).
-    const ct_setter = b.addObject(.{ .name = "ct_setter", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/comptime/setter_probe.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const ct_setter = lcgfObj(b, "ct_setter", "src/comptime/setter_probe.zig", here);
     b.step("ct-setter", "Build the object the setter-shape check reads").dependOn(&b.addInstallFile(ct_setter.getEmittedBin(), "ct_setter.o").step);
     // Font parser fuzzing (src/text/font/fuzz.zig): seeded mutation loop for a set time.
     const font_fuzz = b.addRunArtifact(b.addExecutable(.{ .name = "font-fuzz", .root_module = b.createModule(.{
@@ -649,16 +534,12 @@ pub fn build(b: *std.Build) void {
 
     // The optional HarfBuzz adapter: outside the tiers (it links a C library), so a module of
     // its own over lcgf, never imported by it.
-    const harfbuzz = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/text/shape/harfbuzz.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const harfbuzz = lcgfTest(b, "src/text/shape/harfbuzz.zig", here_libc);
     // HarfBuzz 13.2.1 from build.zig.zon (lazy: fetched only for this step), compiled from its
     // single-file amalgamation; no system library.
-    if (b.lazyDependency("harfbuzz", .{})) |hb| {
+    const harfbuzz_step = b.step("harfbuzz", "Test the HarfBuzz shaping adapter (HarfBuzz built from source)");
+    harfbuzz_step.dependOn(&b.addRunArtifact(harfbuzz).step);
+    if (lazyFor(b, &.{harfbuzz_step}, "harfbuzz")) |hb| {
         const hb_lib = b.addLibrary(.{ .name = "harfbuzz", .root_module = b.createModule(.{
             .target = target,
             .optimize = optimize,
@@ -667,18 +548,12 @@ pub fn build(b: *std.Build) void {
         hb_lib.root_module.addCSourceFile(.{ .file = hb.path("src/harfbuzz.cc"), .flags = &.{ "-std=c++17", "-fno-exceptions", "-fno-rtti", "-DHB_NO_MT" } });
         harfbuzz.root_module.linkLibrary(hb_lib);
     }
-    b.step("harfbuzz", "Test the HarfBuzz shaping adapter (HarfBuzz built from source)").dependOn(&b.addRunArtifact(harfbuzz).step);
 
     // Developer tools (src/devtools/): outside the tiers (timing reads the host's std.Io clock),
     // so a module of its own over lcgf, never imported by it.
-    const devtools = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/devtools/devtools.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const devtools = lcgfTest(b, "src/devtools/devtools.zig", here);
     devtools.root_module.addAnonymousImport("example.replay", .{ .root_source_file = b.path("src/shell/testdata/example.replay") });
-    b.step("devtools", "Test the inspector and developer tools (ci/run.sh devtools)").dependOn(&b.addRunArtifact(devtools).step);
+    runStep(b, "devtools", "Test the inspector and developer tools (ci/run.sh devtools)", devtools, false);
 
     // System font discovery for the fallback chain (src/text/fallback/system.zig): outside the
     // tiers (DirectWrite, Core Text, fontconfig), a module of its own over lcgf.
@@ -697,63 +572,39 @@ pub fn build(b: *std.Build) void {
 
     // The i18n tables against CLDR 49 JSON (lazy: fetched only for this step). Test-only, so a
     // module of its own over lcgf; the tables themselves stay hand-written and tier 0.
-    const i18n_cldr = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/i18n/cldr.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
-    if (b.lazyDependency("cldr_core", .{})) |core| {
+    const i18n_cldr = lcgfTest(b, "src/i18n/cldr.zig", here);
+    const i18n_cldr_step = b.step("i18n-cldr", "Check the i18n locale tables against CLDR 49");
+    i18n_cldr_step.dependOn(&b.addRunArtifact(i18n_cldr).step);
+    if (lazyFor(b, &.{i18n_cldr_step}, "cldr_core")) |core| {
         i18n_cldr.root_module.addAnonymousImport("plurals.json", .{ .root_source_file = core.path("supplemental/plurals.json") });
         i18n_cldr.root_module.addAnonymousImport("numberingSystems.json", .{ .root_source_file = core.path("supplemental/numberingSystems.json") });
     }
     for ([_][]const u8{ "en", "de", "fr", "ru", "pl", "ja", "ar" }) |l| {
-        if (b.lazyDependency("cldr_numbers", .{})) |numbers|
+        if (lazyFor(b, &.{i18n_cldr_step}, "cldr_numbers")) |numbers|
             i18n_cldr.root_module.addAnonymousImport(b.fmt("numbers-{s}.json", .{l}), .{ .root_source_file = numbers.path(b.fmt("main/{s}/numbers.json", .{l})) });
-        if (b.lazyDependency("cldr_dates", .{})) |dates|
+        if (lazyFor(b, &.{i18n_cldr_step}, "cldr_dates")) |dates|
             i18n_cldr.root_module.addAnonymousImport(b.fmt("gregorian-{s}.json", .{l}), .{ .root_source_file = dates.path(b.fmt("main/{s}/ca-gregorian.json", .{l})) });
     }
-    b.step("i18n-cldr", "Check the i18n locale tables against CLDR 49").dependOn(&b.addRunArtifact(i18n_cldr).step);
 
     // Path golden images (src/draw/paths_golden.zig; ci/run.sh paths-golden compares them).
-    const paths_golden = b.addRunArtifact(b.addExecutable(.{ .name = "paths-golden", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/draw/paths_golden.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) }));
+    const paths_golden = b.addRunArtifact(lcgfExe(b, "paths-golden", "src/draw/paths_golden.zig", here));
     paths_golden.addPassthruArgs();
     b.step("paths-golden", "Draw the path scenes for the golden check: -- OUT.bin").dependOn(&paths_golden.step);
 
     // The Vulkan back end (src/render/vk/vk.zig): a module of its own over lcgf. Khronos
     // Vulkan-Headers (build.zig.zon, lazy) translated with VK_NO_PROTOTYPES; the loader is the
     // platform's libvulkan, opened at run time, so nothing Vulkan is linked.
-    const vk_tests = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/vk/vk.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const vk_tests = lcgfTest(b, "src/render/vk/vk.zig", here_libc);
     // Draws the render conformance scenes as PNGs (src/render/vk/play.zig).
-    const vk_play = b.addExecutable(.{ .name = "vk-play", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/vk/play.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const vk_play = lcgfExe(b, "vk-play", "src/render/vk/play.zig", here_libc);
     // Memory and frame-time probe against the wgpu back end (src/render/vk/probe.zig).
-    const vk_probe = b.addExecutable(.{ .name = "vk-probe", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/vk/probe.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const vk_probe = lcgfExe(b, "vk-probe", "src/render/vk/probe.zig", here_libc);
     const vk_step = b.step("vk", "Test the Vulkan back end on a real implementation (ci/run.sh vk)");
     const vk_play_step = b.step("vk-play", "Build zig-out/bin/vk-play (draws the render conformance scenes with Vulkan) and vk-probe");
-    if (b.lazyDependency("vulkan_headers", .{})) |vulkan_headers| {
+    const experiment = b.step("custom-draw-probe", "Build the matched custom-node timing probes (src/render/vk/probe_projection.zig)");
+    const gpu_probe_step = b.step("gpu-probe", "Build zig-out/gpu-probe.o, the projection's zero-cost check (ci/run.sh gpu-zero-cost)");
+    const text_repro_step = b.step("text-repro", "Test GPU text against sw on lavapipe (LCGF_TEXT_REPRO_DIR: PNGs)");
+    if (lazyFor(b, &.{ vk_step, vk_play_step, experiment, gpu_probe_step, text_repro_step }, "vulkan_headers")) |vulkan_headers| {
         const vk_h = b.addTranslateC(.{ .root_source_file = vulkan_headers.path("include/vulkan/vulkan_core.h"), .target = target, .optimize = optimize });
         vk_h.addIncludePath(vulkan_headers.path("include"));
         vk_h.defineCMacro("VK_NO_PROTOTYPES", null);
@@ -776,7 +627,6 @@ pub fn build(b: *std.Build) void {
         // The custom-node timing of docs/research/custom-webgpu/, through lcgf_render.gpu: a
         // matched pair, the same scene with and without the application's drawing compiled in.
         // It replaced the wgpu-native guest experiment (probe_guest.zig, retired; see the report).
-        const experiment = b.step("custom-draw-probe", "Build the matched custom-node timing probes (src/render/vk/probe_projection.zig)");
         const probe_shaders = addGpuShaders(b, .vk, .naga, &.{.{ .name = "node", .path = b.path("src/render/vk/probe_projection.wgsl") }});
         for ([_]bool{ false, true }) |enabled| {
             const features = b.addOptions();
@@ -804,19 +654,7 @@ pub fn build(b: *std.Build) void {
             .link_libc = true,
             .imports = &.{ .{ .name = "lcgf", .module = lcgf }, .{ .name = "vk_c", .module = vk_c }, .{ .name = "gpu_shaders", .module = vk_shaders } },
         }) });
-        b.step("gpu-probe", "Build zig-out/gpu-probe.o, the projection's zero-cost check (ci/run.sh gpu-zero-cost)").dependOn(&b.addInstallFile(gpu_probe.getEmittedBin(), "gpu-probe.o").step);
-        // The canvas benchmark on Vulkan: 100k primitives panned, zoomed and edited, ReleaseFast.
-        const vk_canvasbench = b.addExecutable(.{ .name = "vk-canvasbench", .root_module = b.createModule(.{
-            .root_source_file = b.path("src/render/vk/canvasbench.zig"),
-            .target = target,
-            .optimize = .ReleaseFast,
-            .link_libc = true,
-            .imports = &.{ .{ .name = "lcgf", .module = lcgf_fast }, .{ .name = "vk_c", .module = vk_c } },
-        }) });
-        vk_canvasbench.root_module.addAnonymousImport("canvasbench", .{ .root_source_file = b.path("bench/micro/canvasbench.zig"), .imports = &.{.{ .name = "lcgf", .module = lcgf_fast }} });
-        for ([_][]const u8{ "stock", "example", "canvas" }) |v|
-            vk_canvasbench.root_module.addAnonymousImport(b.fmt("{s}_spv", .{v}), .{ .root_source_file = b.path(b.fmt("src/render/shaders/gen/{s}.spv", .{v})) });
-        b.step("vk-canvasbench", "Build zig-out/bin/vk-canvasbench (the canvas benchmark on Vulkan)").dependOn(&b.addInstallArtifact(vk_canvasbench, .{}).step);
+        gpu_probe_step.dependOn(&b.addInstallFile(gpu_probe.getEmittedBin(), "gpu-probe.o").step);
         vk_step.dependOn(&b.addRunArtifact(vk_tests).step);
         // The GPU-against-sw text comparison alone (src/render/vk/text_repro.zig); with
         // LCGF_TEXT_REPRO_DIR set it writes the PNGs of both there.
@@ -826,14 +664,14 @@ pub fn build(b: *std.Build) void {
             .filters = &.{"text repro"},
         }));
         text_repro.has_side_effects = true; // the PNGs
-        const text_doc = "Test GPU text against sw on lavapipe (LCGF_TEXT_REPRO_DIR: PNGs)";
-        b.step("text-repro", text_doc).dependOn(&text_repro.step);
+        text_repro_step.dependOn(&text_repro.step);
         vk_play_step.dependOn(&b.addInstallArtifact(vk_play, .{}).step);
         vk_play_step.dependOn(&b.addInstallArtifact(vk_probe, .{}).step);
     }
 
     const render_check = b.addObject(.{ .name = "render-select", .root_module = lcgf_render });
     b.step("render", "Compile the lcgf_render module for -Drender and -Dtarget (src/render/select.zig)").dependOn(&render_check.step);
+    check.dependOn(&render_check.step);
     if (render == .wgpu and !wgpu_supported) render_check.step.dependOn(&b.addFail("-Drender=wgpu needs -Dwgpu-native=v27 or v29 on a target with an archive").step);
     // The selector's zero-cost check (src/render/select_probe.zig, ci/run.sh render-select):
     // one probe object through lcgf_render and one through the back end's own module,
@@ -861,21 +699,9 @@ pub fn build(b: *std.Build) void {
 
     // The GL ES back end (src/render/gles/gles.zig): a module of its own over lcgf. EGL and
     // GL ES are the platform's, opened at run time, so nothing GL is linked.
-    const gles_tests = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/gles/gles.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const gles_tests = lcgfTest(b, "src/render/gles/gles.zig", here_libc);
     // Draws the render conformance scenes as PNGs (src/render/gles/play.zig).
-    const gles_play = b.addExecutable(.{ .name = "gles-play", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/gles/play.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const gles_play = lcgfExe(b, "gles-play", "src/render/gles/play.zig", here_libc);
     // The committed GLSL ES 3.0 of the shipped shaders (src/render/shaders/gen/, from naga).
     const gles_shaders = addGpuShaders(b, .gles, .{ .prebuilt = b.path("src/render/shaders/gen") }, repo_gpu_shaders(b));
     for ([_]*std.Build.Module{ gles_tests.root_module, gles_play.root_module }) |m| {
@@ -884,28 +710,21 @@ pub fn build(b: *std.Build) void {
             m.addAnonymousImport(b.fmt("{s}_{s}", .{ v, stage }), .{ .root_source_file = b.path(b.fmt("src/render/shaders/gen/{s}.{s}", .{ v, stage })) });
         };
     }
-    b.step("gles", "Test the GL ES back end on a real driver (ci/run.sh gles)").dependOn(&b.addRunArtifact(gles_tests).step);
-    b.step("gles-play", "Build zig-out/bin/gles-play (draws the render conformance scenes with GL ES)").dependOn(&b.addInstallArtifact(gles_play, .{}).step);
+    runStep(b, "gles", "Test the GL ES back end on a real driver (ci/run.sh gles)", gles_tests, false);
+    installStep(b, "gles-play", "Build zig-out/bin/gles-play (draws the render conformance scenes with GL ES)", gles_play);
 
     // The bare-metal example (src/shell/baremetal/firmware.zig), a module of its own over lcgf:
     // its test runs it here, and it is built as a freestanding executable for two
     // microcontrollers (ci/run.sh baremetal).
     const baremetal_step = b.step("baremetal", "Run the bare-metal example and build it for Cortex-M7 and RV32IMAC");
-    const firmware_test = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/shell/baremetal/firmware.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const firmware_test = lcgfTest(b, "src/shell/baremetal/firmware.zig", here);
     baremetal_step.dependOn(&b.addRunArtifact(firmware_test).step);
     for ([_]struct { []const u8, std.Target.Query }{
         .{ "cortex-m7", .{ .cpu_arch = .thumb, .os_tag = .freestanding, .abi = .eabihf, .cpu_model = .{ .explicit = &std.Target.arm.cpu.cortex_m7 } } },
         .{ "rv32imac", .{ .cpu_arch = .riscv32, .os_tag = .freestanding, .cpu_model = .{ .explicit = &std.Target.riscv.cpu.sifive_e31 } } }, // RV32IMAC
     }) |mcu| {
         const mcu_target = b.resolveTargetQuery(mcu[1]);
-        const mcu_lcgf = b.createModule(.{ .root_source_file = b.path("src/lcgf.zig"), .target = mcu_target, .optimize = .ReleaseSmall });
-        mcu_lcgf.addOptions("build_options", options);
-        mcu_lcgf.addAnonymousImport("unicode_tables", .{ .root_source_file = ucd_tables });
+        const mcu_lcgf = lcgfFor(b, mcu_target, .ReleaseSmall, options, ucd_tables);
         const firmware = b.addExecutable(.{ .name = b.fmt("firmware-{s}", .{mcu[0]}), .root_module = b.createModule(.{
             .root_source_file = b.path("src/shell/baremetal/firmware.zig"),
             .target = mcu_target,
@@ -925,15 +744,8 @@ pub fn build(b: *std.Build) void {
     const no_float = b.option(bool, "no-float", "Bake the fixed embedded panel and render it with integer-only firmware") orelse false;
     const embedded_root = b.path(if (no_float) "examples/embedded/integer.zig" else "examples/embedded/demo.zig");
     const baked = if (no_float) blk: {
-        const host_lcgf = b.createModule(.{ .root_source_file = b.path("src/lcgf.zig"), .target = b.graph.host, .optimize = .ReleaseFast });
-        host_lcgf.addOptions("build_options", options);
-        host_lcgf.addAnonymousImport("unicode_tables", .{ .root_source_file = ucd_tables });
-        const bake = b.addRunArtifact(b.addExecutable(.{ .name = "bake-embedded-panel", .root_module = b.createModule(.{
-            .root_source_file = b.path("examples/embedded/bake.zig"),
-            .target = b.graph.host,
-            .optimize = .ReleaseFast,
-            .imports = &.{.{ .name = "lcgf", .module = host_lcgf }},
-        }) }));
+        const host_lcgf = lcgfFor(b, b.graph.host, .ReleaseFast, options, ucd_tables);
+        const bake = b.addRunArtifact(lcgfExe(b, "bake-embedded-panel", "examples/embedded/bake.zig", .{ .target = b.graph.host, .optimize = .ReleaseFast, .lcgf = host_lcgf }));
         break :blk bake.addOutputFileArg("panel_assets.zig");
     } else null;
     const embedded_test = b.addTest(.{ .root_module = b.createModule(.{
@@ -951,9 +763,7 @@ pub fn build(b: *std.Build) void {
         .{ "rv32imac", .{ .cpu_arch = .riscv32, .os_tag = .freestanding, .cpu_model = .{ .explicit = &std.Target.riscv.cpu.sifive_e31 } } },
     }) |mcu| {
         const mcu_target = b.resolveTargetQuery(mcu[1]);
-        const mcu_lcgf = b.createModule(.{ .root_source_file = b.path("src/lcgf.zig"), .target = mcu_target, .optimize = .ReleaseSmall });
-        mcu_lcgf.addOptions("build_options", options);
-        mcu_lcgf.addAnonymousImport("unicode_tables", .{ .root_source_file = ucd_tables });
+        const mcu_lcgf = lcgfFor(b, mcu_target, .ReleaseSmall, options, ucd_tables);
         const demo = b.addExecutable(.{ .name = b.fmt("embedded-demo-{s}", .{mcu[0]}), .root_module = b.createModule(.{
             .root_source_file = embedded_root,
             .target = mcu_target,
@@ -972,9 +782,7 @@ pub fn build(b: *std.Build) void {
     // loads them, installed together in zig-out/web/ for a browser (ci/run.sh web).
     const web_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const web_optimize = b.option(std.builtin.OptimizeMode, "web-optimize", "Optimize mode of the web modules (default ReleaseSmall)") orelse .small;
-    const lcgf_web = b.createModule(.{ .root_source_file = b.path("src/lcgf.zig"), .target = web_target, .optimize = web_optimize });
-    lcgf_web.addOptions("build_options", options);
-    lcgf_web.addAnonymousImport("unicode_tables", .{ .root_source_file = ucd_tables });
+    const lcgf_web = lcgfFor(b, web_target, web_optimize, options, ucd_tables);
     const web_step = b.step("web", "Build the web examples and their JavaScript into zig-out/web/ (ci/run.sh web)");
     // The repository's lcgf_render.gpu shaders, for scenes.wasm: the browser takes the WGSL.
     const web_shaders = addGpuShaders(b, .web, .{ .prebuilt = b.path("src/render/shaders/gen") }, repo_gpu_shaders(b));
@@ -992,12 +800,7 @@ pub fn build(b: *std.Build) void {
     web_step.dependOn(&b.addInstallDirectory(.{ .source_dir = b.path("src/render/web"), .install_dir = .{ .custom = "web" }, .install_subdir = "", .include_extensions = &.{ ".js", ".html" } }).step);
     // The web shell's example (src/shell/web/): the shell from lcgf, the back end as a module.
     const render_web = b.createModule(.{ .root_source_file = b.path("src/render/web/web.zig"), .target = web_target, .optimize = web_optimize, .imports = &.{.{ .name = "lcgf", .module = lcgf_web }} });
-    const shell_wasm = b.addExecutable(.{ .name = "shell", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/shell/web/main.zig"),
-        .target = web_target,
-        .optimize = web_optimize,
-        .imports = &.{ .{ .name = "lcgf", .module = lcgf_web }, .{ .name = "render_web", .module = render_web } },
-    }) });
+    const shell_wasm = lcgfExe(b, "shell", "src/shell/web/main.zig", .{ .target = web_target, .optimize = web_optimize, .lcgf = lcgf_web, .with = &.{.{ .name = "render_web", .module = render_web }} });
     shell_wasm.entry = .disabled;
     shell_wasm.rdynamic = true;
     web_step.dependOn(&b.addInstallArtifact(shell_wasm, .{ .dest_dir = .{ .override = .{ .custom = "web" } } }).step);
@@ -1006,28 +809,10 @@ pub fn build(b: *std.Build) void {
     // The Metal back end (src/render/metal/metal.zig): a module of its own over lcgf. libobjc,
     // Metal and QuartzCore are the platform's, opened at run time, so nothing is linked and it
     // cross-compiles from Linux (ci/run.sh metal).
-    const metal_tests = b.addTest(.{ .name = "metal-test", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/metal/metal.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const metal_tests = lcgfNamedTest(b, "metal-test", "src/render/metal/metal.zig", here_libc);
     // Draws the render conformance scenes as PNGs on a Mac (src/render/metal/play.zig).
-    const metal_play = b.addExecutable(.{ .name = "metal-play", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/metal/play.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
-    const metal_custom = b.addExecutable(.{ .name = "metal-webgpu-probe", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/metal/probe_webgpu.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{ .{ .name = "lcgf", .module = lcgf }, .{ .name = "wgpu_native", .module = wgpu_native_mod } },
-    }) });
+    const metal_play = lcgfExe(b, "metal-play", "src/render/metal/play.zig", here_libc);
+    const metal_custom = lcgfExe(b, "metal-webgpu-probe", "src/render/metal/probe_webgpu.zig", .{ .target = target, .optimize = optimize, .lcgf = lcgf, .libc = true, .with = &.{.{ .name = "wgpu_native", .module = wgpu_native_mod }} });
     metal_custom.root_module.addImport("custom_draw_scene", custom_draw_scene);
     metal_custom.root_module.addImport("custom_draw_sample", b.createModule(.{
         .root_source_file = b.path("src/render/wgpu/custom_draw_sample.zig"),
@@ -1049,35 +834,21 @@ pub fn build(b: *std.Build) void {
         for ([_][]const u8{ "stock", "example", "canvas" }) |v|
             m.addAnonymousImport(b.fmt("{s}_metal", .{v}), .{ .root_source_file = b.path(b.fmt("src/render/shaders/gen/{s}.metal", .{v})) });
     }
-    b.step("metal", "Test the Metal back end (device tests skip off macOS)").dependOn(&b.addRunArtifact(metal_tests).step);
-    b.step("metal-build", "Build the Metal back end's tests for -Dtarget without running them").dependOn(&b.addInstallArtifact(metal_tests, .{}).step);
-    b.step("metal-play", "Build zig-out/bin/metal-play (draws the render conformance scenes with Metal)").dependOn(&b.addInstallArtifact(metal_play, .{}).step);
+    runStep(b, "metal", "Test the Metal back end (device tests skip off macOS)", metal_tests, false);
+    installStep(b, "metal-build", "Build the Metal back end's tests for -Dtarget without running them", metal_tests);
+    installStep(b, "metal-play", "Build zig-out/bin/metal-play (draws the render conformance scenes with Metal)", metal_play);
 
     // The Direct3D 12 back end (src/render/d3d12/d3d12.zig): a module of its own over lcgf, always
     // built for x86_64-windows (ci/run.sh d3d12 runs it under Wine). Zig's own MinGW-w64 headers
     // are translated for the structs and constants (com.zig checks its hand-written vtable slots
     // against them); d3d12, dxgi and d3dcompiler_47 are linked from Zig's MinGW import libraries.
     const win = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu });
-    const lcgf_win = b.createModule(.{ .root_source_file = b.path("src/lcgf.zig"), .target = win, .optimize = optimize });
-    lcgf_win.addOptions("build_options", options);
-    lcgf_win.addAnonymousImport("unicode_tables", .{ .root_source_file = ucd_tables });
+    const lcgf_win = lcgfFor(b, win, optimize, options, ucd_tables);
     const d3d12_h = b.addTranslateC(.{ .root_source_file = b.path("src/render/d3d12/c.h"), .target = win, .optimize = optimize, .link_libc = true });
     const d3d12_c = d3d12_h.createModule();
-    const d3d12_tests = b.addTest(.{ .name = "d3d12-test", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/d3d12/d3d12.zig"),
-        .target = win,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{ .{ .name = "lcgf", .module = lcgf_win }, .{ .name = "d3d12_c", .module = d3d12_c } },
-    }) });
+    const d3d12_tests = lcgfNamedTest(b, "d3d12-test", "src/render/d3d12/d3d12.zig", .{ .target = win, .optimize = optimize, .lcgf = lcgf_win, .libc = true, .with = &.{.{ .name = "d3d12_c", .module = d3d12_c }} });
     // Draws the render conformance scenes as PNGs (src/render/d3d12/play.zig).
-    const d3d12_play = b.addExecutable(.{ .name = "d3d12-play", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/render/d3d12/play.zig"),
-        .target = win,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{ .{ .name = "lcgf", .module = lcgf_win }, .{ .name = "d3d12_c", .module = d3d12_c } },
-    }) });
+    const d3d12_play = lcgfExe(b, "d3d12-play", "src/render/d3d12/play.zig", .{ .target = win, .optimize = optimize, .lcgf = lcgf_win, .libc = true, .with = &.{.{ .name = "d3d12_c", .module = d3d12_c }} });
     const d3d12_shaders = addGpuShaders(b, .d3d12, .{ .prebuilt = b.path("src/render/shaders/gen") }, repo_gpu_shaders(b));
     for ([_]*std.Build.Module{ d3d12_tests.root_module, d3d12_play.root_module }) |m| {
         m.addImport("gpu_shaders", d3d12_shaders);
@@ -1110,13 +881,7 @@ pub fn build(b: *std.Build) void {
     // lcgf. AccessKit's C release archive (build.zig.zon, lazy) carries prebuilt static
     // libraries per target; its few calls are declared by hand (c.zig), so no header is
     // translated.
-    const accesskit_tests = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/a11y/accesskit/bridge.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const accesskit_tests = lcgfTest(b, "src/a11y/accesskit/bridge.zig", here_libc);
     const accesskit_step = b.step("accesskit", "Test the AccessKit bridge against AccessKit's C library (ci/run.sh accesskit)");
     const accesskit_build_step = b.step("accesskit-build", "Compile and link the AccessKit bridge tests without running them");
     const accesskit_smoke_step = b.step("accesskit-smoke", "Build zig-out/bin/accesskit-smoke (the example on AT-SPI, Linux)");
@@ -1139,7 +904,7 @@ pub fn build(b: *std.Build) void {
         accesskit_step.dependOn(&fail.step);
         accesskit_build_step.dependOn(&fail.step);
     }
-    if (if (enable_accesskit and ak_lib != null) b.lazyDependency("accesskit", .{}) else null) |ak| {
+    if (if (enable_accesskit and ak_lib != null) lazyFor(b, &.{ accesskit_step, accesskit_build_step, accesskit_smoke_step }, "accesskit") else null) |ak| {
         const m = accesskit_tests.root_module;
         m.addObjectFile(ak.path(ak_lib.?));
         switch (ak_os) {
@@ -1158,13 +923,7 @@ pub fn build(b: *std.Build) void {
         if (ak_os == .linux) {
             // The example on AT-SPI with no window, for the screen-reader smoke test
             // (src/a11y/accesskit/smoke.zig, ci/jobs/accesskit-linux.sh).
-            const smoke = b.addExecutable(.{ .name = "accesskit-smoke", .root_module = b.createModule(.{
-                .root_source_file = b.path("src/a11y/accesskit/smoke.zig"),
-                .target = target,
-                .optimize = optimize,
-                .link_libc = true,
-                .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-            }) });
+            const smoke = lcgfExe(b, "accesskit-smoke", "src/a11y/accesskit/smoke.zig", here_libc);
             smoke.root_module.addObjectFile(ak.path(ak_lib.?));
             for ([_][]const u8{ "m", "dl", "pthread", "unwind" }) |l| smoke.root_module.linkSystemLibrary(l, .{});
             accesskit_smoke_step.dependOn(&b.addInstallArtifact(smoke, .{}).step);
@@ -1175,24 +934,14 @@ pub fn build(b: *std.Build) void {
 
     // The X11 shell (src/shell/x11/x11.zig): a module of its own over lcgf, Linux only. Its
     // tests that need a server run when LCGF_X11_TEST_DISPLAY names one (ci/run.sh x11).
-    const x11_tests = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/shell/x11/x11.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const x11_tests = lcgfTest(b, "src/shell/x11/x11.zig", here);
     x11_tests.root_module.addAnonymousImport("example.replay", .{ .root_source_file = b.path("src/shell/testdata/example.replay") });
     const x11_run = b.addRunArtifact(x11_tests);
     x11_run.has_side_effects = true; // the result depends on the X server, not only on the inputs
     b.step("x11", "Test the X11 shell (on a server when LCGF_X11_TEST_DISPLAY is set; ci/run.sh x11)").dependOn(&x11_run.step);
     // The example application in an X11 window (src/shell/x11/example.zig).
-    const x11_example = b.addExecutable(.{ .name = "x11-example", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/shell/x11/example.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
-    b.step("x11-example", "Build zig-out/bin/x11-example (the example in an X11 window)").dependOn(&b.addInstallArtifact(x11_example, .{}).step);
+    const x11_example = lcgfExe(b, "x11-example", "src/shell/x11/example.zig", here);
+    installStep(b, "x11-example", "Build zig-out/bin/x11-example (the example in an X11 window)", x11_example);
     // Vulkan over an X window (src/shell/x11/gpu.zig): a module over lcgf and the Vulkan back
     // end, which opens the Vulkan loader and libxcb at run time and so links libc. Its test
     // draws into a window of the server LCGF_X11_TEST_DISPLAY names (ci/run.sh x11-gpu: Xvfb
@@ -1222,22 +971,12 @@ pub fn build(b: *std.Build) void {
 
     // The Win32 shell (src/shell/win32/win32.zig): a module of its own over lcgf. user32, gdi32
     // and kernel32 are the system's; build with -Dtarget=x86_64-windows.
-    const win32_tests = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/shell/win32/win32.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
-    b.step("win32", "Test the Win32 shell on Windows").dependOn(&b.addRunArtifact(win32_tests).step);
+    const win32_tests = lcgfTest(b, "src/shell/win32/win32.zig", here);
+    runStep(b, "win32", "Test the Win32 shell on Windows", win32_tests, false);
     b.step("win32-build", "Compile the Win32 shell's tests without running them (ci/run.sh win32)").dependOn(&win32_tests.step);
     // The shells' example in a Win32 window (src/shell/win32/example.zig).
-    const win32_example = b.addExecutable(.{ .name = "win32-example", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/shell/win32/example.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
-    b.step("win32-example", "Build zig-out/bin/win32-example.exe, the example in a Win32 window").dependOn(&b.addInstallArtifact(win32_example, .{}).step);
+    const win32_example = lcgfExe(b, "win32-example", "src/shell/win32/example.zig", here);
+    installStep(b, "win32-example", "Build zig-out/bin/win32-example.exe, the example in a Win32 window", win32_example);
 
     // The iOS shell (src/shell/ios/ios.zig) and its example, over lcgf and the Metal back end.
     // UIKit, Core Foundation and Metal are opened at run time; without an iOS SDK nothing links
@@ -1250,7 +989,7 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
         .imports = &.{ .{ .name = "lcgf", .module = lcgf }, .{ .name = "metal", .module = ios_metal } },
     }) });
-    b.step("ios-build", "Build zig-out/lib/libios-example.a, the example in the iOS shell (-Dtarget=aarch64-ios; --replay runs the input replay test)").dependOn(&b.addInstallArtifact(ios_example, .{}).step);
+    installStep(b, "ios-build", "Build zig-out/lib/libios-example.a, the example in the iOS shell (-Dtarget=aarch64-ios; --replay runs the input replay test)", ios_example);
 
     // The Android shell (src/shell/android/android.zig) and its example, over lcgf and the
     // Vulkan back end: a shared library a NativeActivity loads. There is no NDK here, so the
@@ -1296,20 +1035,10 @@ pub fn build(b: *std.Build) void {
 
     // The Wayland shell (src/shell/wayland/): a module of its own over lcgf, Linux only. Its
     // tests run against a fake compositor on a socket pair; wayland-example opens a real window.
-    const wayland_tests = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/shell/wayland/wayland.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
-    b.step("wayland", "Test the Wayland shell against a fake compositor (ci/run.sh wayland)").dependOn(&b.addRunArtifact(wayland_tests).step);
-    const wayland_example = b.addExecutable(.{ .name = "wayland-example", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/shell/wayland/main.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
-    b.step("wayland-example", "Build zig-out/bin/wayland-example (the example in a Wayland window)").dependOn(&b.addInstallArtifact(wayland_example, .{}).step);
+    const wayland_tests = lcgfTest(b, "src/shell/wayland/wayland.zig", here);
+    runStep(b, "wayland", "Test the Wayland shell against a fake compositor (ci/run.sh wayland)", wayland_tests, false);
+    const wayland_example = lcgfExe(b, "wayland-example", "src/shell/wayland/main.zig", here);
+    installStep(b, "wayland-example", "Build zig-out/bin/wayland-example (the example in a Wayland window)", wayland_example);
 
     // docs/: the API index, generated from the files src/lcgf.zig exports (docs/api/apiindex.py,
     // zig-out/docs/API.md; ci/run.sh docs). It reads src/ itself, so it runs every time.
@@ -1321,12 +1050,7 @@ pub fn build(b: *std.Build) void {
     docs_step.dependOn(&b.addInstallFile(api_index.addOutputFileArg("API.md"), "docs/API.md").step);
     // The guides (docs/guide/*.md): their examples run as tests, and every zig block they show
     // must be a piece of those examples (docs/guide/snippets.py).
-    const guide_tests = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("docs/guide/guides.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const guide_tests = lcgfTest(b, "docs/guide/guides.zig", here);
     // docs/guide/backends.zig draws through the selector: its own lcgf_render, with sw, so the
     // example runs without a GPU whatever -Drender says.
     const guide_render_options = b.addOptions();
@@ -1370,32 +1094,15 @@ pub fn build(b: *std.Build) void {
     // ci/run.sh examples builds and tests each, examples-x11 runs each in a window. Here, the
     // window repaint benchmark's client through lcgf_app (bench/vs/window-resize), and the
     // microcontroller demo's test.
-    const resize_exe = b.addExecutable(.{ .name = "resize-lcgf", .root_module = b.createModule(.{
-        .root_source_file = b.path("bench/vs/window-resize/lcgf.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ .{ .name = "lcgf", .module = lcgf }, .{ .name = "lcgf_app", .module = app_mod } },
-    }) });
-    b.step("vs-window-resize", "Build the LCGF window repaint benchmark").dependOn(&b.addInstallArtifact(resize_exe, .{}).step);
+    const resize_exe = lcgfExe(b, "resize-lcgf", "bench/vs/window-resize/lcgf.zig", .{ .target = target, .optimize = optimize, .lcgf = lcgf, .with = &.{.{ .name = "lcgf_app", .module = app_mod }} });
+    installStep(b, "vs-window-resize", "Build the LCGF window repaint benchmark", resize_exe);
     const examples_step = b.step("examples", "Test the microcontroller demo and link it for a Cortex-M7 (the desktop examples are packages: ci/run.sh examples)");
-    const mcu_tests = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("examples/mcu/app.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "lcgf", .module = lcgf }},
-    }) });
+    const mcu_tests = lcgfTest(b, "examples/mcu/app.zig", here);
     examples_step.dependOn(&b.addRunArtifact(mcu_tests).step);
     // The microcontroller demo (examples/mcu/app.zig) also links for a Cortex-M7 with no OS.
     const m7 = b.resolveTargetQuery(.{ .cpu_arch = .thumb, .os_tag = .freestanding, .abi = .eabihf, .cpu_model = .{ .explicit = &std.Target.arm.cpu.cortex_m7 } });
-    const m7_lcgf = b.createModule(.{ .root_source_file = b.path("src/lcgf.zig"), .target = m7, .optimize = .ReleaseSmall });
-    m7_lcgf.addOptions("build_options", options);
-    m7_lcgf.addAnonymousImport("unicode_tables", .{ .root_source_file = ucd_tables });
-    const mcu_exe = b.addExecutable(.{ .name = "example-mcu-cortex-m7", .root_module = b.createModule(.{
-        .root_source_file = b.path("examples/mcu/app.zig"),
-        .target = m7,
-        .optimize = .ReleaseSmall,
-        .imports = &.{.{ .name = "lcgf", .module = m7_lcgf }},
-    }) });
+    const m7_lcgf = lcgfFor(b, m7, .ReleaseSmall, options, ucd_tables);
+    const mcu_exe = lcgfExe(b, "example-mcu-cortex-m7", "examples/mcu/app.zig", .{ .target = m7, .optimize = .ReleaseSmall, .lcgf = m7_lcgf });
     mcu_exe.entry = .{ .symbol_name = "_start" };
     examples_step.dependOn(&b.addInstallArtifact(mcu_exe, .{ .dest_dir = .{ .override = .{ .custom = "mcu" } } }).step);
 
@@ -1403,44 +1110,22 @@ pub fn build(b: *std.Build) void {
     // back end. AppKit, Metal and libobjc are opened at run time, so nothing is linked and it
     // cross-compiles from Linux (ci/run.sh shell-macos); build with -Dtarget=aarch64-macos.
     const macos_metal = renderBackend(b, .metal, target, optimize, lcgf, wgpu_native_mod).?;
-    const macos_tests = b.addTest(.{ .name = "macos-test", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/shell/macos/macos.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{ .{ .name = "lcgf", .module = lcgf }, .{ .name = "metal", .module = macos_metal } },
-    }) });
-    b.step("macos", "Test the macOS shell on macOS").dependOn(&b.addRunArtifact(macos_tests).step);
-    b.step("macos-build", "Compile and link the macOS shell's tests without running them (ci/run.sh shell-macos)").dependOn(&b.addInstallArtifact(macos_tests, .{}).step);
+    const macos_tests = lcgfNamedTest(b, "macos-test", "src/shell/macos/macos.zig", .{ .target = target, .optimize = optimize, .lcgf = lcgf, .libc = true, .with = &.{.{ .name = "metal", .module = macos_metal }} });
+    runStep(b, "macos", "Test the macOS shell on macOS", macos_tests, false);
+    installStep(b, "macos-build", "Compile and link the macOS shell's tests without running them (ci/run.sh shell-macos)", macos_tests);
     // The shells' example in a macOS window (src/shell/macos/example.zig).
-    const macos_example = b.addExecutable(.{ .name = "macos-example", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/shell/macos/example.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .imports = &.{ .{ .name = "lcgf", .module = lcgf }, .{ .name = "metal", .module = macos_metal } },
-    }) });
-    b.step("macos-example", "Build zig-out/bin/macos-example, the example in a macOS window").dependOn(&b.addInstallArtifact(macos_example, .{}).step);
+    const macos_example = lcgfExe(b, "macos-example", "src/shell/macos/example.zig", .{ .target = target, .optimize = optimize, .lcgf = lcgf, .libc = true, .with = &.{.{ .name = "metal", .module = macos_metal }} });
+    installStep(b, "macos-example", "Build zig-out/bin/macos-example, the example in a macOS window", macos_example);
 
     // examples/app: the hello window through lcgf_app, for any desktop target.
-    const app_example = b.addExecutable(.{ .name = "app-example", .root_module = b.createModule(.{
-        .root_source_file = b.path("examples/app/main.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ .{ .name = "lcgf", .module = lcgf }, .{ .name = "lcgf_app", .module = app_mod } },
-    }) });
-    b.step("app-example", "Build zig-out/bin/app-example: examples/app through lcgf_app (any desktop -Dtarget)").dependOn(&b.addInstallArtifact(app_example, .{}).step);
+    const app_example = lcgfExe(b, "app-example", "examples/app/main.zig", .{ .target = target, .optimize = optimize, .lcgf = lcgf, .with = &.{.{ .name = "lcgf_app", .module = app_mod }} });
+    installStep(b, "app-example", "Build zig-out/bin/app-example: examples/app through lcgf_app (any desktop -Dtarget)", app_example);
     // examples/surface: widgets around rings a WGSL shader draws into a `Surface`, on Vulkan.
     if (linux and render == .vk) {
         const wave: GpuShader = .{ .name = "wave", .path = b.path("examples/surface/wave.wgsl") };
         const surface_shaders = addGpuShaders(b, .vk, .{ .prebuilt = b.path("examples/surface/gen") }, &.{wave});
-        const surface_example = b.addExecutable(.{ .name = "surface-example", .root_module = b.createModule(.{
-            .root_source_file = b.path("examples/surface/main.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{ .{ .name = "lcgf", .module = lcgf }, .{ .name = "lcgf_app", .module = app_mod }, .{ .name = "surface_shaders", .module = surface_shaders } },
-        }) });
-        b.step("surface-example", "Build zig-out/bin/surface-example: examples/surface, a shader's rings in a Surface (Linux, -Drender=vk)").dependOn(&b.addInstallArtifact(surface_example, .{}).step);
+        const surface_example = lcgfExe(b, "surface-example", "examples/surface/main.zig", .{ .target = target, .optimize = optimize, .lcgf = lcgf, .with = &.{ .{ .name = "lcgf_app", .module = app_mod }, .{ .name = "surface_shaders", .module = surface_shaders } } });
+        installStep(b, "surface-example", "Build zig-out/bin/surface-example: examples/surface, a shader's rings in a Surface (Linux, -Drender=vk)", surface_example);
     }
     // The window layer's text service (src/app/text.zig), headless: the repository's test font
     // drawn through it and the software back end. Built with libc too, for fallback-system:
@@ -1449,7 +1134,8 @@ pub fn build(b: *std.Build) void {
         const text_mod = appText(b, target, optimize, lcgf, libc);
         const test_font = b.path("src/text/layout/testdata/layout.ttf");
         text_mod.addAnonymousImport("layout.ttf", .{ .root_source_file = test_font });
-        const text_tests = b.addTest(.{ .name = "app-text-test", .root_module = text_mod });
+        const text_tests = b.addTest(.{ .name = "app-text-test", .root_module = text_mod, .filters = user_filters });
+        if (!libc) check.dependOn(&b.addTest(.{ .root_module = text_mod }).step);
         const run = b.addRunArtifact(text_tests);
         if (libc) {
             run.has_side_effects = true; // the installed fonts
@@ -1461,8 +1147,13 @@ pub fn build(b: *std.Build) void {
         }
     }
     // lcgf_app's own tests, on an X server when LCGF_X11_TEST_DISPLAY names one (ci/run.sh app).
-    const app_tests = b.addRunArtifact(b.addTest(.{ .root_module = app_mod }));
-    app_tests.has_side_effects = true; // the result depends on the X server
+    if (linux) check.dependOn(&b.addTest(.{ .root_module = app_mod }).step);
+    const app_tests = b.addRunArtifact(b.addTest(.{ .root_module = app_mod, .filters = user_filters }));
+    // The result depends on the X server, which the cache cannot see: with a display named, the
+    // run is never cached; without one the tests that need it skip, so the run caches like any other.
+    // Reading the environment is not tracked by the configuration cache, which is then off.
+    b.graph.poisonCache();
+    app_tests.has_side_effects = b.graph.environ_map.contains("LCGF_X11_TEST_DISPLAY");
     b.step("app-test", "Test lcgf_app (on a server when LCGF_X11_TEST_DISPLAY is set; ci/run.sh app)").dependOn(&app_tests.step);
     // The text repros alone (src/app/gpu_text_repro.zig, gpu_x11.zig); one needs the display.
     const text_repro_app = b.addRunArtifact(b.addTest(.{
@@ -1476,29 +1167,155 @@ pub fn build(b: *std.Build) void {
     // The GPU window on macOS (src/app/gpu_macos.zig): its real-window tests, on a Mac. Only
     // they compile there (the filter): app.zig's own tests open X11 windows.
     const app_macos_tests = b.addTest(.{ .name = "app-macos-test", .root_module = app_mod, .filters = &.{"metal "} });
-    b.step("app-macos", "Test lcgf_app's Metal window on macOS").dependOn(&b.addRunArtifact(app_macos_tests).step);
-    b.step("app-macos-build", "Compile lcgf_app's Metal window tests for -Dtarget without running them").dependOn(&b.addInstallArtifact(app_macos_tests, .{}).step);
+    runStep(b, "app-macos", "Test lcgf_app's Metal window on macOS", app_macos_tests, false);
+    installStep(b, "app-macos-build", "Compile lcgf_app's Metal window tests for -Dtarget without running them", app_macos_tests);
     // The GPU window on Windows (src/app/gpu_win32.zig): its tests, run under Wine by ci/run.sh
     // d3d12. Only they compile (the filter): app.zig's own tests open X11 windows.
     const app_win32_tests = b.addTest(.{ .name = "app-win32-test", .root_module = app_mod, .filters = &.{"win32 "} });
-    b.step("app-win32-test-build", "Compile lcgf_app's Direct3D 12 window tests for -Dtarget (x86_64-windows) without running them").dependOn(&b.addInstallArtifact(app_win32_tests, .{}).step);
+    installStep(b, "app-win32-test-build", "Compile lcgf_app's Direct3D 12 window tests for -Dtarget (x86_64-windows) without running them", app_win32_tests);
     if (target.result.os.tag == .linux) test_step.dependOn(&app_tests.step);
 
     // Two compile-error cases of docs/guide/errors/ are syntax errors on purpose, which zig fmt
     // cannot parse.
     // bench/vs/capy/main.zig is Zig 0.14 source, built inside a Capy checkout (its build.sh).
-    // zig-out holds generated Zig.
-    const fmt = b.addFmt(.{ .paths = &.{b.path(".")}, .exclude_paths = &.{ b.path("docs/guide/errors/shift_or.zig"), b.path("docs/guide/errors/packed_struct.zig"), b.path("bench/vs/capy/main.zig"), b.path("zig-out") }, .check = true });
+    // zig-out holds generated Zig; zig-pkg the fetched packages (fmt walks into it otherwise: 1.4 GB
+    // of third-party Zig); .zig-cache the generated tables.
+    const fmt = b.addFmt(.{ .paths = &.{b.path(".")}, .exclude_paths = &.{ b.path("docs/guide/errors/shift_or.zig"), b.path("docs/guide/errors/packed_struct.zig"), b.path("bench/vs/capy/main.zig"), b.path("zig-out"), b.path("zig-pkg"), b.path(".zig-cache") }, .check = true });
     b.step("fmt", "Check formatting of every Zig file").dependOn(&fmt.step);
     // The performance guide's build-time rules (docs/CODE_STANDARD.md): formatting, then no file
     // over the findings recorded for it in ci/perf_tidy_baseline.json.
     const tidy = b.addSystemCommand(&.{ "python3", "ci/perf_tidy_gate.py", "src", "build.zig" });
     tidy.setCwd(b.path("."));
-    tidy.has_side_effects = true; // the sources are not declared inputs: check on every run
+    // The sources are not declared inputs (a Run step hashes files, not trees): the step runs every
+    // time, and the script returns at once from a stamp when sources, linter and baseline are the same.
+    tidy.has_side_effects = true;
     const lint = b.step("lint", "Check formatting and the performance rules (a ratchet)");
     lint.dependOn(&fmt.step);
     lint.dependOn(&tidy.step);
+    // Every file with a test must be one a root loads (ci/test_coverage.py), and every directory of src/
+    // belongs to one test area above.
+    const coverage = b.addSystemCommand(&.{ "python3", "ci/test_coverage.py" });
+    coverage.setCwd(b.path("."));
+    coverage.has_side_effects = true;
+    lint.dependOn(&coverage.step);
+    // What to run before a commit (CONTRIBUTING.md): `lint` includes `fmt`.
+    const precommit = b.step("precommit", "check, test and lint: what to pass before a commit");
+    precommit.dependOn(check);
+    precommit.dependOn(test_step);
+    precommit.dependOn(lint);
 }
+
+/// The package root for `target` in `optimize` mode, with the build options and the Unicode tables
+/// (the benchmarks and firmware build their own copy; the data scene's text fields segment text).
+fn lcgfFor(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, options: *std.Build.Step.Options, tables: std.Build.LazyPath) *std.Build.Module {
+    const m = b.createModule(.{ .root_source_file = b.path("src/lcgf.zig"), .target = target, .optimize = optimize });
+    m.addOptions("build_options", options);
+    m.addAnonymousImport("unicode_tables", .{ .root_source_file = tables });
+    return m;
+}
+
+/// What a module over the package root is built for: `lcgf` is the module (the ReleaseFast one, the
+/// host's, ...) imported under that name; `libc` links libc.
+const Over = struct {
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    lcgf: *std.Build.Module,
+    libc: bool = false,
+    /// More imports of the module, after `lcgf`.
+    with: []const std.Build.Module.Import = &.{},
+};
+
+/// The module of the root file `path` over `over.lcgf`.
+fn lcgfModule(b: *std.Build, path: []const u8, over: Over) *std.Build.Module {
+    var imports: std.ArrayList(std.Build.Module.Import) = .empty;
+    imports.append(b.allocator, .{ .name = "lcgf", .module = over.lcgf }) catch @panic("OOM");
+    imports.appendSlice(b.allocator, over.with) catch @panic("OOM");
+    return b.createModule(.{
+        .root_source_file = b.path(path),
+        .target = over.target,
+        .optimize = over.optimize,
+        .link_libc = if (over.libc) true else null,
+        .imports = imports.items,
+    });
+}
+
+fn lcgfExe(b: *std.Build, name: []const u8, path: []const u8, over: Over) *std.Build.Step.Compile {
+    return b.addExecutable(.{ .name = name, .root_module = lcgfModule(b, path, over) });
+}
+
+fn lcgfObj(b: *std.Build, name: []const u8, path: []const u8, over: Over) *std.Build.Step.Compile {
+    return b.addObject(.{ .name = name, .root_module = lcgfModule(b, path, over) });
+}
+
+fn lcgfTest(b: *std.Build, path: []const u8, over: Over) *std.Build.Step.Compile {
+    return b.addTest(.{ .root_module = lcgfModule(b, path, over) });
+}
+
+fn lcgfNamedTest(b: *std.Build, name: []const u8, path: []const u8, over: Over) *std.Build.Step.Compile {
+    return b.addTest(.{ .name = name, .root_module = lcgfModule(b, path, over) });
+}
+
+/// A step that builds `artifact` into zig-out.
+fn installStep(b: *std.Build, name: []const u8, desc: []const u8, artifact: *std.Build.Step.Compile) void {
+    b.step(name, desc).dependOn(&b.addInstallArtifact(artifact, .{}).step);
+}
+
+/// A step that runs `artifact`; `passthru` hands it the arguments after `--`.
+fn runStep(b: *std.Build, name: []const u8, desc: []const u8, artifact: *std.Build.Step.Compile, passthru: bool) void {
+    const run = b.addRunArtifact(artifact);
+    if (passthru) run.addPassthruArgs();
+    b.step(name, desc).dependOn(&run.step);
+}
+
+/// The lazy package `name`, for the steps that use it: fetched (and the build configured again)
+/// only when one of `steps` is in the run, so a plain `zig build` downloads none of it.
+fn lazyFor(b: *std.Build, steps: []const *std.Build.Step, name: []const u8) ?*std.Build.Dependency {
+    for (steps) |s| b.declareDependencyStep(s, name);
+    return b.dependencyStep(steps[0], name, .{});
+}
+
+/// The test-name prefixes of the files of `area` (`widgets.button.` for src/widgets/button.zig), read from
+/// src/ while configuring (the configuration cache is off: build() reads the environment). One filter
+/// per file rather than per directory: a filter matches a substring, and `text.` is inside `app.text.`.
+fn areaFilters(b: *std.Build, area: TestArea) []const []const u8 {
+    const io = b.graph.io;
+    var filters: std.ArrayList([]const u8) = .empty;
+    for (area.dirs) |d| {
+        var dir = b.root.root_dir.handle.openDir(io, b.pathJoin(&.{ b.root.sub_path, "src", d }), .{ .iterate = true }) catch @panic("cannot open a test area's directory");
+        defer dir.close(io);
+        var walker = dir.walk(b.allocator) catch @panic("OOM");
+        defer walker.deinit(io);
+        while (walker.next(io) catch @panic("cannot list a test area's directory")) |entry| {
+            if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, ".zig")) continue;
+            const name = b.fmt("{s}.{s}.", .{ d, entry.path[0 .. entry.path.len - ".zig".len] });
+            for (@constCast(name)) |*c| if (c.* == '/' or c.* == '\\') {
+                c.* = '.';
+            };
+            filters.append(b.allocator, name) catch @panic("OOM");
+        }
+    }
+    if (area.top_level) filters.append(b.allocator, "census_probes.") catch @panic("OOM");
+    return filters.items;
+}
+
+/// A group of the directories of src/ that `zig build test-<name>` runs the tests of; `top_level` adds
+/// the files directly in src/. Listed one area per line: ci/test_coverage.py reads this table.
+const TestArea = struct { name: []const u8, dirs: []const []const u8, top_level: bool = false };
+// test-areas:begin
+const test_areas = [_]TestArea{
+    .{ .name = "core", .dirs = &.{ "core", "interact", "style", "anim", "assets", "i18n" }, .top_level = true },
+    .{ .name = "layout", .dirs = &.{"layout"} },
+    .{ .name = "draw", .dirs = &.{"draw"} },
+    .{ .name = "text", .dirs = &.{"text"} },
+    .{ .name = "widgets", .dirs = &.{"widgets"} },
+    .{ .name = "runtime", .dirs = &.{ "runtime", "a11y", "devtools" } },
+    .{ .name = "render", .dirs = &.{"render"} },
+    .{ .name = "shell", .dirs = &.{ "shell", "embedded" } },
+    .{ .name = "comptime", .dirs = &.{"comptime"} },
+    .{ .name = "theme", .dirs = &.{"theme"} },
+    .{ .name = "app", .dirs = &.{ "app", "example" } },
+};
+// test-areas:end
 
 const WgpuNative = enum { v27, v29 };
 const Render = enum { sw, vk, metal, d3d12, gles, web, wgpu };
