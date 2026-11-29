@@ -1,7 +1,9 @@
 //! expect: switch must handle all possibilities
-const s = @import("lcgf").spec;
+const lcgf = @import("lcgf");
+const s = lcgf.spec;
+const th: lcgf.widgets_base.Theme = .default;
 
-const E = @import("lcgf").events.Events(s.row(.{}, .{ s.checkbox(.mute, .muted), s.slider(.volume, .volume) }));
+const E = lcgf.events.Events(s.row(.{}, .{ lcgf.widgets_checkbox.ct.checkbox(th, .mute, .muted, "Mute"), lcgf.widgets_slider.ct.slider(th, .volume, .volume, .{}) }));
 
 export fn handle(k: u8) u32 {
     const hit: E.Widget = @fromBackingInt(@intCast(k));

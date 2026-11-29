@@ -1,7 +1,9 @@
 //! expect: two shortcuts on key 22 with the same modifiers
-const s = @import("lcgf").spec;
+const lcgf = @import("lcgf");
+const s = lcgf.spec;
+const th: lcgf.widgets_base.Theme = .default;
 
-const E = @import("lcgf").events.Events(s.row(.{}, .{ s.checkbox(.mute, .muted), s.slider(.volume, .volume) }));
+const E = lcgf.events.Events(s.row(.{}, .{ lcgf.widgets_checkbox.ct.checkbox(th, .mute, .muted, "Mute"), lcgf.widgets_slider.ct.slider(th, .volume, .volume, .{}) }));
 
 comptime {
     _ = E.Shortcuts(&.{

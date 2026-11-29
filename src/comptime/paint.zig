@@ -327,7 +327,7 @@ pub fn Paint(comptime spec: Spec, comptime options: Options) type {
         }
 
         /// As in runtime paint, clipped live labels retain runs and only visible labels
-        /// emit commands. The selection is the one used by Layout.runLiveText.
+        /// emit commands. The selection is the one used by Layout.run's `.live`.
         pub fn emitLiveText(ram: *const C.Dynamic, sel: D.Selection, spans: *const [label_count]Span, strings: []const u8, d: *DrawList) void {
             const mask = if (label_count == 0) {} else D.mask(sel);
             emitLiveTextOver(@This(), ram, &mask, spans, strings, d);
@@ -479,7 +479,8 @@ fn sortByKey(comptime C: type, comptime spec: Spec, comptime options: Options, c
     tables.foldGroups(&C.pushed, n, &plan.root, &group);
     const P = @import("layout.zig").Plain(spec, options);
     var scratch: P.Scratch = undefined;
-    if (m >= 3) P.passesLive(&scratch, .{ 1000, 1000 }, @splat(.{}));
+    const all_off: P.Regions.Selection = @splat(.{});
+    if (m >= 3) P.passes(&scratch, .{ 1000, 1000 }, .{ .live = all_off });
     var out: [m]u32 = undefined;
     var done: [m]bool = undefined;
     tables.sortByKey(&C.pushed, &rows, &group, .{ &scratch.pos[0], &scratch.pos[1] }, .{ &scratch.size[0], &scratch.size[1] }, &out, &done);
@@ -588,7 +589,7 @@ fn expectSamePaint(comptime e: examples.Example, viewport: [2]f32) !void {
 
     var scratch: L.Scratch = undefined;
     var ram: C.Dynamic = undefined;
-    L.run(&scratch, &ram, viewport);
+    L.run(&scratch, &ram, viewport, .{});
     P.emit(&ram, &got);
     try expectSameDraw(&want, &got);
 }
@@ -629,12 +630,12 @@ test "Paint.emit: a node outside its parent's clip paints nothing" {
     var d = DrawList.init(&carver, P.quad_count, 0, 0);
     var scratch: L.Scratch = undefined;
     var ram: P.Cols.Dynamic = undefined;
-    L.run(&scratch, &ram, .{ 800, 600 });
+    L.run(&scratch, &ram, .{ 800, 600 }, .{});
     P.emit(&ram, &d);
     try testing.expectEqual(P.quad_count, d.quad_len);
     // In a 30 x 20 panel (clip 1..29 x 1..19) only the first two tiles of the first row show,
     // the second in part.
-    L.run(&scratch, &ram, .{ 30, 20 });
+    L.run(&scratch, &ram, .{ 30, 20 }, .{});
     P.emit(&ram, &d);
     try testing.expectEqual(3, d.quad_len);
 }
@@ -651,7 +652,7 @@ test "Paint.batches: the commands of a frame with every quad visible, computed w
     var d = DrawList.init(&carver, P.quad_count, 0, 0);
     var scratch: L.Scratch = undefined;
     var ram: P.Cols.Dynamic = undefined;
-    L.run(&scratch, &ram, .{ 800, 600 });
+    L.run(&scratch, &ram, .{ 800, 600 }, .{});
     P.emit(&ram, &d);
     try testing.expectEqual(P.batch_count, d.cmd_len);
     // The same as encoding the op stream at run time.
@@ -697,7 +698,7 @@ test "Paint.Patches: per-field lists target visible compacted instances" {
     var ram: P.Cols.Dynamic = undefined;
     var dirty: P.Dirty = .empty;
     var state: State = .{ .color = .rgba(10, 20, 30, 0), .sample = .{ 1, 2, 3, 4 }, .unrelated = false };
-    L.run(&scratch, &ram, .{ 30, 20 });
+    L.run(&scratch, &ram, .{ 30, 20 }, .{});
     Patch.rebuild(&state, &ram, &d, &dirty);
     try testing.expectEqual(types.Color.rgb(10, 20, 30).bitsOf(), d.quads[2].fill);
     try testing.expectEqual(state.sample, d.quads[2].uv);
@@ -746,7 +747,7 @@ test "paint patches across clipped, resized and unchanged frames match the runti
     var dirty: P.Dirty = .empty;
     var uploaded: [P.quad_count]Quad = undefined;
     for ([_][2]f32{ .{ 800, 600 }, .{ 30, 20 }, .{ 1, 1 }, .{ 800, 600 } }) |vp| {
-        L.run(&scratch, &ram, vp);
+        L.run(&scratch, &ram, vp, .{});
         layout.run(&t, &tx, vp);
         Patch.rebuild(&state, &ram, &got, &dirty);
         for (0..3) |frame| {
@@ -805,7 +806,8 @@ test "shared choice slots paint and hit only the active hosted region" {
     try testing.expect(P.Cols.slot_count < P.Cols.node_count);
     try testing.expectEqual(P.Cols.slot(2), P.Cols.slot(3));
     for ([_]u32{ 0, 1, 9, 0 }) |mode| {
-        L.runLive(&scratch, &ram, .{ 60, 40 }, .{.{ .n = mode }});
+        const sel: L.Regions.Selection = .{.{ .n = mode }};
+        L.run(&scratch, &ram, .{ 60, 40 }, .{ .live = sel });
         P.emit(&ram, &d);
         const rects = interop.widgetRects(E, &ram);
         const hit = E.at(&rects, 2, 2);
@@ -839,8 +841,8 @@ test "shared choice slots paint and hit only the active hosted region" {
 
 test "unshared inactive choice targets stay absent while ordinary offscreen targets can expand" {
     const ui = sp.col(.{ .clip = true }, .{
-        sp.choice(.mode, .{}, .{Spec{ .kind = .checkbox, .id = "only", .name = "Only", .style = .{ .size = .{ .px(16), .px(12) } } }}),
-        Spec{ .kind = .checkbox, .id = "outside", .name = "Outside", .style = .{ .float = true, .offset = .{ -8, 20 }, .size = .{ .px(4), .px(4) } } },
+        sp.choice(.mode, .{}, .{Spec{ .kind = .row, .id = "only", .name = "Only", .style = .{ .size = .{ .px(16), .px(12) } } }}),
+        Spec{ .kind = .row, .id = "outside", .name = "Outside", .style = .{ .float = true, .offset = .{ -8, 20 }, .size = .{ .px(4), .px(4) } } },
     });
     const P = Paint(ui, .{});
     const E = @import("events.zig").Events(ui);
@@ -854,7 +856,8 @@ test "unshared inactive choice targets stay absent while ordinary offscreen targ
         var scratch: L.Scratch = undefined;
         var ram: P.Cols.Dynamic = undefined;
         for ([_]u32{ 0, 1, 0 }) |mode| {
-            L.runLive(&scratch, &ram, .{ 60, 40 }, .{.{ .n = mode }});
+            const sel: L.Regions.Selection = .{.{ .n = mode }};
+            L.run(&scratch, &ram, .{ 60, 40 }, .{ .live = sel });
             const expected: ?E.Widget = if (mode == 0) .only else null;
             try testing.expectEqual(expected, try E.atPaintTargets(P, &ram, &.{}, 2, 2));
             try testing.expectEqual(expected, try E.atPaintTargets(P, &ram, &entries, 2, 2));
@@ -924,7 +927,8 @@ test "measured paint interleaves text and quads across clipping, shared choices 
         const live_spans = Scene.spans[@min(mode, 2)..@min(mode + 1, 2)];
         for ([_][2]f32{ .{ 240, 100 }, .{ 12, 12 } }) |viewport| {
             const sel: L.Regions.Selection = .{.{ .n = mode }};
-            L.runLiveText(&scratch, &ram, viewport, sel, &Scene.spans, Mono{});
+            const with = .{ .live = sel, .spans = &Scene.spans, .font = Mono{} };
+            L.run(&scratch, &ram, viewport, with);
             var dirty: P.Dirty = .empty;
             Patch.rebuildLiveText(&.{}, &ram, sel, &Scene.spans, Scene.strings, &d, &dirty);
             try expectRuntimeText(Scene.page(alt, Scene.after), live_spans, Scene.strings, viewport, &d);
@@ -939,7 +943,7 @@ test "measured paint interleaves text and quads across clipping, shared choices 
     var plain_scratch: LP.Scratch = undefined;
     var plain_ram: LP.Cols.Dynamic = undefined;
     const vp = [2]f32{ 240, 100 };
-    LP.runText(&plain_scratch, &plain_ram, vp, Scene.spans[0..1], Mono{});
+    LP.run(&plain_scratch, &plain_ram, vp, .{ .spans = Scene.spans[0..1], .font = Mono{} });
     PP.emitText(&plain_ram, Scene.spans[0..1], Scene.strings, &d);
     try expectRuntimeText(plain, Scene.spans[0..1], Scene.strings, vp, &d);
 }
@@ -957,7 +961,7 @@ test "pure comptime affine painting and exact hit agree with the runtime tree" {
     const P = Paint(s, .{});
     var scratch: L.Scratch = undefined;
     var ram: P.Cols.Dynamic = undefined;
-    L.run(&scratch, &ram, .{ 100, 80 });
+    L.run(&scratch, &ram, .{ 100, 80 }, .{});
     var raw: [32 * 1024]u8 align(mem.column_align) = undefined;
     var carver: mem.Carver = .{ .buf = &raw };
     var t = tree.Tree.init(&carver, 8);

@@ -11,7 +11,7 @@ of all of them to `zig-out/docs/API.md`.
 
 | File | What it gives you |
 |---|---|
-| `src/comptime/spec.zig` (`lcgf.spec`) | `Spec` and the builders `col`, `row`, `label`, `checkbox`, `slider`, `named` |
+| `src/comptime/spec.zig` (`lcgf.spec`) | `Spec` and the builders `col`, `row`, `label`, `named` |
 | `src/comptime/validate.zig` (`lcgf.validate`) | `check`: mistakes in a spec become compile errors |
 | `src/comptime/flatten.zig` (`lcgf.flatten`) | `Flat(spec)`: the structure as read-only tables |
 | `src/comptime/signals.zig` (`lcgf.signals`) | `Signals(State, spec)`: dirty masks, setters, derived fields, effects |
@@ -25,6 +25,10 @@ are enum literals, so a widget is named `.mute` and its field `.muted`.
 
 ```zig
 const s = lcgf.spec;
+const w = lcgf.widgets_base;
+const checkbox_zig = lcgf.widgets_checkbox;
+const slider_zig = lcgf.widgets_slider;
+const th: w.Theme = .default;
 
 const Mixer = struct {
     title: []const u8 = "Mixer",
@@ -35,8 +39,8 @@ const Mixer = struct {
 
 const mixer = s.col(.{ .pad = @splat(8), .gap = 4 }, .{
     s.label(.title),
-    s.row(.{ .gap = 8 }, .{ s.named(s.checkbox(.mute, .muted), "Mute"), s.named(s.slider(.volume, .volume), "Volume") }),
-    s.row(.{ .gap = 8 }, .{ s.label(.title), s.named(s.slider(.pan, .pan), "Pan") }),
+    s.row(.{ .gap = 8 }, .{ s.named(checkbox_zig.ct.checkbox(th, .mute, .muted, "Mute"), "Mute"), s.named(slider_zig.ct.slider(th, .volume, .volume, .{}), "Volume") }),
+    s.row(.{ .gap = 8 }, .{ s.label(.title), s.named(slider_zig.ct.slider(th, .pan, .pan, .{}), "Pan") }),
 });
 
 comptime {
@@ -45,17 +49,16 @@ comptime {
 ```
 
 `col` and `row` take the same `Style` the runtime front end's `Tree.push` takes (`dir` is fixed by
-the builder). `validate.check` fails the build on a duplicate id, a binding to a missing field, a
-slider bound to anything but `f32` or a checkbox to anything but `bool`, an interactive widget
-without an accessible name (turn that off with `.require_names = false`), and, when you pass
-`.viewport`, fixed sizes that do not fit the screen. Each message starts with the node's path,
-such as `col > row[1] > slider[0]: ...`.
+the builder). The widgets are the `ct` builders of `widgets_checkbox`, `widgets_slider` and the
+rest, which take the theme. `validate.check` fails the build on a duplicate id, a binding to a
+missing field, a slider bound to anything but `f32` or a checkbox to anything but `bool`, a
+widget without an accessible name (turn that off with `.require_names = false`), and, when you
+pass `.viewport`, fixed sizes that do not fit the screen. Each message starts with the node's
+path, such as `col > row[1] > row[0]: ...`.
 
 ### Options and formatted text
 
-A checkbox's or slider's second argument can be options instead of the field: `.bind` (the id
-when left out) and `.name`, the accessible name. A misspelt option is a compile error that
-names it. `styled` sets a node's style with the types checked (`size`, `fill`, ...), and `text`
+`styled` sets a node's style with the types checked (`size`, `fill`, ...), and `text`
 writes fields into a format, so a number needs no string field of its own:
 
 ```zig
@@ -63,7 +66,7 @@ const Meter = struct { name: []const u8 = "Gain", level: f32 = 0.5, clips: u32 =
 
 const meter_spec = s.col(.{ .pad = @splat(6), .gap = 4 }, .{
     s.text("{}: {.1} dB, {} clips", .{ .name, .level, .clips }),
-    s.styled(s.slider(.level, .{ .name = "Level" }), .{ .size = .{ .px(120), .px(10) } }),
+    s.named(s.styled(slider_zig.ct.slider(th, .level, .level, .{}), .{ .size = .{ .px(120), .px(10) } }), "Level"),
 });
 
 comptime {
@@ -84,10 +87,10 @@ a flattened spec from a tree built at run time. The index type is the smallest t
 
 ```zig
 const F = lcgf.flatten.Flat(mixer);
-try testing.expectEqual(8, F.node_count);
+try testing.expectEqual(13, F.node_count);
 try testing.expectEqual(u4, F.Index);
-try testing.expectEqualSlices(F.Index, &.{ 0, 0, 0, 2, 2, 0, 5, 5 }, &F.parent);
-try testing.expectEqualSlices(F.Index, &.{ 8, 2, 5, 4, 5, 8, 7, 8 }, &F.end);
+try testing.expectEqualSlices(F.Index, &.{ 0, 0, 0, 2, 3, 4, 3, 2, 7, 0, 9, 9, 11 }, &F.parent);
+try testing.expectEqualSlices(F.Index, &.{ 13, 2, 9, 7, 6, 6, 7, 9, 9, 13, 11, 13, 13 }, &F.end);
 ```
 
 `Signals` makes every state field a signal. Which nodes a field affects is a constant, so a setter
@@ -100,14 +103,14 @@ const S = lcgf.signals.Signals(Mixer, mixer);
 var rt: S.Runtime = .{};
 _ = rt.takeDirty(); // every node starts dirty: the first frame does everything
 
-rt.set(.volume, 0.9); // a slider keeps its size: repaint it, lay out nothing
+rt.set(.volume, 0.9); // a slider keeps its size: repaint its row, lay out nothing
 var d = rt.takeDirty();
 try testing.expectEqual(0, d.layout);
-try testing.expectEqual(0b0001_0000, d.paint);
+try testing.expectEqual(0b0_0000_1000_0000, d.paint);
 
-rt.set(.title, "Desk"); // a label's text sizes it: both labels, row 5 and the root
+rt.set(.title, "Desk"); // a label's text sizes it: both labels, row 9 and the root
 d = rt.takeDirty();
-try testing.expectEqual(0b0110_0011, d.layout);
+try testing.expectEqual(0b0_0110_0000_0011, d.layout);
 ```
 
 The mask is the smallest integer with one bit per node up to 32 nodes, and an array of `u32` words
@@ -156,7 +159,7 @@ is an exhaustive switch:
 
 ```zig
 const E = lcgf.events.Events(mixer);
-try testing.expectEqual(4, @backingInt(E.Widget.volume)); // the tag's value is its row
+try testing.expectEqual(7, @backingInt(E.Widget.volume)); // the tag's value is its row
 const hit: E.Widget = .mute;
 const label = switch (hit) { // a widget missing here is a compile error
     .mute => "mute",
@@ -175,7 +178,7 @@ are comptime arguments:
 
 ```zig
 fn channelRow(comptime mute: @EnumLiteral(), comptime muted: @EnumLiteral(), comptime level: @EnumLiteral()) s.Spec {
-    return s.row(.{ .gap = 8 }, .{ s.checkbox(mute, muted), s.slider(level, level) });
+    return s.row(.{ .gap = 8 }, .{ checkbox_zig.ct.checkbox(th, mute, muted, "Mute"), slider_zig.ct.slider(th, level, level, .{}) });
 }
 ```
 
@@ -188,11 +191,7 @@ Its nodes flatten exactly like the same nodes written inline.
 theme:
 
 ```zig
-const w = lcgf.widgets_base;
 const button_zig = lcgf.widgets_button;
-const checkbox_zig = lcgf.widgets_checkbox;
-const slider_zig = lcgf.widgets_slider;
-const th: w.Theme = .default;
 
 const Toolbar = struct {
     reset_text: []const u8 = "Reset",
@@ -218,9 +217,9 @@ the frame:
 ```zig
 in.pointer = .{ 5, 5 }; // over the button, which is the first child of the row
 in.buttons.left = true;
-out = ui.frame(&in); // input is judged against the last frame's rects
+out = ui.frame(&in, .{}); // input is judged against the last frame's rects
 in.buttons.left = false;
-out = ui.frame(&in); // a click is a press and a release over the widget
+out = ui.frame(&in, .{}); // a click is a press and a release over the widget
 if (out.event) |e| switch (e) {
     .reset => resets += 1, // a button's click comes back to the caller
     .wire, .exposure => {}, // checkboxes and sliders have already written their field
@@ -254,7 +253,7 @@ complete example.
   recurse once per level, and about 2,000 levels is the compiler's stack limit (measured in
   `src/comptime/flatten.zig`).
 - `ComptimeUi` keeps 1,024 bytes for strings. `frame` measures labels with the monospace `Mono`
-  font. `frameText(in, shaped)` measures them on a real shaper instead: `widgets_base.Shaped`
+  font. `frame(in, .{ .text = shaped })` (and `rebuild`) measures them on a real shaper instead: `widgets_base.Shaped`
   holds the caller's `text_stack.Stack`, ascent scratch, and the rows and rects that styled
   labels need, as `stack.styledFont` takes them for `Frame.end`.
 

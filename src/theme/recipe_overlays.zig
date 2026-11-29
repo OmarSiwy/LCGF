@@ -737,7 +737,6 @@ fn Page(
                     tb.t.c.text[i] = tb.tx.push(i, span, &text_style);
                 },
                 .row, .col => inline for (n.children) |c| ui.push(c, i, next, v),
-                else => @compileError("the recipe page builds rows, columns and labels"),
             }
             tb.t.seal(i);
         }
@@ -1415,21 +1414,21 @@ test "recipe breadcrumb: CT links follow Enter keep focus outlines and reject di
     const Ui = base.ComptimeUi(State, spec, .default);
     var ui: Ui = .{};
     var input: Input = .{ .viewport = .{ 400, 240 }, .pointer = .{ -1, -1 } };
-    _ = ui.frame(&input);
+    _ = ui.frame(&input, .{});
     ui.focus = .docs;
     input.events = &.{.{ .kind = .press, .code = popup_z.keys.enter }};
-    var out = ui.frame(&input);
+    var out = ui.frame(&input, .{});
     try std.testing.expectEqual(@as(?anyerror, null), out.failure);
     try std.testing.expectEqual(@as(u32, 1), ui.signals.state.activated);
     const row = out.tree.find(.from("docs"));
     try std.testing.expectEqual(@as(f32, 20), ui.tables.tx.c.px[1]);
     try std.testing.expectEqual(@as(f32, 2), out.tree.border(row + 2));
     input.events = &.{.{ .kind = .press, .code = popup_z.keys.space }};
-    _ = ui.frame(&input);
+    _ = ui.frame(&input, .{});
     try std.testing.expectEqual(types.none, ui.signals.state.activated);
     ui.signals.state.states.disabled = true;
     input.events = &.{.{ .kind = .press, .code = popup_z.keys.enter }};
-    out = ui.frame(&input);
+    out = ui.frame(&input, .{});
     try std.testing.expectEqual(@as(?anyerror, null), out.failure);
     try std.testing.expectEqual(types.none, ui.signals.state.activated);
     try std.testing.expectEqual(@as(?Ui.Events.Widget, null), ui.focus);

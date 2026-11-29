@@ -5,8 +5,7 @@
 //!
 //! A column is **constant** when every row is known from the spec alone, and **dynamic** when a
 //! frame writes it. The layout scratch and outputs are always dynamic. Inputs are constant
-//! unless the UI writes them at run time: `value` when a checkbox or slider shows a state field,
-//! and every input when a custom widget (`Spec.widget`) builds its own rows.
+//! unless the UI writes them at run time: every input when a custom widget (`Spec.widget`) builds its own rows.
 
 const std = @import("std");
 const tree = @import("../core/tree.zig");
@@ -29,9 +28,6 @@ const outputs = tree.Tree.scratch ++ [_][]const u8{ "size", "pos", "rect", "vis"
 /// reads `Scratch`, so a static UI keeps these in its per-frame `Scratch`, not in `Dynamic`.
 const frame_only = tree.Tree.scratch ++ [_][]const u8{ "size", "pos" };
 
-/// Inputs a bound checkbox or slider writes from its state field each frame.
-const bound_inputs = [_][]const u8{"value"};
-
 fn contains(comptime list: []const []const u8, comptime name: []const u8) bool {
     for (list) |s| if (std.mem.eql(u8, s, name)) return true;
     return false;
@@ -42,10 +38,6 @@ fn any(comptime s: Spec, comptime pred: fn (Spec) bool) bool {
     if (pred(s)) return true;
     for (s.children) |c| if (any(c, pred)) return true;
     return false;
-}
-
-fn showsState(comptime s: Spec) bool {
-    return s.bind != null and (s.kind == .checkbox or s.kind == .slider);
 }
 
 fn isCustom(comptime s: Spec) bool {
@@ -133,7 +125,6 @@ pub fn Columns(comptime spec: Spec, comptime options: Options) type {
     const info = @typeInfo(RuntimeColumns).@"struct";
     @setEvalBranchQuota(1000 + 100 * n);
     const custom = any(spec, isCustom);
-    const shows = any(spec, showsState);
     return struct {
         pub const node_count = n;
         pub const specification = spec;
@@ -155,7 +146,7 @@ pub fn Columns(comptime spec: Spec, comptime options: Options) type {
             @setEvalBranchQuota(100 * names.len * outputs.len);
             var out: [names.len]Class = undefined;
             for (names, &out) |name, *c| {
-                const written = contains(&outputs, name) or (shows and contains(&bound_inputs, name)) or custom;
+                const written = contains(&outputs, name) or custom;
                 c.* = if (written) .dynamic else .constant;
             }
             break :blk out;
@@ -402,15 +393,15 @@ pub fn Columns(comptime spec: Spec, comptime options: Options) type {
 const testing = std.testing;
 const examples = @import("examples.zig");
 
-test "Columns: the probe's mixer keeps structure and style constant, layout and value dynamic" {
+test "Columns: the probe's mixer keeps structure, style and value constant, layout dynamic" {
     const C = Columns(examples.mixer, .{});
-    inline for (.{ "id", "parent", "end", "nkids", "min", "max", "grow", "pad_lo", "gap", "main", "look", "role", "clips", "sense", "text" }) |name|
+    inline for (.{ "id", "parent", "end", "nkids", "min", "max", "grow", "pad_lo", "gap", "main", "look", "role", "clips", "sense", "text", "value" }) |name|
         try testing.expectEqual(Class.constant, C.classOf(name));
-    inline for (.{ "fit", "nat", "used", "size", "pos", "rect", "vis", "child_clip", "visible", "value" }) |name|
+    inline for (.{ "fit", "nat", "used", "size", "pos", "rect", "vis", "child_clip", "visible" }) |name|
         try testing.expectEqual(Class.dynamic, C.classOf(name));
 }
 
-test "Columns: value is constant when nothing shows a state field in it" {
+test "Columns: value is constant when no custom widget writes it" {
     const C = Columns(examples.static_card, .{});
     try testing.expectEqual(Class.constant, C.classOf("value"));
     try testing.expectEqual(Class.dynamic, C.classOf("rect"));
@@ -573,7 +564,9 @@ test "Columns.strings: names and ids stored once, shared when one contains anoth
 
 test "Columns.strings: a string inside a longer one points into it" {
     const sp = spec_zig;
-    const s = comptime sp.row(.{}, .{ sp.named(sp.slider(.vol, .x), "Master volume"), sp.named(sp.slider(.v, .x), "volume") });
+    const vol: sp.Spec = .{ .kind = .row, .id = "vol", .bind = "x" };
+    const v: sp.Spec = .{ .kind = .row, .id = "v", .bind = "x" };
+    const s = comptime sp.row(.{}, .{ sp.named(vol, "Master volume"), sp.named(v, "volume") });
     const C = Columns(s, .{});
     // "volume", the id "vol" and the id "v" all lie inside "Master volume".
     try testing.expectEqualStrings("Master volume", C.strings);
@@ -602,8 +595,7 @@ test "Columns.Dynamic: one exact array per dynamic column, nothing for constant 
     const C = Columns(examples.mixer, .{});
     const D = C.Dynamic;
     try testing.expectEqual([4][8]f32, @FieldType(D, "rect"));
-    try testing.expectEqual([8]f32, @FieldType(D, "value"));
-    try testing.expect(!@hasField(D, "parent") and !@hasField(D, "look"));
+    try testing.expect(!@hasField(D, "value") and !@hasField(D, "parent") and !@hasField(D, "look"));
     // A frame writes it like the runtime columns, one row per node.
     var d: D = undefined;
     for (&d.rect, 0..) |*side, k| side.* = @splat(@floatFromInt(k));

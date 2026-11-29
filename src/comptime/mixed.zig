@@ -94,7 +94,7 @@ const PageA = struct {
     }
 
     fn frame(p: *PageA, in: *const Input) !*const DrawList {
-        const top = p.ui.frame(in);
+        const top = p.ui.frame(in, .{});
         if (top.event) |e| switch (e) {
             .add => p.items = @min(p.items + 1, item_names.len),
             .show_box => {}, // the checkbox has written `show`
@@ -151,7 +151,7 @@ const PageB = struct {
         const outer = f.end(.{ .text = font });
         const region = rect4(outer.tree.rect(outer.tree.find(panel_id)));
         const sub = interop.regionInput(in, region);
-        const inner = p.ui.frame(&sub);
+        const inner = p.ui.frame(&sub, .{});
         try interop.compose(&p.out.draw, outer.draw, inner.draw, @backingInt(panel_id), &p.out.strings);
         return &p.out.draw;
     }
@@ -242,8 +242,8 @@ const PageC = struct {
 
     /// The composed list of one frame, culled to what changed.
     fn frame(p: *PageC, in: *const Input) !*const DrawList {
-        var top = p.ui.frame(in);
-        if (interop.setFit(&p.ui, .side, .{ p.side_w, 0 })) top = p.ui.rebuild(in);
+        var top = p.ui.frame(in, .{});
+        if (interop.setFit(&p.ui, .side, .{ p.side_w, 0 })) top = p.ui.rebuild(in, .{});
         p.ui.recordDamage(&p.dm);
 
         var sub = interop.regionInput(in, rect4(top.tree.rect(top.tree.find(canvas_id))));
@@ -559,14 +559,14 @@ test "a floating region takes no share: .fill leaves it empty (NoRegion), .pct(1
     const view_id = @backingInt(Id.from("view"));
     // Sized .fill, the floating region is laid out at its natural size, 0: it paints no
     // custom command, and the host has no region to compose into.
-    const empty = S.empty.frame(&in);
+    const empty = S.empty.frame(&in, .{});
     const none = empty.tree.rect(empty.tree.find(Id.from("view")));
     try testing.expectEqual([4]f32{ 0, 0, 0, 0 }, rect4(none));
     const err = interop.compose(&S.out.draw, empty.draw, inner, view_id, &S.out.strings);
     try testing.expectError(error.NoRegion, err);
     try testing.expect(interop.floatsByShare(.{ .float = true, .size = .{ .fill, .px(5) } }));
     // .pct(1) is the parent's content box, and composes.
-    const full = S.full.frame(&in);
+    const full = S.full.frame(&in, .{});
     const page = full.tree.rect(full.tree.find(Id.from("view")));
     try testing.expectEqual([4]f32{ 0, 0, 400, 300 }, rect4(page));
     try interop.compose(&S.out.draw, full.draw, inner, view_id, &S.out.strings);

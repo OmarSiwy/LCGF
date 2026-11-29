@@ -5,7 +5,7 @@
 //! list length, condition, choice index and virtual scroll offset for a frame:
 //!
 //!     const sel = L.Regions.select(State, &state);
-//!     L.runLive(&scratch, &ram, viewport, sel);
+//!     L.run(&scratch, &ram, viewport, .{ .live = sel });
 //!
 //! Each region restricts a contiguous range of descriptors. Nested restrictions intersect.
 //! A hidden row's maximum size, flow and hit senses become zero; the layout pass recomputes
@@ -295,8 +295,8 @@ fn toF32(x: anytype) f32 {
     return if (@TypeOf(x) == f32) x else @floatFromInt(x);
 }
 
-/// `L.runLive` under `sel` against the runtime tree of the live rows: the live rows, in order,
-/// get the runtime rows' sizes, positions, rects and visibility; every dead row is 0 px and
+/// `L.run` with `.live = sel` against the runtime tree of the live rows: the live rows, in
+/// order, get the runtime rows' sizes, positions, rects and visibility; every dead row is 0 px and
 /// not visible.
 fn expectLive(comptime L: type, comptime s: Spec, sel: L.Regions.Selection, viewport: [2]f32) !void {
     var scratch: L.Scratch = undefined;
@@ -314,7 +314,7 @@ fn expectLiveFrame(comptime L: type, comptime s: Spec, sel: L.Regions.Selection,
     pushLive(&t, s, 0, &sel, &next);
     layout.run(&t, &tx, viewport);
 
-    L.runLive(scratch, ram, viewport, sel);
+    L.run(scratch, ram, viewport, .{ .live = sel });
     const m = L.Regions.mask(sel);
     const rows = rowsOf(scratch);
     var r: u32 = 0;
@@ -461,7 +461,7 @@ test "virtual list maps a bounded window onto a large data set and clips fractio
         if (c.offset > 0) {
             var scratch: L.Scratch = undefined;
             var ram: L.Cols.Dynamic = undefined;
-            L.runLive(&scratch, &ram, viewport, sel);
+            L.run(&scratch, &ram, viewport, .{ .live = sel });
             try testing.expectEqual(-c.offset, rowsOf(&scratch).pos[1][2]);
             try testing.expectEqual(0, ram.vis[1][2]);
             try testing.expectEqual(48, ram.vis[3][6]);
@@ -492,7 +492,8 @@ test "a conditional root releases its viewport when hidden, then reuses it" {
     var scratch: P.Scratch = undefined;
     var ram: P.Cols.Dynamic = undefined;
     for ([_]bool{ true, false, true }) |show| {
-        P.runLive(&scratch, &ram, .{ 80, 60 }, .{.{ .n = @intFromBool(show) }});
+        const sel: P.Regions.Selection = .{.{ .n = @intFromBool(show) }};
+        P.run(&scratch, &ram, .{ 80, 60 }, .{ .live = sel });
         try testing.expectEqual(if (show) @as(f32, 80) else 0, scratch.size[0][0]);
         try testing.expectEqual(if (show) @as(f32, 60) else 0, scratch.size[1][0]);
         for (ram.visible) |v| try testing.expectEqual(show, v != 0);
@@ -515,11 +516,13 @@ test "measured and updated text in a shared choice matches a static tree of its 
         var ref_scratch: oracle.Scratch = undefined;
         var ref_ram: oracle.Cols.Dynamic = undefined;
         var spans = [2]Span{ .{ .bytes = 16 }, .{ .bytes = 2 } };
-        L.runLiveText(&scratch, &ram, viewport, .{.{ .n = 1 }}, &spans, Mono{});
+        const one: L.Regions.Selection = .{.{ .n = 1 }};
+        L.run(&scratch, &ram, viewport, .{ .live = one, .spans = &spans, .font = Mono{} });
         for ([_]u32{ 2, 7 }) |bytes| {
             spans[1].bytes = bytes;
             L.relayout("b", &scratch, &ram, &spans, Mono{});
-            oracle.runText(&ref_scratch, &ref_ram, viewport, &.{spans[1]}, Mono{});
+            const kept = [1]Span{spans[1]};
+            oracle.run(&ref_scratch, &ref_ram, viewport, .{ .spans = &kept, .font = Mono{} });
             const slot = L.Cols.slot(5);
             for (0..2) |axis| {
                 try testing.expectEqual(ref_scratch.size[axis][4], rowsOf(&scratch).size[axis][5]);

@@ -9,10 +9,15 @@
 const lcgf = @import("lcgf");
 const s = lcgf.spec;
 
+/// A bound leaf with an id: the smallest widget row.
+fn leaf(comptime id: @EnumLiteral(), comptime bind: @EnumLiteral()) s.Spec {
+    return .{ .kind = .row, .id = @tagName(id), .bind = @tagName(bind) };
+}
+
 const F = lcgf.flatten.Flat(s.col(.{ .pad = @splat(8), .gap = 4 }, .{
     s.label(.title),
-    s.row(.{ .gap = 8 }, .{ s.checkbox(.mute, .muted), s.slider(.volume, .volume) }),
-    s.row(.{ .gap = 8 }, .{ s.label(.title), s.slider(.pan, .pan) }),
+    s.row(.{ .gap = 8 }, .{ leaf(.mute, .muted), leaf(.volume, .volume) }),
+    s.row(.{ .gap = 8 }, .{ s.label(.title), leaf(.pan, .pan) }),
 }));
 
 export fn ro_parent(i: u32) u8 {

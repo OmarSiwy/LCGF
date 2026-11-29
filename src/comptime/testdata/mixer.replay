@@ -1,8 +1,8 @@
-# The sized mixer (src/comptime/events.zig): checkbox `mute` at x 8..28, y 8..28; slider
-# `volume` at x 36..136, y 8..28; slider `pan` at x 8..108, y 32..52. Scancodes: 15 Tab,
+# The sized mixer (src/comptime/events.zig): button `mute` at x 8..28, y 8..28; button
+# `volume` at x 36..136, y 8..28; button `pan` at x 8..108, y 32..52. Scancodes: 15 Tab,
 # 50 M, 20 P.
 
-# 0: hover the checkbox
+# 0: hover the mute button
 frame
 viewport 200 100
 pointer 10 10
@@ -12,20 +12,20 @@ buttons left
 # 2: release over it: click, mute toggles on
 frame
 buttons
-# 3: press the volume slider at a quarter
+# 3: press the volume button
 frame
 pointer 61 20
 buttons left
-# 4: drag to three quarters
+# 4: drag along it
 frame
 pointer 111 20
-# 5: drag past the right end: clamped to 1
+# 5: drag past its right end
 frame
 pointer 300 20
-# 6: release: no event
+# 6: release off it: no click
 frame
 buttons
-# 7, 8: press the checkbox, release on the pan slider: no click
+# 7, 8: press the mute button, release on the pan button: no click
 frame
 pointer 12 12
 buttons left

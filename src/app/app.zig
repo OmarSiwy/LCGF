@@ -286,7 +286,7 @@ pub const Options = struct {
 ///
 ///     /// Lays the page out over the window's input; the region the frame is built in.
 ///     pub fn page(app: *App, in: *const Input, text: lcgf_app.PageText) [4]f32 {
-///         const top = if (text) |t| app.ui.frameText(in, t) else app.ui.frame(in);
+///         const top = if (text) |t| app.ui.frame(in, .{ .text = t }) else app.ui.frame(in, .{});
 ///         app.ui.recordDamage(&app.dm);
 ///         app.top = top.draw;
 ///         return rect4(top.tree.rect(top.tree.find(region_id)));

@@ -120,7 +120,7 @@ paragraph and rich rows (caller-owned `StyledRows`), and `Stack.decorate` paints
 from each run's laid-out lines with the face's metrics. Pass
 `stack.styledFont(ascent, styled, rows, rects)` as the `text` option of `f.end` to measure,
 wrap and decorate those runs. On a comptime page,
-`ComptimeUi.frameText(in, .{ .stack = &stack, .ascent = &ascent, .rows = rows, .rects = &rects })`
+`ComptimeUi.frame(in, .{ .text = .{ .stack = &stack, .ascent = &ascent, .rows = rows, .rects = &rects } })`
 does the same for the page's styled labels.
 
 ## Drawing text

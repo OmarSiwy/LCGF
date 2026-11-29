@@ -124,8 +124,11 @@ const Id = @import("../core/types.zig").Id;
 const col = spec_zig.col;
 const row = spec_zig.row;
 const label = spec_zig.label;
-const checkbox = spec_zig.checkbox;
-const slider = spec_zig.slider;
+
+/// A bound leaf with an id: the smallest widget row.
+fn leaf(comptime id: @EnumLiteral(), comptime bind: @EnumLiteral()) Spec {
+    return .{ .kind = .row, .id = @tagName(id), .bind = @tagName(bind) };
+}
 
 /// The runtime front end's tree, built with `Tree.push` from the same spec, in a buffer from the
 /// testing allocator (a few thousand nodes are megabytes, too much for the stack). The reference
@@ -170,8 +173,8 @@ fn pushSpec(t: anytype, n: *const Spec, parent: anytype) void {
 /// The probe's usage spec.
 const mixer = col(.{ .pad = @splat(8), .gap = 4 }, .{
     label(.title),
-    row(.{ .gap = 8 }, .{ checkbox(.mute, .muted), slider(.volume, .volume) }),
-    row(.{ .gap = 8 }, .{ label(.title), slider(.pan, .pan) }),
+    row(.{ .gap = 8 }, .{ leaf(.mute, .muted), leaf(.volume, .volume) }),
+    row(.{ .gap = 8 }, .{ label(.title), leaf(.pan, .pan) }),
 });
 
 /// A chain: each node the only child of the one before.
@@ -278,7 +281,7 @@ fn expectSameTree(comptime s: Spec) !void {
 /// into children of pseudo-random sizes, alternating rows and columns, ids and bindings.
 fn randomSpec(comptime seed: u64, comptime n: comptime_int) Spec {
     @setEvalBranchQuota(1000 + 100 * n);
-    if (n == 1) return if (seed & 1 == 0) label(.x) else slider(.s, .s);
+    if (n == 1) return if (seed & 1 == 0) label(.x) else leaf(.s, .s);
     var children: []const Spec = &.{};
     var rest = n - 1;
     var x = seed;

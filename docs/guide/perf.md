@@ -90,7 +90,7 @@ The comptime front end keeps the structure in read-only data (`ci/run.sh ct-roda
 ```zig
 const S = lcgf.signals.Signals(Mixer, mixer);
 try testing.expectEqual(32, @sizeOf(Mixer));
-try testing.expectEqual(u8, S.Mask); // 8 nodes, one bit each
+try testing.expectEqual(u13, S.Mask); // 13 nodes, one bit each
 try testing.expectEqual(40, @sizeOf(S.Runtime)); // the state, two masks, padding
 ```
 

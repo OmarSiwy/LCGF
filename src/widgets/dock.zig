@@ -696,8 +696,8 @@ const nested = struct {
         /// One frame: the page (laid out again when the list's size changed last frame), then
         /// each region's runtime frame over its part of the input, composed in its place.
         fn frame(m: *Mixed, in: *const Input) !*const DrawList {
-            var top = m.ui.frame(in);
-            if (interop.setFit(&m.ui, .parts, m.fit)) top = m.ui.rebuild(in);
+            var top = m.ui.frame(in, .{});
+            if (interop.setFit(&m.ui, .parts, m.fit)) top = m.ui.rebuild(in, .{});
             // The status first, as the page builds it before the list: it shows last frame's
             // selection.
             const status_in = interop.regionInput(in, rect4(top.tree.rect(top.tree.find(.from("status")))));

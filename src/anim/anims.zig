@@ -446,17 +446,18 @@ test "declared slider spring drives painted frames and honours reduced motion" {
     const Ui = w.ComptimeUi(State, knob, theme);
     const input: @import("../core/input.zig").Input = .{};
     var ui: Ui = .{};
-    const initial = ui.frame(&input);
+    const initial = ui.frame(&input, .{});
     try testing.expectEqual(0.25, initial.tree.c.value[1]);
     try testing.expectEqual(types.inf, initial.wake);
     ui.signals.set(.volume, 1);
     try testing.expect(ui.needsAnimationFrame());
-    const changed = ui.frame(&input);
+    const changed = ui.frame(&input, .{});
     try testing.expectEqual(0, changed.wake);
     try testing.expectEqual(0.25, changed.tree.c.value[1]);
-    const next = ui.frame(&input);
+    const next = ui.frame(&input, .{});
     try testing.expect(next.tree.c.value[1] > 0.25 and next.tree.c.value[1] < 1);
-    const landed = ui.frameWithSettings(&input, &.{ .reduced_motion = true });
+    const reduced: @import("../a11y/settings_data.zig").Settings = .{ .reduced_motion = true };
+    const landed = ui.frame(&input, .{ .settings = &reduced });
     try testing.expectEqual(1, landed.tree.c.value[1]);
     try testing.expectEqual(types.inf, landed.wake);
     try testing.expect(!ui.needsAnimationFrame());
@@ -481,17 +482,17 @@ test "comptime springs keep the host awake until they land" {
     const Ui = w.ComptimeUi(State, .{ .kind = .col, .style = .{ .size = .{ .fit, .px(8) }, .fill = .rgb(255, 255, 255) }, .widget = Glow }, .{});
     const in: Input = .{ .viewport = .{ 800, 600 } };
     var ui: Ui = .{};
-    _ = ui.frame(&in);
-    _ = ui.frame(&in);
+    _ = ui.frame(&in, .{});
+    _ = ui.frame(&in, .{});
     try testing.expect(!ui.needsAnimationFrame());
 
     ui.signals.set(.wireframe, true);
     var frames: u32 = 0;
-    var out = ui.frame(&in);
+    var out = ui.frame(&in, .{});
     try testing.expectEqual(0, out.wake);
     while (out.wake == 0 and frames < 600) : (frames += 1) {
         try testing.expect(ui.needsAnimationFrame());
-        out = ui.frame(&in);
+        out = ui.frame(&in, .{});
         try testing.expectEqual(100 * ui.animated(.wireframe), out.tree.c.size[0][1]);
     }
     try testing.expect(frames > 5 and frames < 600);

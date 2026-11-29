@@ -17,7 +17,7 @@ const overlay = @import("../layout/overlay.zig");
 const Style = types.Style;
 
 /// What a spec node is. One byte, as the flattened `kind` table stores it.
-pub const Kind = enum(u8) { col, row, label, checkbox, slider };
+pub const Kind = enum(u8) { col, row, label };
 
 /// One node of the declaration. Exists only at compile time.
 pub const Spec = struct {
@@ -255,54 +255,7 @@ pub fn text(comptime format: []const u8, comptime args: anytype) Spec {
     return .{ .kind = .label, .style = .{ .role = .label }, .format = .{ .text = format, .args = &final } };
 }
 
-/// A checkbox named `id`, showing and toggling a bool field. The second argument is the field
-/// (`checkbox(.mute, .muted)`) or options: `checkbox(.mute, .{ .bind = .muted, .name = "Mute"
-/// })`, where `.bind` defaults to the id (`checkbox(.muted, .{ .name = "Muted" })`) and `.name`
-/// is the accessible name (as `named`). A misspelt option is a compile error naming it. Size it
-/// with `styled`.
-pub fn checkbox(comptime id: @EnumLiteral(), comptime bind_or_options: anytype) Spec {
-    return widget(.checkbox, id, bind_or_options);
-}
-
-/// A slider named `id`, showing and setting an f32 field, 0 to 1: `slider(.volume, .volume)`,
-/// or with options as `checkbox`'s, `slider(.volume, .{ .name = "Volume" })`.
-pub fn slider(comptime id: @EnumLiteral(), comptime bind_or_options: anytype) Spec {
-    return widget(.slider, id, bind_or_options);
-}
-
-/// Options a builder reads, with their defaults; any other field is a compile error naming it.
-/// A style is not one: in an `anytype` struct a nested `.size = .{ .px(80), ... }` has no type
-/// to take its names from, so a style goes through `styled`, whose parameter is a `Style`.
-const Options = struct { bind: ?[]const u8 = null, name: ?[]const u8 = null };
-
-fn options(comptime builder: []const u8, comptime o: anytype, comptime allowed: []const []const u8) Options {
-    const O = @TypeOf(o);
-    if (@typeInfo(O) != .@"struct") @compileError(builder ++ ": expected a field (`.volume`) or options (`.{ .name = ... }`), found " ++ @typeName(O));
-    var out: Options = .{};
-    for (@typeInfo(O).@"struct".field_names) |f| {
-        for (allowed) |a| {
-            if (std.mem.eql(u8, a, f)) break;
-        } else @compileError(builder ++ ": no option `." ++ f ++ "`; it takes " ++ optionList(allowed));
-    }
-    if (@hasField(O, "bind")) out.bind = @tagName(o.bind);
-    if (@hasField(O, "name")) out.name = o.name;
-    return out;
-}
-
-fn optionList(comptime names: []const []const u8) []const u8 {
-    var out: []const u8 = "";
-    for (names, 0..) |n, i| out = out ++ (if (i == 0) "" else ", ") ++ "`." ++ n ++ "`";
-    return out;
-}
-
-fn widget(comptime kind: Kind, comptime id: @EnumLiteral(), comptime o: anytype) Spec {
-    if (@TypeOf(o) == @EnumLiteral()) return .{ .kind = kind, .id = @tagName(id), .bind = @tagName(o) };
-    const opt = options(@tagName(kind), o, &.{ "bind", "name" });
-    return .{ .kind = kind, .id = @tagName(id), .bind = opt.bind orelse @tagName(id), .name = opt.name };
-}
-
-/// `s` laid out by `style`: `styled(slider(.volume, .{ .name = "Volume" }), .{ .size = .{
-/// .px(80), .px(10) } })`. A container keeps its axis (`col`, `row`).
+/// `s` laid out by `style`: `styled(label(.title), .{ .size = .{ .px(80), .px(10) } })`. A container keeps its axis (`col`, `row`).
 pub fn styled(comptime s: Spec, comptime style: Style) Spec {
     var out = s;
     out.style = style;
@@ -423,7 +376,7 @@ pub fn gridItems(comptime n: Spec) []const grid_zig.Item {
     }
 }
 
-/// `s` with the accessible name `name`: `named(slider(.volume, .volume), "Volume")`.
+/// `s` with the accessible name `name`: `named(ct.slider(th, .volume, .volume, .{}), "Volume")`.
 pub fn named(comptime s: Spec, comptime name: []const u8) Spec {
     var out = s;
     out.name = name;
@@ -535,6 +488,11 @@ fn nodeWalk(comptime s: Spec, comptime id: []const u8, comptime next: *comptime_
     return null;
 }
 
+/// A bound leaf with an id: the smallest widget row, for the tests of the tables.
+fn leaf(comptime id: @EnumLiteral(), comptime bind: @EnumLiteral()) Spec {
+    return .{ .kind = .row, .id = @tagName(id), .bind = @tagName(bind) };
+}
+
 test "Spec: defaults are an unnamed, unbound, unpadded leaf" {
     const s: Spec = comptime .{ .kind = .label };
     try std.testing.expectEqual(1, @sizeOf(Kind));
@@ -548,24 +506,24 @@ test "Spec: the probe's mixer, written as literals, has 8 nodes" {
     const mixer: Spec = comptime .{ .kind = .col, .style = .{ .pad = @splat(8), .gap = 4 }, .children = &.{
         .{ .kind = .label, .bind = "title" },
         .{ .kind = .row, .style = .{ .dir = .x, .gap = 8 }, .children = &.{
-            .{ .kind = .checkbox, .id = "mute", .bind = "muted" },
-            .{ .kind = .slider, .id = "volume", .bind = "volume" },
+            .{ .kind = .row, .id = "mute", .bind = "muted" },
+            .{ .kind = .row, .id = "volume", .bind = "volume" },
         } },
         .{ .kind = .row, .style = .{ .dir = .x, .gap = 8 }, .children = &.{
             .{ .kind = .label, .bind = "title" },
-            .{ .kind = .slider, .id = "pan", .bind = "pan" },
+            .{ .kind = .row, .id = "pan", .bind = "pan" },
         } },
     } };
     try std.testing.expectEqual(8, comptime nodeCount(mixer));
     try std.testing.expectEqualStrings("volume", mixer.children[1].children[1].id.?);
-    try std.testing.expectEqual(Kind.slider, mixer.children[2].children[1].kind);
+    try std.testing.expectEqual(Kind.row, mixer.children[2].children[1].kind);
 }
 
 test "col, row: the probe's mixer flattens to the probe's parent and end tables" {
     const mixer = comptime col(.{ .pad = @splat(8), .gap = 4 }, .{
         Spec{ .kind = .label, .bind = "title" },
-        row(.{ .gap = 8 }, .{ Spec{ .kind = .checkbox, .id = "mute", .bind = "muted" }, Spec{ .kind = .slider, .id = "volume", .bind = "volume" } }),
-        row(.{ .gap = 8 }, .{ Spec{ .kind = .label, .bind = "title" }, Spec{ .kind = .slider, .id = "pan", .bind = "pan" } }),
+        row(.{ .gap = 8 }, .{ Spec{ .kind = .row, .id = "mute", .bind = "muted" }, Spec{ .kind = .row, .id = "volume", .bind = "volume" } }),
+        row(.{ .gap = 8 }, .{ Spec{ .kind = .label, .bind = "title" }, Spec{ .kind = .row, .id = "pan", .bind = "pan" } }),
     });
     const t = comptime flatTables(mixer);
     try std.testing.expectEqualSlices(u32, &.{ 0, 0, 0, 2, 2, 0, 5, 5 }, &t[0]);
@@ -586,16 +544,16 @@ test "col, row: an empty tuple is a childless container" {
 /// The probe's usage spec, built as the probe builds it.
 const probe_mixer = col(.{ .pad = @splat(8), .gap = 4 }, .{
     label(.title),
-    row(.{ .gap = 8 }, .{ checkbox(.mute, .muted), slider(.volume, .volume) }),
-    row(.{ .gap = 8 }, .{ label(.title), slider(.pan, .pan) }),
+    row(.{ .gap = 8 }, .{ leaf(.mute, .muted), leaf(.volume, .volume) }),
+    row(.{ .gap = 8 }, .{ label(.title), leaf(.pan, .pan) }),
 });
 
-test "label, checkbox, slider: the probe's mixer gives the probe's tables, masks and widget rows" {
+test "label, leaf: the probe's mixer gives the probe's tables, masks and widget rows" {
     const t = comptime flatTables(probe_mixer);
     try std.testing.expectEqual(8, comptime nodeCount(probe_mixer));
     try std.testing.expectEqualSlices(u32, &.{ 0, 0, 0, 2, 2, 0, 5, 5 }, &t[0]);
     try std.testing.expectEqualSlices(u32, &.{ 8, 2, 5, 4, 5, 8, 7, 8 }, &t[1]);
-    // volume -> slider (4), its row (2), root (0)
+    // volume -> leaf (4), its row (2), root (0)
     try std.testing.expectEqual(0b0001_0101, comptime bindMask(probe_mixer, "volume"));
     // title is shown twice: nodes 1 and 6, row 5, root
     try std.testing.expectEqual(0b0110_0011, comptime bindMask(probe_mixer, "title"));
@@ -606,9 +564,9 @@ test "label, checkbox, slider: the probe's mixer gives the probe's tables, masks
 }
 
 test "named: sets the accessible name and nothing else" {
-    const s = comptime named(slider(.volume, .volume), "Volume");
+    const s = comptime named(leaf(.volume, .volume), "Volume");
     try std.testing.expectEqualStrings("Volume", s.name.?);
-    const plain = comptime slider(.volume, .volume);
+    const plain = comptime leaf(.volume, .volume);
     try std.testing.expectEqual(null, plain.name);
     try std.testing.expectEqual(plain.kind, s.kind);
     try std.testing.expectEqualStrings(plain.id.?, s.id.?);
@@ -654,36 +612,25 @@ test "anchored, sticky, layer: set their field and nothing else" {
     }
 }
 
-test "options, styled: the same nodes as the positional builders with `named`; bind defaults to the id" {
+test "styled: lays a node out by a style; a container keeps its axis" {
     comptime {
-        const old = named(checkbox(.mute, .muted), "Mute");
-        const new = checkbox(.mute, .{ .bind = .muted, .name = "Mute" });
-        std.debug.assert(std.meta.eql(old.kind, new.kind));
-        std.debug.assert(std.mem.eql(u8, new.id.?, "mute") and std.mem.eql(u8, new.bind.?, "muted") and std.mem.eql(u8, new.name.?, "Mute"));
-        const v = styled(slider(.volume, .{ .name = "Volume" }), .{ .size = .{ .px(80), .px(10) } });
-        std.debug.assert(std.mem.eql(u8, v.bind.?, "volume") and std.mem.eql(u8, v.name.?, "Volume"));
-        std.debug.assert(v.style.size[0].v == 80);
+        const v = styled(leaf(.volume, .volume), .{ .size = .{ .px(80), .px(10) } });
+        std.debug.assert(std.mem.eql(u8, v.bind.?, "volume") and v.style.size[0].v == 80);
         const r = styled(row(.{}, .{}), .{ .gap = 3 });
         std.debug.assert(r.style.dir == .x and r.style.gap == 3);
-        // The tables do not tell the two forms apart.
-        const a = flatTables(col(.{}, .{ label(.title), old }));
-        const b = flatTables(col(.{}, .{ label(.title), new }));
-        std.debug.assert(std.meta.eql(a, b));
     }
 }
 
-test "label, checkbox, slider: leaves carry kind, id and binding, no children" {
+test "label, leaf: nodes carry kind, id and binding, no children" {
     const l = comptime label(.title);
-    const c = comptime checkbox(.mute, .muted);
-    const s = comptime slider(.volume, .volume);
+    const c = comptime leaf(.mute, .muted);
     try std.testing.expectEqual(Kind.label, l.kind);
     try std.testing.expectEqual(null, l.id);
     try std.testing.expectEqualStrings("title", l.bind.?);
-    try std.testing.expectEqual(Kind.checkbox, c.kind);
+    try std.testing.expectEqual(Kind.row, c.kind);
     try std.testing.expectEqualStrings("mute", c.id.?);
     try std.testing.expectEqualStrings("muted", c.bind.?);
-    try std.testing.expectEqual(Kind.slider, s.kind);
-    try std.testing.expectEqual(0, s.children.len);
+    try std.testing.expectEqual(0, c.children.len);
 }
 
 test "col, row: take the full Style; the container kind fixes the axis" {
@@ -698,8 +645,8 @@ test "col, row: take the full Style; the container kind fixes the axis" {
     try std.testing.expectEqual(types.Axis.y, (comptime col(.{ .dir = .x }, .{})).style.dir);
 }
 
-test "label, checkbox, slider: enum literals name widgets and fields" {
-    const c = comptime checkbox(.mute, .muted);
+test "label, leaf: enum literals name widgets and fields" {
+    const c = comptime leaf(.mute, .muted);
     try std.testing.expectEqualStrings("mute", c.id.?);
     try std.testing.expectEqualStrings("muted", c.bind.?);
     // The stored id is sentinel-terminated, as `@Enum` takes field names.
@@ -712,12 +659,12 @@ test "label, checkbox, slider: enum literals name widgets and fields" {
 
 /// A component: a function that returns a Spec. Used by the composition tests.
 fn volumeRow() Spec {
-    return row(.{ .gap = 8 }, .{ checkbox(.mute, .muted), slider(.volume, .volume) });
+    return row(.{ .gap = 8 }, .{ leaf(.mute, .muted), leaf(.volume, .volume) });
 }
 
 /// A component built from another component.
 fn mixerBody() Spec {
-    return col(.{ .pad = @splat(8), .gap = 4 }, .{ label(.title), volumeRow(), row(.{ .gap = 8 }, .{ label(.title), slider(.pan, .pan) }) });
+    return col(.{ .pad = @splat(8), .gap = 4 }, .{ label(.title), volumeRow(), row(.{ .gap = 8 }, .{ label(.title), leaf(.pan, .pan) }) });
 }
 
 test "composition: a function returning Spec flattens exactly like the nodes written inline" {
@@ -738,18 +685,18 @@ test "composition: a function returning Spec flattens exactly like the nodes wri
 
 /// A component with parameters: which widgets and fields it uses, and how it is spaced.
 fn channel(comptime mute: @EnumLiteral(), comptime muted: @EnumLiteral(), comptime level: @EnumLiteral(), comptime gap: f32) Spec {
-    return row(.{ .gap = gap }, .{ checkbox(mute, muted), slider(level, level) });
+    return row(.{ .gap = gap }, .{ leaf(mute, muted), leaf(level, level) });
 }
 
-/// A component whose child count is a parameter: one slider per id in `levels`.
+/// A component whose child count is a parameter: one leaf per id in `levels`.
 fn faders(comptime levels: anytype) Spec {
     var children: [levels.len]Spec = undefined;
-    for (&children, levels) |*c, l| c.* = slider(l, l);
+    for (&children, levels) |*c, l| c.* = leaf(l, l);
     return col(.{}, children);
 }
 
 test "parameters: comptime arguments choose ids, fields and style" {
-    const s = comptime col(.{ .pad = @splat(8), .gap = 4 }, .{ label(.title), channel(.mute, .muted, .volume, 8), row(.{ .gap = 8 }, .{ label(.title), slider(.pan, .pan) }) });
+    const s = comptime col(.{ .pad = @splat(8), .gap = 4 }, .{ label(.title), channel(.mute, .muted, .volume, 8), row(.{ .gap = 8 }, .{ label(.title), leaf(.pan, .pan) }) });
     comptime {
         @setEvalBranchQuota(10_000);
         std.testing.expectEqualDeep(probe_mixer, s) catch unreachable;

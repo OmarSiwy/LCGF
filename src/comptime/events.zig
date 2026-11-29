@@ -52,7 +52,7 @@ pub fn Events(comptime spec: Spec) type {
                 out.names[k.*] = name;
                 out.nodes[k.*] = row.*;
                 out.kinds[k.*] = node.kind;
-                out.focus[k.*] = if (node.widget) |W_| (@hasDecl(W_, "focusable") and W_.focusable) else focusable(node.kind) or (node.kind == .row and node.style.role == .button);
+                out.focus[k.*] = if (node.widget) |W_| (@hasDecl(W_, "focusable") and W_.focusable) else node.kind == .row and node.style.role == .button;
                 k.* += 1;
             }
             row.* += 1;
@@ -68,11 +68,12 @@ pub fn Events(comptime spec: Spec) type {
         pub const widget_nodes: [count]Index = ids.nodes;
         /// Kind of each widget, in widget order.
         pub const widget_kinds: [count]Kind = ids.kinds;
-        /// Whether keyboard focus stops at each widget, in widget order: by its kind, or for a
-        /// node with a `Spec.widget`, that type's optional `focusable` (false when absent).
+        /// Whether keyboard focus stops at each widget, in widget order: a button (a row with an
+        /// id and the button role), or for a node with a `Spec.widget`, that type's optional
+        /// `focusable` (false when absent).
         pub const widget_focusable: [count]bool = ids.focus;
-        /// What an event on each widget carries, in widget order: by its kind (`Payload`), or
-        /// for a node with a `Spec.widget`, that type's optional `Payload` (void when absent).
+        /// What an event on each widget carries, in widget order: for a node with a `Spec.widget`,
+        /// that type's optional `Payload`, else (a click) void.
         pub const widget_payloads: [count]type = blk: {
             @setEvalBranchQuota(1000 + 8 * F.node_count);
             var out: [count]type = undefined;
@@ -84,7 +85,7 @@ pub fn Events(comptime spec: Spec) type {
 
         fn payloadWalk(comptime node: Spec, comptime row: *usize, comptime k: *usize, comptime out: *[count]type) void {
             if (node.id != null) {
-                out[k.*] = if (node.widget) |W_| (if (@hasDecl(W_, "Payload")) W_.Payload else void) else Payload(node.kind);
+                out[k.*] = if (node.widget) |W_| (if (@hasDecl(W_, "Payload")) W_.Payload else void) else void;
                 k.* += 1;
             }
             row.* += 1;
@@ -255,16 +256,6 @@ pub fn Events(comptime spec: Spec) type {
             return widget(found);
         }
 
-        /// What an event on a widget of `kind` carries: a slider its new value, 0 at the left
-        /// edge to 1 at the right; a checkbox nothing (it was toggled); any other widget
-        /// nothing (it was clicked).
-        pub fn Payload(comptime kind: Kind) type {
-            return switch (kind) {
-                .slider => f32,
-                .checkbox, .label, .col, .row => void,
-            };
-        }
-
         /// One input event on one widget, tagged by the widget, so handling events is an
         /// exhaustive switch whose payload type follows the widget's kind:
         /// `switch (e) { .mute => ..., .volume => |v| ..., .pan => |v| ... }`.
@@ -273,16 +264,6 @@ pub fn Events(comptime spec: Spec) type {
             const types_ = widget_payloads;
             break :blk @Union(.auto, Widget, &ids.names, &types_, &@splat(.{}));
         };
-
-        /// Whether keyboard focus stops at a widget of `kind`: the ones that take input. A
-        /// button (a row with an id and the button role) is one too, as on runtime pages.
-        /// Nodes with a `Spec.widget` say for themselves (`widget_focusable`).
-        pub fn focusable(comptime kind: Kind) bool {
-            return switch (kind) {
-                .checkbox, .slider => true,
-                .label, .col, .row => false,
-            };
-        }
 
         /// The keyboard focus order, computed while compiling: the focusable widgets in row
         /// order, which is reading order (depth-first, children in declaration order).
@@ -446,10 +427,9 @@ pub fn Events(comptime spec: Spec) type {
             down: bool = false,
         };
 
-        /// The event this frame's mouse makes, or null. A slider reports its value on press and
-        /// every frame it stays pressed (a drag, clamped to the slider's ends, even outside
-        /// it); any other widget reports a click when the button goes up over the widget it
-        /// went down on.
+        /// The event this frame's mouse makes, or null: a click, when the button goes up over
+        /// the widget it went down on. A widget whose events carry a payload (a slider's drag)
+        /// reports them from its own `step`.
         pub fn pointer(p: *Pointer, r: *const Rects, in: *const Input) ?Event {
             return pointerMasked(false, p, r, undefined, in);
         }
@@ -472,14 +452,8 @@ pub fn Events(comptime spec: Spec) type {
                 pub fn activates(c: @This(), k: u32) bool {
                     return !filtered or c.mask.activates[k] != 0;
                 }
-                pub fn slider(_: @This(), k: u32) bool {
-                    return widget_sliders[k];
-                }
                 pub fn clicks(_: @This(), k: u32) bool {
                     return widget_clicks[k];
-                }
-                pub fn span(c: @This(), k: u32) [2]f32 {
-                    return .{ c.r.c[0][k], c.r.c[2][k] };
                 }
             };
             var pressed: u32 = if (p.pressed) |w| @intCast(slotOf(w)) else none;
@@ -488,24 +462,17 @@ pub fn Events(comptime spec: Spec) type {
             switch (widget(hit.slot)) {
                 inline else => |tag| {
                     const k = comptime slot(tag);
-                    if (comptime widget_kinds[k] == .slider) return @unionInit(Event, @tagName(tag), hit.value);
                     if (comptime widget_payloads[k] != void) unreachable;
                     return @unionInit(Event, @tagName(tag), {});
                 },
             }
         }
-        const widget_sliders = blk: {
-            @setEvalBranchQuota(1000 + 8 * count);
-            var out: [count]bool = undefined;
-            for (&out, widget_kinds) |*o, kind| o.* = kind == .slider;
-            break :blk out;
-        };
-        /// A widget whose click is an event here: not a slider, not a custom widget whose
-        /// events carry a payload (it reports them from its own `step`).
+        /// A widget whose click is an event here: not a custom widget whose events carry a
+        /// payload (it reports them from its own `step`).
         const widget_clicks = blk: {
             @setEvalBranchQuota(1000 + 8 * count);
             var out: [count]bool = undefined;
-            for (&out, widget_kinds, widget_payloads) |*o, kind, P| o.* = kind != .slider and P == void;
+            for (&out, widget_payloads) |*o, P| o.* = P == void;
             break :blk out;
         };
     };
@@ -558,15 +525,13 @@ pub inline fn focusKeysOver(order: anytype, pos: anytype, focus: *u32, in: *cons
     }
 }
 
-/// A pointer event on the widget at `slot`: a slider's `value`, else a click.
-pub const Hit = struct { slot: u32, value: f32 = 0 };
+/// A pointer event on the widget at `slot`: a click.
+pub const Hit = struct { slot: u32 };
 
-/// The event this frame's mouse makes, or null. A slider reports its value on press and every
-/// frame it stays pressed (a drag, clamped to the slider's ends, even outside it); any other
-/// widget reports a click when the button goes up over the widget it went down on. `pressed`
-/// (the slot the left button went down on, while held, or `none`) and `down` (the button last
-/// frame) carry over between frames. `ctx` answers by slot: `at(x, y)`, `allows`,
-/// `activates`, `slider`, `clicks` and a slider's `span` (x0, x1).
+/// The event this frame's mouse makes, or null: a click, when the button goes up over the
+/// widget it went down on. `pressed` (the slot the left button went down on, while held, or
+/// `none`) and `down` (the button last frame) carry over between frames. `ctx` answers by slot:
+/// `at(x, y)`, `allows`, `activates` and `clicks`.
 pub inline fn pointerOver(ctx: anytype, pressed: *u32, down_before: *bool, in: *const Input) ?Hit {
     const down = in.buttons.left;
     defer down_before.* = down;
@@ -581,12 +546,6 @@ pub inline fn pointerOver(ctx: anytype, pressed: *u32, down_before: *bool, in: *
     }
     if (!down) pressed.* = none;
     if (!ctx.activates(k)) return null;
-    if (ctx.slider(k)) {
-        if (!down) return null;
-        const sp = ctx.span(k);
-        const v = std.math.clamp((x - sp[0]) / @max(sp[1] - sp[0], std.math.floatMin(f32)), 0, 1);
-        return .{ .slot = k, .value = v };
-    }
     if (down or ctx.at(x, y) != k) return null;
     if (!ctx.clicks(k)) return null;
     return .{ .slot = k };
@@ -614,11 +573,16 @@ fn widgetCount(comptime node: Spec) comptime_int {
 const testing = std.testing;
 const s = spec_zig;
 
+/// A bound button: a row with an id and the button role, the smallest widget that takes focus.
+fn button(comptime id: @EnumLiteral(), comptime bind: @EnumLiteral()) Spec {
+    return .{ .kind = .row, .id = @tagName(id), .bind = @tagName(bind), .style = .{ .role = .button } };
+}
+
 /// The probe's usage spec.
 const mixer = s.col(.{ .pad = @splat(8), .gap = 4 }, .{
     s.label(.title),
-    s.row(.{ .gap = 8 }, .{ s.checkbox(.mute, .muted), s.slider(.volume, .volume) }),
-    s.row(.{ .gap = 8 }, .{ s.label(.title), s.slider(.pan, .pan) }),
+    s.row(.{ .gap = 8 }, .{ button(.mute, .muted), button(.volume, .volume) }),
+    s.row(.{ .gap = 8 }, .{ s.label(.title), button(.pan, .pan) }),
 });
 const App = Events(mixer);
 
@@ -629,7 +593,7 @@ test "Widget: one tag per id, valued by its node's row" {
     try testing.expectEqual(4, @backingInt(App.Widget.volume));
     try testing.expectEqual(7, @backingInt(App.Widget.pan));
     try testing.expectEqualSlices(u4, &.{ 3, 4, 7 }, &App.widget_nodes);
-    try testing.expectEqualSlices(Kind, &.{ .checkbox, .slider, .slider }, &App.widget_kinds);
+    try testing.expectEqualSlices(Kind, &.{ .row, .row, .row }, &App.widget_kinds);
     try testing.expectEqual(1, App.slot(.volume));
     try testing.expectEqual(App.Widget.pan, App.widget(2));
     try testing.expectEqual(0, Events(s.label(.x)).widget_count);
@@ -653,14 +617,14 @@ test "Widget: event handling is an exhaustive switch" {
     try testing.expectEqual(2, touched);
 }
 
-/// One root over `n` sliders, each with an id: a large widget enum.
-fn manySliders(comptime n: comptime_int) Spec {
+/// One root over `n` buttons, each with an id: a large widget enum.
+fn manyButtons(comptime n: comptime_int) Spec {
     @setEvalBranchQuota(2000 * n); // comptimePrint's format parsing
     var leaves: [n]Spec = undefined;
-    for (&leaves, 0..) |*l, k| l.* = .{ .kind = .slider, .id = std.fmt.comptimePrint("s{d}", .{k}), .bind = "x" };
+    for (&leaves, 0..) |*l, k| l.* = .{ .kind = .row, .id = std.fmt.comptimePrint("s{d}", .{k}), .bind = "x", .style = .{ .role = .button } };
     return s.row(.{}, leaves);
 }
-const many = manySliders(2000);
+const many = manyButtons(2000);
 
 test "Widget: large specs need no quota from the caller" {
     const M = Events(many);
@@ -673,15 +637,15 @@ const mem = @import("../core/mem.zig");
 const types = @import("../core/types.zig");
 
 /// The mixer with fixed sizes, so it lays out without text: root 200 x 100 at the origin, pad
-/// 8, gap 4; the checkbox and volume slider in a row at y 8..28, the pan slider below at y
+/// 8, gap 4; the mute and volume buttons in a row at y 8..28, the pan button below at y
 /// 32..52.
 const sized = Spec{ .kind = .col, .style = .{ .size = .{ .px(200), .px(100) }, .pad = @splat(8), .gap = 4 }, .children = &.{
     .{ .kind = .row, .style = .{ .dir = .x, .gap = 8 }, .children = &.{
-        .{ .kind = .checkbox, .id = "mute", .bind = "muted", .style = .{ .size = .{ .px(20), .px(20) } } },
-        .{ .kind = .slider, .id = "volume", .bind = "volume", .style = .{ .size = .{ .px(100), .px(20) } } },
+        .{ .kind = .row, .id = "mute", .bind = "muted", .style = .{ .size = .{ .px(20), .px(20) }, .role = .button } },
+        .{ .kind = .row, .id = "volume", .bind = "volume", .style = .{ .size = .{ .px(100), .px(20) }, .role = .button } },
     } },
     .{ .kind = .row, .style = .{ .dir = .x }, .children = &.{
-        .{ .kind = .slider, .id = "pan", .bind = "pan", .style = .{ .size = .{ .px(100), .px(20) } } },
+        .{ .kind = .row, .id = "pan", .bind = "pan", .style = .{ .size = .{ .px(100), .px(20) }, .role = .button } },
     } },
 } };
 const Sized = Events(sized);
@@ -711,7 +675,7 @@ test "at: the widget under the point, from the laid-out tree's rects" {
     try testing.expectEqual(Sized.Widget.mute, Sized.at(&r, 10, 10).?);
     try testing.expectEqual(Sized.Widget.volume, Sized.at(&r, 36, 27).?);
     try testing.expectEqual(Sized.Widget.pan, Sized.at(&r, 8, 32).?);
-    // The gap between checkbox and slider, the root's padding, and half-open edges.
+    // The gap between the mute and volume buttons, the root's padding, and half-open edges.
     try testing.expectEqual(null, Sized.at(&r, 30, 10));
     try testing.expectEqual(null, Sized.at(&r, 4, 4));
     try testing.expectEqual(null, Sized.at(&r, 28, 10));
@@ -776,52 +740,50 @@ fn mouse(x: f32, y: f32, left: bool) Input {
     return .{ .pointer = .{ x, y }, .buttons = .{ .left = left } };
 }
 
-test "Event: a tagged union over widgets, payload by kind" {
+test "Event: a tagged union over widgets, payload by widget type" {
+    const Dial = struct {
+        pub const Payload = f32;
+    };
+    const E = Events(s.row(.{}, .{ button(.mute, .muted), Spec{ .kind = .row, .id = "gain", .bind = "volume", .widget = Dial } }));
+    try testing.expectEqual(E.Widget, @typeInfo(E.Event).@"union".tag_type.?);
+    try testing.expectEqual(void, @FieldType(E.Event, "mute"));
+    try testing.expectEqual(f32, @FieldType(E.Event, "gain"));
     try testing.expectEqual(Sized.Widget, @typeInfo(Sized.Event).@"union".tag_type.?);
-    try testing.expectEqual(void, @FieldType(Sized.Event, "mute"));
-    try testing.expectEqual(f32, @FieldType(Sized.Event, "volume"));
-    try testing.expectEqual(f32, @FieldType(Sized.Event, "pan"));
+    try testing.expectEqual(void, @FieldType(Sized.Event, "volume"));
 }
 
-test "pointer: a click toggles a checkbox, a press and drag set a slider" {
+test "pointer: a click is an event on the widget the button went down and up on" {
     const r = sizedRects();
     var p: Sized.Pointer = .{};
     var muted = false;
-    var volume: f32 = 0.5;
-    var pan: f32 = 0.5;
-    // The volume slider is x 36..136; the checkbox 8..28; both y 8..28.
+    var volumes: u32 = 0;
+    // The volume button is x 36..136; the mute button 8..28; both y 8..28.
     const frames = [_]Input{
         mouse(10, 10, false), mouse(10, 10, true), mouse(12, 12, true), mouse(12, 12, false), // click mute
-        mouse(61, 20, true), mouse(111, 20, true), mouse(500, 90, true), mouse(500, 90, false), // drag volume
+        mouse(61, 20, true), mouse(61, 20, false), // click volume
         mouse(10, 10, true), mouse(100, 90, false), // press mute, release elsewhere: no click
         mouse(100, 90, true), mouse(10, 10, false), // press nothing, release on mute: no click
     };
     var events: u32 = 0;
-    var volumes: [3]f32 = undefined;
     for (frames) |in| {
         const e = Sized.pointer(&p, &r, &in) orelse continue;
         switch (e) { // forgetting a widget here is a compile error
             .mute => muted = !muted,
-            .volume => |v| {
-                volumes[events - 1] = v;
-                volume = v;
-            },
-            .pan => |v| pan = v,
+            .volume => volumes += 1,
+            .pan => return error.TestUnexpectedResult,
         }
         events += 1;
     }
-    try testing.expectEqual(4, events);
+    try testing.expectEqual(2, events);
     try testing.expect(muted);
-    try testing.expectEqualSlices(f32, &.{ 0.25, 0.75, 1 }, &volumes);
-    try testing.expectEqual(1, volume);
-    try testing.expectEqual(0.5, pan);
+    try testing.expectEqual(1, volumes);
     try testing.expectEqual(null, p.pressed);
 }
 
 test "focus_order: the focusable widgets in reading order, computed at compile time" {
     try testing.expectEqualSlices(App.Widget, &.{ .mute, .volume, .pan }, App.focus_order);
     // A clickable label with an id is a widget but takes no focus.
-    const L = Events(s.row(.{}, .{ s.slider(.b, .b), Spec{ .kind = .label, .id = "caption", .bind = "t" }, s.checkbox(.a, .a) }));
+    const L = Events(s.row(.{}, .{ button(.b, .b), Spec{ .kind = .label, .id = "caption", .bind = "t" }, button(.a, .a) }));
     try testing.expectEqualSlices(L.Widget, &.{ .b, .a }, L.focus_order);
     comptime {
         if (App.focus_order.len != 3) unreachable; // a comptime-known table
@@ -945,8 +907,7 @@ test "replay: recorded input drives events, focus and shortcuts into the signals
         _ = rt.takeDirty();
         if (Sized.pointer(&p, &r, in)) |e| switch (e) {
             .mute => rt.set(.muted, !rt.state.muted),
-            .volume => |v| rt.set(.volume, v),
-            .pan => |v| rt.set(.pan, v),
+            .volume, .pan => {},
         };
         Sized.focusKeys(&focus, in, 15);
         var hits: [4]Sized.Widget = undefined;
@@ -962,9 +923,9 @@ test "replay: recorded input drives events, focus and shortcuts into the signals
     }
     try testing.expectEqual(12, frame);
     try testing.expectEqualSlices(bool, &.{ false, false, true, true, true, true, true, true, true, true, false, false }, &muted);
-    try testing.expectEqualSlices(f32, &.{ 0.5, 0.5, 0.5, 0.25, 0.75, 1, 1, 1, 1, 1, 1, 1 }, &volume);
+    try testing.expectEqualSlices(f32, &@as([12]f32, @splat(0.5)), &volume);
     // Rows: 2 mute, 3 volume, 5 pan. A frame repaints only the widget it changed.
-    try testing.expectEqualSlices(Sig.Mask, &.{ 0, 0, 0b000100, 0b001000, 0b001000, 0b001000, 0, 0, 0, 0, 0b000100, 0b100000 }, &paint);
+    try testing.expectEqualSlices(Sig.Mask, &.{ 0, 0, 0b000100, 0, 0, 0, 0, 0, 0, 0, 0b000100, 0b100000 }, &paint);
     try testing.expectEqual(null, focused[8]);
     try testing.expectEqual(Sized.Widget.mute, focused[9].?);
     try testing.expectEqual(Sized.Widget.mute, focused[11].?);
@@ -981,7 +942,8 @@ test "input masks suppress disabled click/drag, skip focus, and keep readonly fo
     try testing.expectEqual(null, Sized.pointerEnabled(&pointer, &r, &mask, &mouse(10, 10, true)));
     try testing.expectEqual(null, Sized.pointerEnabled(&pointer, &r, &mask, &mouse(10, 10, false)));
     mask.set(.volume, .{});
-    try testing.expect(Sized.pointerEnabled(&pointer, &r, &mask, &mouse(60, 10, true)) != null);
+    _ = Sized.pointerEnabled(&pointer, &r, &mask, &mouse(60, 10, true));
+    try testing.expect(Sized.pointerEnabled(&pointer, &r, &mask, &mouse(60, 10, false)) != null);
     mask.set(.volume, .{ .enabled = false });
     try testing.expectEqual(null, Sized.pointerEnabled(&pointer, &r, &mask, &mouse(80, 10, true)));
     try testing.expectEqual(null, pointer.pressed);

@@ -724,9 +724,13 @@ test "a widget list selects across literal and bound option captions" {
         chip.ct.chip(theme, .fruit_chip, "Fruit", "×"),
     });
     var ui: base.ComptimeUi(State, page, theme) = .{};
-    const rest = ui.frame(&.{ .viewport = .{ 200, 100 } });
+    const rest = ui.frame(&.{ .viewport = .{ 200, 100 } }, .{});
     try testing.expectEqualStrings("AppleBananaFruit×", rest.draw.strings);
     ui.focus = .fruit;
-    _ = ui.frame(&.{ .viewport = .{ 200, 100 }, .text = "b", .events = &.{.{ .kind = .text, .len = 1 }} });
+    _ = ui.frame(&.{
+        .viewport = .{ 200, 100 },
+        .text = "b",
+        .events = &.{.{ .kind = .text, .len = 1 }},
+    }, .{});
     try testing.expectEqual(@as(u32, 1), ui.signals.state.selected);
 }

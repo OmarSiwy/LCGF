@@ -232,9 +232,9 @@ const FailureFixture = struct {
         const rect = output.tree.rect(row);
         input.pointer = .{ (rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2 };
         input.buttons.left = true;
-        _ = ui.frame(input);
+        _ = ui.frame(input, .{});
         input.buttons.left = false;
-        const released = ui.frame(input);
+        const released = ui.frame(input, .{});
         try std.testing.expect(released.event != null);
         try std.testing.expectEqual(Ui_.Events.Widget.after, std.meta.activeTag(released.event.?));
     }
@@ -245,7 +245,7 @@ test "failed composite recipes preserve CT rows and later button activation then
     const ui = &Fixture.ui;
     ui.* = .{};
     var input: Input = .{ .viewport = .{ 360, 320 }, .pointer = .{ -10, -10 } };
-    var output = ui.frame(&input);
+    var output = ui.frame(&input, .{});
     try std.testing.expectEqual(@as(?anyerror, error.InvalidValue), output.failure);
     try std.testing.expectEqual(output.tree.cap, output.tree.len);
     try std.testing.expectEqual(@as(u32, @backingInt(Fixture.Ui_.Events.Widget.@"band.0")), output.tree.find(.from("band")));
@@ -258,13 +258,13 @@ test "failed composite recipes preserve CT rows and later button activation then
     try Fixture.clickAfter(output, &input);
     ui.signals.state.values = .{ 0.25, 0.75 };
     input.pointer = .{ -10, -10 };
-    output = ui.frame(&input);
+    output = ui.frame(&input, .{});
     try std.testing.expectEqual(@as(?anyerror, null), output.failure);
     try std.testing.expect(output.tree.participation(output.tree.find(range_native.thumbId(.from("band"), 0))).hit);
 
     ui.signals.state.first = &Fixture.huge_caption;
     ui.signals.state.loading_recipe = .{ .parts = extra.spinner_recipe.parts, .rules = &.{.{ .part = style.Parts.root, .declarations = &.{style.set(.width, .fill)} }} };
-    output = ui.frame(&input);
+    output = ui.frame(&input, .{});
     try std.testing.expectEqual(@as(?anyerror, error.NoSpace), output.failure);
     try std.testing.expectEqual(output.tree.cap, output.tree.len);
     try std.testing.expectEqual(types.inf, output.wake);
@@ -277,16 +277,16 @@ test "failed composite recipes preserve CT rows and later button activation then
     ui.signals.state.first = "Restored";
     ui.signals.state.loading_recipe = extra.spinner_recipe;
     input.pointer = .{ -10, -10 };
-    output = ui.frame(&input);
+    output = ui.frame(&input, .{});
     try std.testing.expectEqual(@as(?anyerror, null), output.failure);
     try std.testing.expectEqual(output.tree.cap, output.tree.len);
     try std.testing.expect(output.wake > 0 and output.wake < 0.1);
     const restored = output.tree.rect(output.tree.find(radio_native.optionId(.from("quality"), 1)));
     input.pointer = .{ (restored.x0 + restored.x1) / 2, (restored.y0 + restored.y1) / 2 };
     input.buttons.left = true;
-    _ = ui.frame(&input);
+    _ = ui.frame(&input, .{});
     input.buttons.left = false;
-    _ = ui.frame(&input);
+    _ = ui.frame(&input, .{});
     try std.testing.expectEqual(@as(u32, 1), ui.signals.state.selected);
 }
 

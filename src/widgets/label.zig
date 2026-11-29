@@ -347,7 +347,7 @@ test "long UTF-8 literal button text retains its style and leaves space for bind
     };
     const State = struct { detail: []const u8 = "extra" };
     var ui: base.ComptimeUi(State, spec, th) = .{};
-    const out = ui.frame(&.{ .viewport = .{ 300, 150 } });
+    const out = ui.frame(&.{ .viewport = .{ 300, 150 } }, .{});
     try testing.expectEqualStrings(body ++ "extra", out.draw.strings);
     try testing.expectEqual(@as(f32, 18), out.draw.runs[0].px);
     try testing.expect(!ui.tables.strings.overflow);

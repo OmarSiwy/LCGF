@@ -21,9 +21,8 @@ fn collect(comptime spec: spec_zig.Spec, out: *features.Usage) void {
     }
     out.text = out.text or spec.kind == .label;
     out.image = out.image or style.texture != .white;
-    // The widget front end emits a rounded, bordered checkbox indicator and a rounded slider thumb.
-    out.border = out.border or spec.kind == .checkbox or style.border >= 0.001;
-    out.radius = out.radius or spec.kind == .checkbox or spec.kind == .slider or style.radius > 0 or
+    out.border = out.border or style.border >= 0.001;
+    out.radius = out.radius or style.radius > 0 or
         @reduce(.Or, @as(@Vector(4, f32), style.radii) > @as(@Vector(4, f32), @splat(0)));
     out.kinds.insert(std.enums.fromInt(features.Kind, @as(u32, @bitCast(style.params[0]))) orelse .solid);
     for (spec.children) |child| collect(child, out);

@@ -94,7 +94,7 @@ pub fn main(init: std.process.Init) !void {
             }
             const t1 = std.Io.Timestamp.now(io, .awake);
             for (0..frames) |_| {
-                L.runText(&scratch, &ram, vp, &spans, font);
+                L.run(&scratch, &ram, vp, .{ .spans = &spans, .font = font });
                 std.mem.doNotOptimizeAway(&ram);
             }
             const t2 = std.Io.Timestamp.now(io, .awake);
@@ -120,14 +120,14 @@ pub fn main(init: std.process.Init) !void {
         const spans: [P.label_count]lcgf.strings.Span = @splat(.{ .start = 0, .bytes = label_bytes });
         var scratch: P.Scratch = undefined;
         var ram: P.Cols.Dynamic = undefined;
-        P.runText(&scratch, &ram, vp, &spans, font);
+        P.run(&scratch, &ram, vp, .{ .spans = &spans, .font = font });
         var full: [batches]u64 = undefined;
         var tile: [batches]u64 = undefined;
         var title: [batches]u64 = undefined;
         for (&full, &tile, &title) |*f, *t, *h| {
             const t0 = std.Io.Timestamp.now(io, .awake);
             for (0..frames) |_| {
-                P.runText(&scratch, &ram, vp, &spans, font);
+                P.run(&scratch, &ram, vp, .{ .spans = &spans, .font = font });
                 std.mem.doNotOptimizeAway(&ram);
             }
             const t1 = std.Io.Timestamp.now(io, .awake);

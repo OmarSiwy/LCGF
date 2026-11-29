@@ -79,6 +79,9 @@ const Mono = @import("../text/protocol.zig").Mono;
 const text_stack = @import("../text/layout/stack.zig");
 const Paragraph = text_stack.Paragraph;
 const Frame = @import("../runtime/frame.zig").Frame;
+const rtl = @import("../layout/rtl.zig");
+const rounding = @import("../layout/rounding.zig");
+const Settings = @import("../a11y/settings_data.zig").Settings;
 const context = @import("../runtime/context.zig");
 const spec_zig = @import("../comptime/spec.zig");
 const events = @import("../comptime/events.zig");
@@ -236,8 +239,6 @@ pub const FocusStop = struct {
 
 // ---- look: one function per part, called by both front ends -------------------------------
 
-// ponytail: kept private for ComptimeUi's built-in checkbox and slider kinds; removed
-// with those kinds.
 fn labelText(th: *const Theme) TextStyle {
     return .{ .px = th.text_px, .color = th.text };
 }
@@ -249,23 +250,6 @@ fn buttonStyle(th: *const Theme) Style {
 /// State selects the colour by table index.
 fn buttonFill(th: *const Theme, r: Response) Color {
     return th.controlFills()[stateIndex(r)];
-}
-
-fn checkboxStyle(th: *const Theme) Style {
-    return .{ .dir = .x, .gap = th.gap, .cross = .center, .role = .checkbox };
-}
-
-fn checkboxBox(th: *const Theme, value: bool) Style {
-    return .{ .size = .{ .px(16), .px(16) }, .radius = 3, .fill = th.marks()[@intFromBool(value)], .border = 1, .border_color = th.control_hot };
-}
-
-fn sliderTrack(th: *const Theme) Style {
-    return .{ .dir = .x, .size = .{ .fill, .px(8) }, .min = .{ 40, 0 }, .radius = 4, .fill = th.control, .role = .slider };
-}
-
-/// The filled part of the track, `frac` of its width.
-fn sliderThumb(th: *const Theme, frac: f32) Style {
-    return .{ .size = .{ .pct(frac), .fill }, .radius = 4, .fill = th.accent };
 }
 
 // ---- behaviour: pure functions of the value and what happened -------------------------------
@@ -377,7 +361,7 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
         /// Mirrors Focus.visible: key presses reveal focus, pointer presses hide it.
         focus_visible: bool = false,
         /// The current frame's explicitly supplied preferences, available to custom widgets.
-        frame_settings: @import("../a11y/settings_data.zig").Settings = .{},
+        frame_settings: Settings = .{},
         /// First error reported by a custom widget during this frame; no exception or callback.
         failure: ?anyerror = null,
         /// Omitted entirely when no custom widget declares inputAvailability(ui, in).
@@ -459,28 +443,32 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
 
         /// Steps input against last frame's rects, applies each widget's behaviour to the state,
         /// then builds, lays out and paints the frame. A button's click is returned as `event`
-        /// for the caller to act on; checkboxes and sliders have already written their field.
-        pub fn frame(ui: *Self, in: *const Input) Output {
-            return ui.frameWithSettings(in, &.{});
-        }
-
-        /// Uses the same accessibility settings as the runtime context.
-        pub fn frameWithSettings(ui: *Self, in: *const Input, settings: *const @import("../a11y/settings_data.zig").Settings) Output {
-            return ui.frameWithPresentation(in, settings, .{}) catch unreachable;
-        }
-
-        /// Optional caller-owned direction rows and device grid, sequenced at the same
-        /// points as in `Frame.end`. Tree/keyboard/semantic order is never reversed.
-        pub fn frameWithPresentation(ui: *Self, in: *const Input, settings: *const @import("../a11y/settings_data.zig").Settings, presentation: @import("../style/locale.zig").Presentation) @import("../style/locale.zig").LayoutError!Output {
-            return ui.frameAs(false, in, settings, presentation, {});
+        /// for the caller to act on; custom widgets have already written their fields. `with`
+        /// names what the page uses beyond the defaults, as `Frame.end` takes it:
+        ///
+        /// - `settings`: a `*const a11y Settings`, the context's accessibility settings.
+        /// - `text`: a `Shaped`, a real shaper (`Frame.end` with `stack.font`, or
+        ///   `stack.styledFont` for styled labels) for the labels: `text.stack` measures and
+        ///   wraps every label, and the page's paragraph styles, spans and decorations reach it
+        ///   through `text.rows` and `text.rects`, as a runtime page's `Ui.styled()` does. Styles
+        ///   that do not fit the rows are dropped (`stack.overflow`) and the labels drawn plain.
+        /// - `directions`: a `*rtl.Rtl` filled by the caller. Fails with `error.NoSpace`.
+        /// - `rounding`: the device grid (`rounding.Options`). Fails with `error.InvalidScale`.
+        ///
+        /// Naming `directions` or `rounding` makes the result an error union, as in `Frame.end`;
+        /// an unknown option is a compile error. Tree, keyboard and semantic order are never
+        /// reversed.
+        pub fn frame(ui: *Self, in: *const Input, with: anytype) FrameResult(@TypeOf(with)) {
+            return ui.frameAs(false, in, with);
         }
 
         /// Builds, lays out and paints the frame again from the state as it is now, applying no
         /// input: for a caller that changed what the layout reads after `frame` (a fit region's
         /// kept size, `ct_interop.setFit`), so the frame shows it without waiting for the next.
-        /// The event of the frame stays `frame`'s; this one reports none.
-        pub fn rebuild(ui: *Self, in: *const Input) Output {
-            return ui.frameAs(true, in, &ui.frame_settings, .{}, {}) catch unreachable;
+        /// Takes the options of `frame`; the event of the frame stays `frame`'s, this one
+        /// reports none.
+        pub fn rebuild(ui: *Self, in: *const Input, with: anytype) FrameResult(@TypeOf(with)) {
+            return ui.frameAs(true, in, with);
         }
 
         /// Rows of the page's tree: the capacity of its `damage.Damage` (`recordDamage`).
@@ -499,23 +487,41 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
             tb.d.damage = dm.region;
         }
 
-        /// `frame` on a real shaper (`Frame.end` with `stack.font`, or `stack.styledFont` for
-        /// styled labels): `text.stack` measures and wraps every label, and the page's
-        /// paragraph styles, spans and decorations reach it through `text.rows` and
-        /// `text.rects`, as a runtime page's `Ui.styled()` does. Styles that do not fit the
-        /// rows are dropped (`stack.overflow`) and the labels drawn plain.
-        // ponytail: no shaped `rebuild`; add one when a fit-region page runs on a real shaper.
-        pub fn frameText(ui: *Self, in: *const Input, text: Shaped) Output {
-            return ui.frameAs(false, in, &.{}, .{}, text) catch unreachable;
+        /// What `frame` and `rebuild` return for the options `W`: `Output`, or an error union
+        /// when an option that can fail is named (`rounding`: `InvalidScale`; `directions`:
+        /// `NoSpace`).
+        fn FrameResult(comptime W: type) type {
+            checkFrameOptions(W);
+            const Failures = (if (@hasField(W, "rounding")) error{InvalidScale} else error{}) ||
+                (if (@hasField(W, "directions")) error{NoSpace} else error{});
+            return if (Failures == error{}) Output else Failures!Output;
         }
 
-        /// The frame, with labels measured by `ui.font` (`text` void) or by a `Shaped` stack.
-        inline fn frameAs(ui: *Self, comptime replay: bool, in: *const Input, settings: *const @import("../a11y/settings_data.zig").Settings, presentation: @import("../style/locale.zig").Presentation, text: anytype) @import("../style/locale.zig").LayoutError!Output {
+        /// The frame, with labels measured by `ui.font`, or by the `Shaped` stack `with.text`.
+        inline fn frameAs(
+            ui: *Self,
+            comptime replay: bool,
+            in: *const Input,
+            with: anytype,
+        ) FrameResult(@TypeOf(with)) {
             // The unrolled loops over the custom widgets below cost a few branches per widget.
             @setEvalBranchQuota(1000 + 100 * rows);
-            const shaped = comptime @TypeOf(text) == Shaped;
-            try presentation.rounding.validate();
-            if (presentation.directions) |directions| try @import("../style/locale.zig").validateDirections(directions, rows);
+            const W = @TypeOf(with);
+            const settings: *const Settings = if (comptime @hasField(W, "settings"))
+                with.settings
+            else if (replay) &ui.frame_settings else &.{};
+            const shaped = comptime @hasField(W, "text");
+            const text = if (comptime shaped) @as(Shaped, with.text) else {};
+            const directions: ?*rtl.Rtl = if (comptime @hasField(W, "directions"))
+                with.directions
+            else
+                null;
+            const device: rounding.Options = if (comptime @hasField(W, "rounding"))
+                with.rounding
+            else
+                .{};
+            if (comptime @hasField(W, "rounding")) try device.validate();
+            if (directions) |d| try validateDirections(d, rows);
             var event: ?E.Event = null;
             var next_input_mask = if (comptime has_input_availability) ui.previous_input_mask else {};
             _ = .{ &event, &next_input_mask }; // set only when the frame applies input
@@ -564,17 +570,6 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
                     E.focusKeysEnabled(&ui.focus, in, (focus.Keymap{}).tab, &ui.input_mask)
                 else
                     E.focusKeys(&ui.focus, in, (focus.Keymap{}).tab);
-                if (event) |e| switch (e) {
-                    inline else => |payload, tag| {
-                        const k = comptime E.slot(tag);
-                        const n = comptime nodesAt(spec, &E.widget_nodes)[k];
-                        switch (comptime E.widget_kinds[k]) {
-                            .checkbox => ui.signals.set(field(n.bind.?), toggle(@field(ui.signals.state, n.bind.?), true)),
-                            .slider => ui.signals.set(field(n.bind.?), slide(0, true, payload, 0, 1)),
-                            .label, .col, .row => {},
-                        }
-                    },
-                };
                 // Custom widgets (`Spec.widget`) apply this frame's input to their state.
                 inline for (comptime customRows(spec), comptime customNodes(spec)) |row, cn| {
                     const W_ = cn.widget.?;
@@ -655,9 +650,9 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
             // `Frame.end`'s pass sequence.
             const t = &tb.t;
             const tx = &tb.tx;
-            if (presentation.directions) |directions| {
-                @import("../layout/rtl.zig").direction(t, directions);
-                @import("../layout/rtl.zig").startEnd(t, directions);
+            if (directions) |d| {
+                rtl.direction(t, d);
+                rtl.startEnd(t, d);
             }
             const mono = if (comptime paragraph_slots > 0) @import("../text/protocol.zig").MonoParagraphsOf(.{ .spans = anySpans(spec), .decorations = decorates(spec) }){
                 .mono = ui.font,
@@ -720,8 +715,13 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
             if (shaped) tx.overflow = tx.overflow or text.stack.overflow;
             if (anchor_rows > 0) overlay.anchor(t, &tb.an, .{ .x1 = in.viewport[0], .y1 = in.viewport[1] });
             if (sticky_rows > 0) scroll_zig.stick(t, &tb.st);
-            if (presentation.directions) |directions| @import("../layout/rtl.zig").mirror(t, directions);
-            try layout.finalizeWith(t, presentation.rounding);
+            if (directions) |d| rtl.mirror(t, d);
+            if (comptime @hasField(W, "rounding")) {
+                try layout.finalizeWith(t, device);
+            } else {
+                // The default grid always validates.
+                layout.finalizeWith(t, device) catch unreachable;
+            }
             if (has_layers) {
                 overlay.order(t, &tb.ly.l);
                 paint.emitLayered(t, tx, &tb.cu, tb.strings.buf[0..tb.strings.len], &tb.ly.l, &tb.d);
@@ -818,25 +818,6 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
                         slot.styles[slot.len] = comptime paragraphIndex(paragraph_styles, n);
                         slot.len += 1;
                     }
-                },
-                .checkbox => {
-                    const value: bool = @field(state, n.bind.?);
-                    var s = n.style;
-                    s.value = simd.b2f(value);
-                    const i = tb.t.push(parent, .hash(n.id.?), &s);
-                    next.* += 1;
-                    _ = tb.t.push(i, .none, &checkboxBox(&th, value));
-                    ui.push(n.children[1], i, next, in);
-                    tb.t.seal(i);
-                },
-                .slider => {
-                    const value = ui.animated(field(n.bind.?));
-                    var s = n.style;
-                    s.value = value;
-                    const i = tb.t.push(parent, .hash(n.id.?), &s);
-                    next.* += 1;
-                    _ = tb.t.push(i, .none, &sliderThumb(&th, fraction(value, 0, 1)));
-                    tb.t.seal(i);
                 },
                 .row, .col => {
                     var s = n.style;
@@ -978,7 +959,32 @@ fn styledLabel(comptime n: Spec) bool {
     return n.kind == .label and (n.paragraph != null or n.decoration != null or n.spans.len > 0);
 }
 
-/// A real shaper for `ComptimeUi.frameText`: the caller's stack, `ascent` scratch (a row per
+const frame_options = [_][]const u8{ "settings", "text", "directions", "rounding" };
+
+/// Stops compilation on an option `ComptimeUi.frame` does not know, so a misspelt one is not
+/// silently ignored.
+fn checkFrameOptions(comptime W: type) void {
+    if (@typeInfo(W) != .@"struct") @compileError(
+        "ComptimeUi.frame takes named options, such as .{} or .{ .text = shaped }; found " ++
+            @typeName(W),
+    );
+    for (@typeInfo(W).@"struct".field_names) |name| {
+        var known = false;
+        for (frame_options) |o| known = known or std.mem.eql(u8, name, o);
+        if (!known) @compileError("ComptimeUi.frame: unknown option '" ++ name ++
+            "'\n(options: settings, text, directions, rounding)");
+    }
+}
+
+/// `error.NoSpace` when a column of `d` is shorter than the `nodes` rows of the page.
+fn validateDirections(d: *const rtl.Rtl, nodes: usize) error{NoSpace}!void {
+    std.debug.assert(nodes > 0);
+    inline for (@typeInfo(rtl.Rtl.Columns).@"struct".field_names) |name| {
+        if (@field(d.c, name).len < nodes) return error.NoSpace;
+    }
+}
+
+/// A real shaper for `ComptimeUi.frame`'s `.text`: the caller's stack, `ascent` scratch (a row per
 /// label), and for a page with styled labels the rows `Stack.style` points the stack at and
 /// `rects` scratch for `Stack.decorate` (at least the glyph rows), as in `Stack.styledFont`.
 pub const Shaped = struct {
@@ -1340,7 +1346,7 @@ pub fn Harness(comptime App: type, comptime Ui: type, comptime caps: context.Lim
                 h.app.end(&f, h.ui.font)
             else
                 f.end(.{ .text = h.ui.font });
-            const cp = h.ui.frame(in);
+            const cp = h.ui.frame(in, .{});
             h.frames += 1;
             const a = rt.tree;
             const b = cp.tree;
@@ -1690,7 +1696,6 @@ test "StateColors, OnOff: the theme's tables, indexed by state and value" {
     }
     // Other bits of the response do not move the index.
     try testing.expectEqual(th.control, buttonFill(&th, .{ .pressed = true, .released = true, .clicked = true, .focused = true }));
-    for ([2]bool{ false, true }, th.marks()) |v, c| try testing.expectEqual(c, checkboxBox(&th, v).fill);
     // A comptime theme gives comptime tables: they can live in read-only data.
     const fills = comptime Theme.default.controlFills();
     try testing.expectEqual(th.control_hot, fills[1]);
@@ -1799,7 +1804,7 @@ test "ComptimeUi.semantics: a named node's accessible name reaches the a11y expo
         var v: U = .{};
     }.v;
     const in: Input = .{};
-    const out = ui.frame(&in);
+    const out = ui.frame(&in, .{});
     var buf: [1 << 14]u8 align(mem.column_align) = undefined;
     var carver: mem.Carver = .{ .buf = &buf };
     var s = a11y.Semantics.init(&carver, 8);
@@ -1920,28 +1925,28 @@ test "Spec.widget: a custom widget's focusable, Payload and step event, end to e
     };
     const ui = &S.ui;
     var in: Input = .{ .viewport = .{ 200, 100 } };
-    _ = ui.frame(&in);
+    _ = ui.frame(&in, .{});
     // A click on the knob focuses it but is not an event: its events carry a payload.
     in.pointer = .{ 10, 10 };
     in.buttons.left = true;
-    try testing.expectEqual(@as(?E.Event, null), ui.frame(&in).event);
+    try testing.expectEqual(@as(?E.Event, null), ui.frame(&in, .{}).event);
     try testing.expectEqual(@as(?E.Widget, .knob), ui.focus);
     in.buttons.left = false;
-    try testing.expectEqual(@as(?E.Event, null), ui.frame(&in).event);
+    try testing.expectEqual(@as(?E.Event, null), ui.frame(&in, .{}).event);
     // Enter twice while it has focus: its step reports an event carrying 2.
     const keys2 = [2]Input.Event{ .{ .kind = .press, .code = 0x28 }, .{ .kind = .press, .code = 0x28 } };
     in.events = &keys2;
-    const out = ui.frame(&in);
+    const out = ui.frame(&in, .{});
     try testing.expectEqual(@as(u32, 2), out.event.?.knob);
     // A press over nothing clears focus; Enter then reports nothing.
     in.events = &.{};
     in.pointer = .{ 190, 90 };
     in.buttons.left = true;
-    _ = ui.frame(&in);
+    _ = ui.frame(&in, .{});
     in.buttons.left = false;
     try testing.expectEqual(@as(?E.Widget, null), ui.focus);
     in.events = &keys2;
-    try testing.expectEqual(@as(?E.Event, null), ui.frame(&in).event);
+    try testing.expectEqual(@as(?E.Event, null), ui.frame(&in, .{}).event);
 }
 
 test {
@@ -1956,7 +1961,7 @@ test "multiple host draw markers keep their ids, clip and paint order" {
         interop.canvas(.preview, size, 17),
     });
     var ui: ComptimeUi(struct {}, page, .default) = .{};
-    const out = ui.frame(&.{ .viewport = .{ 100, 100 } });
+    const out = ui.frame(&.{ .viewport = .{ 100, 100 } }, .{});
     try std.testing.expectEqual(2, ui.tables.cu.cap);
     try std.testing.expectEqual(2, out.draw.custom_len);
     try std.testing.expectEqual(2, out.draw.cmd_len);
@@ -1980,17 +1985,17 @@ test "fitRegion: the comptime layout gives a region the size its owner last meas
         var ui: ComptimeUi(struct {}, page, .default) = .{};
     };
     const in: Input = .{};
-    var t = S.ui.frame(&in).tree;
+    var t = S.ui.frame(&in, .{}).tree;
     // root, col, region, label
     try testing.expectEqual(0, t.rect(2).x1 - t.rect(2).x0);
     try testing.expect(interop.setFit(&S.ui, .menu, .{ 50, 30 }));
     try testing.expect(!interop.setFit(&S.ui, .menu, .{ 50, 30 }));
-    t = S.ui.frame(&in).tree;
+    t = S.ui.frame(&in, .{}).tree;
     // Width from the measure; height stays the style's px.
     try testing.expectEqual(50, t.rect(2).x1 - t.rect(2).x0);
     try testing.expectEqual(20, t.rect(2).y1 - t.rect(2).y0);
     try testing.expectEqual(20, t.rect(3).y0 - t.rect(2).y0);
-    try testing.expectEqual(1, S.ui.frame(&in).draw.custom_len);
+    try testing.expectEqual(1, S.ui.frame(&in, .{}).draw.custom_len);
 }
 
 test "ComptimeUi.rebuild: a grid page with side tables lays out again around a measured region" {
@@ -2008,15 +2013,15 @@ test "ComptimeUi.rebuild: a grid page with side tables lays out again around a m
         var ui: ComptimeUi(struct {}, page, .default) = .{};
     };
     const in: Input = .{};
-    _ = S.ui.frame(&in);
+    _ = S.ui.frame(&in, .{});
     try testing.expect(interop.setFit(&S.ui, .menu, .{ 50, 30 }));
-    const again = S.ui.rebuild(&in).tree;
+    const again = S.ui.rebuild(&in, .{}).tree;
     // root, grid, col, region, anchored label, label
     try testing.expectEqual(50, again.rect(2).x1 - again.rect(2).x0);
     try testing.expectEqual(50, again.rect(4).x1);
     try testing.expectEqual(54, again.rect(5).x0);
     // The next frame lays the page out as the rebuild did.
-    const next = S.ui.frame(&in).tree;
+    const next = S.ui.frame(&in, .{}).tree;
     for (0..6) |row| try testing.expectEqual(again.rect(@intCast(row)), next.rect(@intCast(row)));
 }
 
@@ -2028,8 +2033,8 @@ test "ComptimeUi: a baseline-aligned wrapping row in a grid cell takes a baselin
         var grid: ComptimeUi(struct {}, spec_zig.grid(.{}, .{ .columns = &.{.px(90)} }, .{row}), .default) = .{};
     };
     const in: Input = .{};
-    const a = S.flex.frame(&in).tree;
-    const b = S.grid.frame(&in).tree;
+    const a = S.flex.frame(&in, .{}).tree;
+    const b = S.grid.frame(&in, .{}).tree;
     // root, col or grid, row, Big, small, next: the labels sit in the row as on a flex page.
     for (3..6) |r| {
         const ra = a.rect(@intCast(r));
@@ -2058,7 +2063,7 @@ test "ComptimeUiTokens: rows read the token table when pushed; a change lays out
     };
     S.ui.tokens = &S.table;
     const in: Input = .{};
-    var t = S.ui.frame(&in).tree;
+    var t = S.ui.frame(&in, .{}).tree;
     // root, page col, tokened col, label
     try testing.expectEqual(4, t.rect(3).x0 - t.rect(2).x0);
     const h0 = t.rect(3).y1 - t.rect(3).y0;
@@ -2066,7 +2071,7 @@ test "ComptimeUiTokens: rows read the token table when pushed; a change lays out
     S.table.set(.space, 10);
     S.table.set(.size, 28);
     try testing.expect(S.ui.themeChanged());
-    t = S.ui.frame(&in).tree;
+    t = S.ui.frame(&in, .{}).tree;
     try testing.expect(!S.ui.themeChanged());
     try testing.expectEqual(10, t.rect(3).x0 - t.rect(2).x0);
     try testing.expectEqual(10, t.rect(3).y0 - t.rect(2).y0);
@@ -2111,7 +2116,10 @@ test "dynamic widget pages compact inactive when, list and choice subtrees" {
     }
     h.ui.focus = .first;
     h.ui.signals.set(.show, false);
-    const out = h.ui.frame(&.{ .viewport = in.viewport, .events = &.{.{ .code = (focus.Keymap{}).tab, .kind = .press }} });
+    const out = h.ui.frame(&.{
+        .viewport = in.viewport,
+        .events = &.{.{ .code = (focus.Keymap{}).tab, .kind = .press }},
+    }, .{});
     try std.testing.expectEqual(Ui.Events.Widget.last, h.ui.focus.?);
     try std.testing.expectEqualStrings("itemitemALast", out.draw.strings);
     const last = out.tree.rect(out.tree.find(.from("last")));
@@ -2354,7 +2362,7 @@ test "a widget page virtual list keeps the clipped fractional row" {
     const spec = comptime spec_zig.virtualList(.count, .scroll, 2, 20, spec_zig.label("row"));
     const State = struct { count: u32 = 10, scroll: f32 = 65 };
     var ui: ComptimeUi(State, spec, .default) = .{};
-    const out = ui.frame(&.{ .viewport = .{ 200, 120 } });
+    const out = ui.frame(&.{ .viewport = .{ 200, 120 } }, .{});
     try std.testing.expectEqual(3, ui.window_selection[0].first);
     try std.testing.expectEqual(3, out.draw.run_len);
     try std.testing.expectEqual(@as(f32, -5), out.draw.runs[0].rect[1]);
@@ -2466,7 +2474,7 @@ test "decorated: one bar per line, painted right after its run, in both front en
     try std.testing.expect(text_at != null);
 }
 
-test "frameText: styled labels on a real shaper lay out and draw the same in both front ends" {
+test "frame text: styled labels on a real shaper lay out and draw as in both front ends" {
     const protocol = @import("../text/protocol.zig");
     const golden = @import("../text/layout/golden.zig");
     const shape = @import("../text/shape/shape.zig");
@@ -2513,7 +2521,8 @@ test "frameText: styled labels on a real shaper lay out and draw the same in bot
     try std.testing.expect(!stack.overflow);
 
     var ui: Ui = .{};
-    const cp = ui.frameText(&in, .{ .stack = &stack, .ascent = &ascent, .rows = rows, .rects = &rects });
+    const shaper: Shaped = .{ .stack = &stack, .ascent = &ascent, .rows = rows, .rects = &rects };
+    const cp = ui.frame(&in, .{ .text = shaper });
     try std.testing.expect(!stack.overflow);
     try std.testing.expect(sameDraw(rt.draw, cp.draw));
     try std.testing.expectEqual(rt.tree.len, cp.tree.len);
@@ -2522,6 +2531,9 @@ test "frameText: styled labels on a real shaper lay out and draw the same in bot
     // decorations (an underline and the span's strike) are in the draw list.
     try std.testing.expectEqual(@as(f32, 30), cp.tree.rect(2).h());
     try std.testing.expect(cp.draw.quad_len >= 2);
+    // A shaped rebuild shows the same frame.
+    const again = ui.rebuild(&in, .{ .text = shaper });
+    try std.testing.expect(sameDraw(rt.draw, again.draw));
 }
 
 test "spans: one paragraph in two sizes and colours lays out the same in both front ends" {
@@ -2609,7 +2621,7 @@ const ManyWidgets = struct {
 };
 
 test "ComptimeUi: a page of a hundred custom widgets builds within its quota" {
-    const out = ManyWidgets.page.frame(&.{ .viewport = .{ 600, 100 } });
+    const out = ManyWidgets.page.frame(&.{ .viewport = .{ 600, 100 } }, .{});
     // The runtime root, the row and its hundred widgets.
     try testing.expectEqual(@as(u32, 102), out.tree.len);
     try testing.expectEqual(@as(f32, 400), out.tree.rect(101).x1);
@@ -2743,7 +2755,7 @@ test "compose: a runtime region drawing a canvas in a comptime page paints as on
         var ui: ComptimeUi(struct {}, spec, .default) = .{};
     };
     // The comptime page, the plot in its region, composed.
-    const top = S.ui.frame(&in);
+    const top = S.ui.frame(&in, .{});
     const r = top.tree.rect(top.tree.find(.from("plot")));
     const sub = M.interop.regionInput(&in, .{ r.x0, r.y0, r.x1, r.y1 });
     var g = M.guest_ctx.ctx.begin(&sub);
@@ -2780,7 +2792,7 @@ test "compose: a comptime region in a runtime page that draws a canvas paints as
     const host = f.end(.{});
     const r = host.tree.rect(host.tree.find(.from("panel")));
     const sub = M.interop.regionInput(&in, .{ r.x0, r.y0, r.x1, r.y1 });
-    const guest = S.ui.frame(&sub);
+    const guest = S.ui.frame(&sub, .{});
     const panel_id = @backingInt(Id.from("panel"));
     try M.interop.compose(&M.out.draw, host.draw, guest.draw, panel_id, &M.out.strings);
     const composed = M.out.draw;

@@ -41,6 +41,41 @@ fn validateRounding(comptime Coordinate: type, options: rounding.Options) Roundi
     if (@typeInfo(Coordinate) == .int and
         (options.mode == .none or options.scale != 1 or @floor(options.origin[0]) != options.origin[0] or @floor(options.origin[1]) != options.origin[1])) return error.FractionalCoordinatesRequired;
 }
+const run_options = [_][]const u8{ "live", "spans", "font", "rounding" };
+const pass_options = [_][]const u8{ "live", "spans", "font" };
+
+/// Stops compilation on an option `run` or `passes` does not know, so a misspelt one is not
+/// silently ignored, and on `spans` without `font` (or `font` without `spans`).
+fn checkOptions(comptime W: type, comptime known: []const []const u8) void {
+    if (@typeInfo(W) != .@"struct") @compileError(
+        "run and passes take named options, such as .{} or .{ .live = sel }; found " ++
+            @typeName(W),
+    );
+    for (@typeInfo(W).@"struct".field_names) |name| {
+        var found = false;
+        for (known) |k| found = found or std.mem.eql(u8, name, k);
+        if (!found) @compileError("run: unknown option '" ++ name ++
+            "'\n(options: live, spans and font, rounding)");
+    }
+    if (@hasField(W, "spans") != @hasField(W, "font")) @compileError(
+        "run: `.spans` and `.font` are named together",
+    );
+}
+
+const select_live = "select dynamic regions with `.live`";
+
+/// The device grid `with` names, else the default one.
+fn deviceOf(with: anytype) rounding.Options {
+    return if (comptime @hasField(@TypeOf(with), "rounding")) with.rounding else .{};
+}
+
+/// What `run` returns for the options `W`: `void`, or `RoundingError!void` when `rounding`
+/// is named.
+fn RunResult(comptime W: type) type {
+    checkOptions(W, &run_options);
+    return if (@hasField(W, "rounding")) RoundingError!void else void;
+}
+
 const columns = @import("columns.zig");
 const dynamic = @import("dynamic.zig");
 const tables = @import("tables.zig");
@@ -307,51 +342,56 @@ pub fn PlainOf(comptime spec: Spec, comptime options: Options, comptime unroll: 
             }
         }
 
-        /// Geometry-only layout. Label extents are zero unless supplied through runText.
-        pub fn run(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32) void {
-            runText(scratch, ram, viewport, &@as([label_count]Span, @splat(.{})), {});
+        /// Lays the UI out in a `viewport`-sized area, `Frame.end`'s sequence: the labels are
+        /// measured, the passes run with the text extents, the font wraps, then finalize, and
+        /// the kept outputs go to `ram`. `with` names what the layout uses beyond geometry:
+        ///
+        /// - `live`: the `D.Selection` of this frame's dynamic regions. Required when the page
+        ///   has any.
+        /// - `spans` and `font`, together: label k's bytes in the caller's strings
+        ///   (`spans[k]`) and anything with the text protocol's `measure` and `wrap` (`Mono`).
+        ///   Without them label extents are zero.
+        /// - `rounding`: the device grid (`rounding.Options`); the result is then
+        ///   `RoundingError!void`, and invalid options or integer-only retained columns leave
+        ///   scratch and RAM unchanged.
+        pub fn run(
+            scratch: *Scratch,
+            ram: *C.Dynamic,
+            viewport: [2]f32,
+            with: anytype,
+        ) RunResult(@TypeOf(with)) {
+            const W = @TypeOf(with);
+            if (D.count != 0 and !@hasField(W, "live")) @compileError(select_live);
+            const done = runAll(scratch, ram, viewport, with);
+            if (comptime @hasField(W, "rounding")) return done;
+            return done catch unreachable; // the default grid always validates
         }
 
-        /// Lays the UI out in a `viewport`-sized area, `Frame.end`'s sequence: `font` measures
-        /// the labels' text (`spans[k]` is label k's bytes in the caller's strings), the passes
-        /// run with the text extents, `font` wraps, then finalize, and the kept outputs go to
-        /// `ram`. `font` is anything with the text protocol's `measure` and `wrap` (`Mono`).
-        pub fn runText(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, spans: *const [label_count]Span, font: anytype) void {
-            if (D.count != 0) @compileError("select dynamic regions with runLiveText");
-            runLiveText(scratch, ram, viewport, .{}, spans, font);
-        }
-
-        /// Geometry-only layout with a selection for this frame.
-        pub fn runLive(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, sel: D.Selection) void {
-            runLiveText(scratch, ram, viewport, sel, &@as([label_count]Span, @splat(.{})), {});
-        }
-
-        /// Measures every declared label and lays out the selected rows.
-        pub fn runLiveText(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, sel: D.Selection, spans: *const [label_count]Span, font: anytype) void {
-            runLiveTextRounded(scratch, ram, viewport, sel, spans, font, .{}) catch unreachable;
-        }
-
-        pub fn runRounded(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, grid_options: rounding.Options) RoundingError!void {
-            if (D.count != 0) @compileError("select dynamic regions with runLiveRounded");
-            try runLiveRounded(scratch, ram, viewport, .{}, grid_options);
-        }
-
-        pub fn runTextRounded(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, spans: *const [label_count]Span, font: anytype, grid_options: rounding.Options) RoundingError!void {
-            if (D.count != 0) @compileError("select dynamic regions with runLiveTextRounded");
-            try runLiveTextRounded(scratch, ram, viewport, .{}, spans, font, grid_options);
-        }
-
-        pub fn runLiveRounded(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, sel: D.Selection, grid_options: rounding.Options) RoundingError!void {
-            try runLiveTextRounded(scratch, ram, viewport, sel, &@as([label_count]Span, @splat(.{})), {}, grid_options);
-        }
-
-        /// Invalid options or integer-only retained columns leave scratch and RAM unchanged.
-        pub fn runLiveTextRounded(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, sel: D.Selection, spans: *const [label_count]Span, font: anytype, grid_options: rounding.Options) RoundingError!void {
-            try validateRounding(C.Coordinate, grid_options);
-            passesLiveText(scratch, viewport, sel, spans, font);
+        fn runAll(
+            scratch: *Scratch,
+            ram: *C.Dynamic,
+            viewport: [2]f32,
+            with: anytype,
+        ) RoundingError!void {
+            const W = @TypeOf(with);
+            const font = if (comptime @hasField(W, "font")) with.font else {};
+            const device = deviceOf(with);
+            try validateRounding(C.Coordinate, device);
+            const sel = liveOf(with);
+            passes(scratch, viewport, .{ .live = sel, .spans = spansOf(with), .font = font });
             var v = view(scratch);
-            try @call(layout.pass_call, layout.finalizeWith, .{ &v, grid_options });
+            try @call(layout.pass_call, layout.finalizeWith, .{ &v, device });
             keep(scratch, ram);
+        }
+
+        const no_spans: [label_count]Span = @splat(.{});
+
+        fn liveOf(with: anytype) D.Selection {
+            return if (comptime @hasField(@TypeOf(with), "live")) with.live else .{};
+        }
+
+        fn spansOf(with: anytype) *const [label_count]Span {
+            return if (comptime @hasField(@TypeOf(with), "spans")) with.spans else &no_spans;
         }
 
         /// The relayout boundary of each label: its nearest ancestor (or itself) whose size is
@@ -393,7 +433,7 @@ pub fn PlainOf(comptime spec: Spec, comptime options: Options, comptime unroll: 
             // passes also handle the whole tree while preserving its root viewport.
             if (first == 0 and !live) {
                 const vp: [2]f32 = .{ scratch.size[0][0], scratch.size[1][0] };
-                return runText(scratch, ram, vp, spans, font);
+                return run(scratch, ram, vp, .{ .spans = spans, .font = font });
             }
             var v = view(scratch);
             var tx: Texts = .{ .len = label_count, .cap = @max(label_count, 1), .c = undefined };
@@ -402,21 +442,15 @@ pub fn PlainOf(comptime spec: Spec, comptime options: Options, comptime unroll: 
             keep(scratch, ram);
         }
 
-        pub fn passes(scratch: *Scratch, viewport: [2]f32) void {
-            passesText(scratch, viewport, &@as([label_count]Span, @splat(.{})), {});
-        }
-
-        /// Every pass but `finalize`, which leaves sizes and positions in `scratch`.
-        pub fn passesText(scratch: *Scratch, viewport: [2]f32, spans: *const [label_count]Span, font: anytype) void {
-            if (live) @compileError("select dynamic regions with passesLiveText");
-            passesLiveText(scratch, viewport, .{}, spans, font);
-        }
-
-        pub fn passesLive(scratch: *Scratch, viewport: [2]f32, sel: D.Selection) void {
-            passesLiveText(scratch, viewport, sel, &@as([label_count]Span, @splat(.{})), {});
-        }
-
-        pub fn passesLiveText(scratch: *Scratch, viewport: [2]f32, sel: D.Selection, spans: *const [label_count]Span, font: anytype) void {
+        /// Every pass but `finalize`, which leaves sizes and positions in `scratch`. Takes the
+        /// options of `run` but `rounding`.
+        pub fn passes(scratch: *Scratch, viewport: [2]f32, with: anytype) void {
+            const W = @TypeOf(with);
+            comptime checkOptions(W, &pass_options);
+            if (live and !@hasField(W, "live")) @compileError(select_live);
+            const sel = liveOf(with);
+            const spans = spansOf(with);
+            const font = if (comptime @hasField(W, "font")) with.font else {};
             var v = view(scratch);
             var tx: Texts = .{ .len = label_count, .cap = @max(label_count, 1), .c = undefined };
             inline for (tx_info.field_names) |name| @field(tx.c, name) = &@field(scratch, "tx_" ++ name);
@@ -684,13 +718,6 @@ pub fn Layout(comptime spec: Spec, comptime options: Options) type {
         pub const folded_rows = 0;
         pub const run = P.run;
         pub const Regions = D;
-        pub const runLive = P.runLive;
-        pub const runLiveText = P.runLiveText;
-        pub const runText = P.runText;
-        pub const runRounded = P.runRounded;
-        pub const runTextRounded = P.runTextRounded;
-        pub const runLiveRounded = P.runLiveRounded;
-        pub const runLiveTextRounded = P.runLiveTextRounded;
         pub const relayout = P.relayout;
         pub const dirtySpan = P.dirtySpan;
     };
@@ -709,7 +736,8 @@ pub fn Layout(comptime spec: Spec, comptime options: Options) type {
             var scratch: P.Scratch = undefined;
             // No folded row is a label or holds one, so the label text does not matter here.
             const none: [P.label_count]Span = @splat(.{ .start = 0, .bytes = 0 });
-            P.passesLiveText(&scratch, .{ 1000, 1000 }, @splat(.{}), &none, Mono{});
+            const all: D.Selection = @splat(.{});
+            P.passes(&scratch, .{ 1000, 1000 }, .{ .live = all, .spans = &none, .font = Mono{} });
             break :blk .{ .size = scratch.size, .pos = scratch.pos };
         };
 
@@ -745,60 +773,60 @@ pub fn Layout(comptime spec: Spec, comptime options: Options) type {
         /// are `Plain`'s; the skeleton's rows are not the UI's).
         pub fn relayout(comptime field: []const u8, scratch: *Scratch, ram: *C.Dynamic, spans: *const [label_count]Span, font: anytype) void {
             if (comptime P.dirtySpan(field) == null) return;
-            runLiveText(scratch, ram, .{ scratch.full.size[0][0], scratch.full.size[1][0] }, scratch.selection, spans, font);
+            const vp: [2]f32 = .{ scratch.full.size[0][0], scratch.full.size[1][0] };
+            run(scratch, ram, vp, .{ .live = scratch.selection, .spans = spans, .font = font });
         }
 
-        /// Geometry-only layout. Label extents are zero unless supplied through runText.
-        pub fn run(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32) void {
-            runText(scratch, ram, viewport, &@as([label_count]Span, @splat(.{})), {});
+        /// `Plain.run`'s options and result: the skeleton's passes, then the folded rows
+        /// expanded from the constants the compiler computed.
+        pub fn run(
+            scratch: *Scratch,
+            ram: *C.Dynamic,
+            viewport: [2]f32,
+            with: anytype,
+        ) RunResult(@TypeOf(with)) {
+            const W = @TypeOf(with);
+            if (D.count != 0 and !@hasField(W, "live")) @compileError(select_live);
+            const done = runAll(scratch, ram, viewport, with);
+            if (comptime @hasField(W, "rounding")) return done;
+            return done catch unreachable; // the default grid always validates
         }
 
-        pub fn runText(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, spans: *const [label_count]Span, font: anytype) void {
-            if (D.count != 0) @compileError("select dynamic regions with runLiveText");
-            runLiveText(scratch, ram, viewport, .{}, spans, font);
-        }
-
-        /// Geometry-only layout with a selection for this frame.
-        pub fn runLive(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, sel: D.Selection) void {
-            runLiveText(scratch, ram, viewport, sel, &@as([label_count]Span, @splat(.{})), {});
-        }
-
-        /// Measures every declared label and lays out the selected rows.
-        pub fn runLiveText(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, sel: D.Selection, spans: *const [label_count]Span, font: anytype) void {
-            runLiveTextRounded(scratch, ram, viewport, sel, spans, font, .{}) catch unreachable;
-        }
-
-        pub fn runRounded(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, grid_options: rounding.Options) RoundingError!void {
-            if (D.count != 0) @compileError("select dynamic regions with runLiveRounded");
-            try runLiveRounded(scratch, ram, viewport, .{}, grid_options);
-        }
-
-        pub fn runTextRounded(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, spans: *const [label_count]Span, font: anytype, grid_options: rounding.Options) RoundingError!void {
-            if (D.count != 0) @compileError("select dynamic regions with runLiveTextRounded");
-            try runLiveTextRounded(scratch, ram, viewport, .{}, spans, font, grid_options);
-        }
-
-        pub fn runLiveRounded(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, sel: D.Selection, grid_options: rounding.Options) RoundingError!void {
-            try runLiveTextRounded(scratch, ram, viewport, sel, &@as([label_count]Span, @splat(.{})), {}, grid_options);
+        fn runAll(
+            scratch: *Scratch,
+            ram: *C.Dynamic,
+            viewport: [2]f32,
+            with: anytype,
+        ) RoundingError!void {
+            const W = @TypeOf(with);
+            const font = if (comptime @hasField(W, "font")) with.font else {};
+            const device = deviceOf(with);
+            try validateRounding(C.Coordinate, device);
+            scratch.selection = P.liveOf(with);
+            const spans = P.spansOf(with);
+            const opts = .{ .live = scratch.selection, .spans = spans, .font = font };
+            S.passes(&scratch.skel, viewport, opts);
+            try expandAndKeep(scratch, ram, device);
         }
 
         /// Invalid options or integer-only retained columns leave scratch and RAM unchanged.
-        pub fn runLiveTextRounded(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, sel: D.Selection, spans: *const [label_count]Span, font: anytype, grid_options: rounding.Options) RoundingError!void {
-            try validateRounding(C.Coordinate, grid_options);
+        fn expandAndKeep(
+            scratch: *Scratch,
+            ram: *C.Dynamic,
+            device: rounding.Options,
+        ) RoundingError!void {
             comptime std.debug.assert(S.label_count == label_count);
-            scratch.selection = sel;
-            S.passesLiveText(&scratch.skel, viewport, sel, spans, font);
             const sk = &scratch.skel;
             const full = &scratch.full;
             expandOver(n, &expand.base, .{ &expand.rel[0], &expand.rel[1] }, .{ &expand.size[0], &expand.size[1] }, &expand.keep_size, sk, full);
             full.sense = C.pushed.c.sense;
             if (D.count > 0) {
-                const m = D.mask(sel);
+                const m = D.mask(scratch.selection);
                 P.setSlotSources(full, &m);
                 for (&full.sense, m) |*x, k| x.* &= @truncate(k);
             }
             var v = P.view(full);
-            try @call(layout.pass_call, layout.finalizeWith, .{ &v, grid_options });
+            try @call(layout.pass_call, layout.finalizeWith, .{ &v, device });
             P.keep(full, ram);
         }
     };
@@ -874,7 +902,7 @@ fn expectSameLayout(comptime e: examples.Example, viewport: [2]f32) !void {
     var scratch: L.Scratch = undefined;
     var ram: C.Dynamic = undefined;
     const spans = labelSpans(L.label_count);
-    L.runText(&scratch, &ram, viewport, &spans, test_font);
+    L.run(&scratch, &ram, viewport, .{ .spans = &spans, .font = test_font });
     const rows = rowsOf(&scratch);
     for (0..C.node_count) |i| {
         inline for (0..2) |a| {
@@ -913,9 +941,9 @@ test "geometry-only layout keeps labels at zero intrinsic extent" {
     inline for (.{ Plain(spec, .{}), Layout(spec, .{}) }) |L| {
         var scratch: L.Scratch = undefined;
         var ram: L.Cols.Dynamic = undefined;
-        L.run(&scratch, &ram, .{ 320, 200 });
+        L.run(&scratch, &ram, .{ 320, 200 }, .{});
         try testing.expectEqual(ram.rect[1][1], ram.rect[3][1]);
-        L.runText(&scratch, &ram, .{ 320, 200 }, &.{.{ .bytes = 4 }}, Mono{});
+        L.run(&scratch, &ram, .{ 320, 200 }, .{ .spans = &[_]Span{.{ .bytes = 4 }}, .font = Mono{} });
         try testing.expect(ram.rect[3][1] > ram.rect[1][1]);
     }
 }
@@ -953,11 +981,11 @@ test "Plain.relayout: after a text change, the partial routine equals a full lay
         if (k < 3) after[k + 1].bytes = 17 else if (k == 3) after[0].bytes = 22;
         var scratch: P.Scratch = undefined;
         var ram: P.Cols.Dynamic = undefined;
-        P.runText(&scratch, &ram, vp, &before, test_font);
+        P.run(&scratch, &ram, vp, .{ .spans = &before, .font = test_font });
         P.relayout(field, &scratch, &ram, &after, test_font);
         var scratch2: P.Scratch = undefined;
         var full: P.Cols.Dynamic = undefined;
-        P.runText(&scratch2, &full, vp, &after, test_font);
+        P.run(&scratch2, &full, vp, .{ .spans = &after, .font = test_font });
         inline for (.{ "rect", "vis" }) |col|
             try testing.expectEqualDeep(@field(full, col), @field(ram, col));
         inline for (0..2) |a| {
@@ -971,7 +999,7 @@ test "Plain.relayout: after a text change, the partial routine equals a full lay
     var r1: P.Cols.Dynamic = undefined;
     var after = before;
     after[1].bytes = 17;
-    P.runText(&s1, &r1, vp, &before, test_font);
+    P.run(&s1, &r1, vp, .{ .spans = &before, .font = test_font });
     const w0 = s1.size[0][4];
     P.relayout("a", &s1, &r1, &after, test_font);
     try testing.expect(s1.size[0][4] != w0);
@@ -1039,7 +1067,7 @@ fn expectSameAsContext(comptime e: examples.Example, viewport: [2]f32) !void {
     var scratch: L.Scratch = undefined;
     var ram: L.Cols.Dynamic = undefined;
     const spans = labelSpans(L.label_count);
-    L.runText(&scratch, &ram, viewport, &spans, test_font);
+    L.run(&scratch, &ram, viewport, .{ .spans = &spans, .font = test_font });
     const rows = rowsOf(&scratch);
     for (0..t.len) |i| {
         inline for (0..2) |a| {
@@ -1089,8 +1117,8 @@ test "rounded runtime, plain and folded layouts retain shared fractional geometr
     var buf: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
     var ctx = try Context.init(&buf, limits);
     for ([_]rounding.Options{ .{ .mode = .none }, .{ .scale = 1.25 }, .{ .mode = .floor, .scale = 2 }, .{ .mode = .ceil, .origin = .{ 0.1, 0.2 } } }) |grid| {
-        try P.runRounded(&ps, &pr, .{ 100, 100 }, grid);
-        try L.runRounded(&ls, &lr, .{ 100, 100 }, grid);
+        try P.run(&ps, &pr, .{ 100, 100 }, .{ .rounding = grid });
+        try L.run(&ls, &lr, .{ 100, 100 }, .{ .rounding = grid });
         var f = ctx.begin(&.{ .viewport = .{ 100, 100 } });
         Build.add(&f, spec);
         const out = try f.end(.{ .rounding = grid });
@@ -1101,14 +1129,18 @@ test "rounded runtime, plain and folded layouts retain shared fractional geometr
         };
     }
     const before = lr;
-    try testing.expectError(error.InvalidScale, L.runRounded(&ls, &lr, .{ 100, 100 }, .{ .scale = 0 }));
+    const bad: rounding.Options = .{ .scale = 0 };
+    const rejected = L.run(&ls, &lr, .{ 100, 100 }, .{ .rounding = bad });
+    try testing.expectError(error.InvalidScale, rejected);
     // Bytes, not values: padding rows the layout never writes may hold NaN.
     try testing.expectEqualSlices(u8, std.mem.asBytes(&before), std.mem.asBytes(&lr));
     const Compact = Layout(spec, .{ .viewport = .{ 100, 100 } });
     var cs: Compact.Scratch = undefined;
     var cr: Compact.Cols.Dynamic = undefined;
-    Compact.run(&cs, &cr, .{ 100, 100 });
+    Compact.run(&cs, &cr, .{ 100, 100 }, .{});
     const compact_before = cr;
-    try testing.expectError(error.FractionalCoordinatesRequired, Compact.runRounded(&cs, &cr, .{ 100, 100 }, .{ .scale = 1.25 }));
+    const scaled: rounding.Options = .{ .scale = 1.25 };
+    const refused = Compact.run(&cs, &cr, .{ 100, 100 }, .{ .rounding = scaled });
+    try testing.expectError(error.FractionalCoordinatesRequired, refused);
     try testing.expectEqualSlices(u8, std.mem.asBytes(&compact_before), std.mem.asBytes(&cr));
 }

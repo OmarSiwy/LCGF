@@ -656,7 +656,7 @@ test "theme switch: at run time, by palette index, in both front ends" {
         app.build(&f, &th);
         const rt = f.end(.{ .text = ui.font });
         // Comptime: compiled in Dark, recolored to the active palette.
-        const cp = ui.frame(&in);
+        const cp = ui.frame(&in, .{});
         recolor(&ui.tables.d, &palettes[0], &palettes[active]);
         try testing.expect(base.sameDraw(rt.draw, cp.draw));
         try testing.expectEqual(app.wireframe, ui.signals.state.wireframe);

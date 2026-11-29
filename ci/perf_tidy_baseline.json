@@ -121,7 +121,7 @@
  "src/comptime/compile_fail/duplicate_id.zig": {
   "line-too-long": 1
  },
- "src/comptime/compile_fail/empty_name_checkbox.zig": {
+ "src/comptime/compile_fail/empty_name_slider.zig": {
   "line-too-long": 2
  },
  "src/comptime/compile_fail/label_two_sources.zig": {

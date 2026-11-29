@@ -18,7 +18,7 @@ Every message about a node starts with its path: the root's kind, then each node
 position among its parent's children, counting from 0.
 
 ```text
-col > slider[0]: state missing_field.State has no field 'volum'
+col > row[0]: state missing_field.State has no field 'volum'
 col > label[0]: state missing_field_label.State has no field 'tilte'
 ```
 
@@ -26,9 +26,9 @@ A binding names a field the state struct does not have, usually a typo. A declar
 name does not count; it must be a field. Fix the enum literal (`.volume`) or add the field.
 
 ```text
-col > slider[0]: slider 'volume' needs an f32 field, not bool
-row > checkbox[0]: checkbox 'muted' needs a bool field, not f32
-col > col[2] > row[1] > slider[3]: slider 'gain' needs an f32 field, not u8
+col > row[0]: slider 'volume' needs a f32 field, not bool
+row > row[0]: checkbox 'muted' needs a bool field, not f32 (or Check)
+col > col[2] > row[1] > row[3]: slider 'gain' needs a f32 field, not u8
 ```
 
 A slider shows and sets an `f32`; a checkbox a `bool`. Change the field's type, or bind the
@@ -36,7 +36,7 @@ widget to a field of the right type and keep the other one in sync yourself (a d
 below, does that).
 
 ```text
-col > row[1] > checkbox[0]: duplicate widget id 'volume', first used at col > slider[0]
+col > row[1] > row[0]: duplicate widget id 'volume', first used at col > row[0]
 ```
 
 Widget ids become the tags of the generated `Widget` enum, so each is used once. When a component
@@ -44,12 +44,13 @@ is used twice, give it the ids as parameters (`docs/guide/comptime.md`, "Compone
 functions").
 
 ```text
-col > row[0] > slider[1]: slider 'volume' has no accessible name; give it one with spec.named(..., "Name")
-row > checkbox[0]: checkbox 'mute' has no accessible name; give it one with spec.named(..., "Name")
+col > row[0] > row[1]: widget 'volume' has no accessible name; give it one with spec.named(..., "Name")
+row > row[0]: widget 'volume' has no accessible name; give it one with spec.named(..., "Name")
 ```
 
-Interactive widgets need the name a screen reader says for them, and an empty name is no name.
-Wrap the node: `s.named(s.slider(.volume, .volume), "Volume")`. A UI that is never shown to an
+Widgets need the name a screen reader says for them (one that holds a label is named by it), and
+an empty name is no name.
+Wrap the node: `s.named(slider_zig.ct.slider(th, .volume, .volume, .{}), "Volume")`. A UI that is never shown to an
 assistive technology may pass `.{ .require_names = false }`.
 
 ```text

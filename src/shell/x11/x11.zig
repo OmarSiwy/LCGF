@@ -1837,7 +1837,7 @@ const ComposedScene = struct {
 
     /// The composed frame, culled once to what changed on either side.
     fn frame(s: *ComposedScene, in: *const Input) !Output {
-        const top = ui.frame(in);
+        const top = ui.frame(in, .{});
         ui.recordDamage(&s.dm);
         const r = top.tree.rect(top.tree.find(.from("canvas")));
         const sub = interop.regionInput(in, .{ r.x0, r.y0, r.x1, r.y1 });

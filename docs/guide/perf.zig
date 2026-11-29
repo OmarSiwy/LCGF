@@ -17,17 +17,18 @@ test "memory: bytes per node of capacity" {
 }
 
 const Mixer = struct { title: []const u8 = "Mixer", volume: f32 = 0.5, muted: bool = false, pan: f32 = 0 };
+const th: lcgf.widgets_base.Theme = .default;
 const mixer = s.col(.{ .pad = @splat(8), .gap = 4 }, .{
     s.label(.title),
-    s.row(.{ .gap = 8 }, .{ s.checkbox(.mute, .muted), s.slider(.volume, .volume) }),
-    s.row(.{ .gap = 8 }, .{ s.label(.title), s.slider(.pan, .pan) }),
+    s.row(.{ .gap = 8 }, .{ lcgf.widgets_checkbox.ct.checkbox(th, .mute, .muted, "Mute"), lcgf.widgets_slider.ct.slider(th, .volume, .volume, .{}) }),
+    s.row(.{ .gap = 8 }, .{ s.label(.title), lcgf.widgets_slider.ct.slider(th, .pan, .pan, .{}) }),
 });
 
 test "memory: the comptime front end keeps state and two masks" {
     // -- comptime
     const S = lcgf.signals.Signals(Mixer, mixer);
     try testing.expectEqual(32, @sizeOf(Mixer));
-    try testing.expectEqual(u8, S.Mask); // 8 nodes, one bit each
+    try testing.expectEqual(u13, S.Mask); // 13 nodes, one bit each
     try testing.expectEqual(40, @sizeOf(S.Runtime)); // the state, two masks, padding
     // -- end
 }

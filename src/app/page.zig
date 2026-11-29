@@ -24,9 +24,9 @@ const Events = lcgf.shell_iface.Events;
 const DrawList = lcgf.draw_list.DrawList;
 
 /// What `App.page` lays its page out with: the text service's stack and baseline rows when it
-/// draws the window's text (`ComptimeUi.frameText`), null when the bundled bitmap font does
-/// (`ComptimeUi.frame`, which measures with the same `Mono`). The page's runs must then be at
-/// most `Options.limits.texts`.
+/// draws the window's text (`ComptimeUi.frame` with `.text`), null when the bundled bitmap font
+/// does (`ComptimeUi.frame` without it, which measures with the same `Mono`). The page's runs
+/// must then be at most `Options.limits.texts`.
 pub const PageText = ?lcgf.widgets_base.Shaped;
 
 /// The list a frame is drawn as, as the application composed it (`App.compose`): the page's
@@ -191,7 +191,7 @@ pub const TestApp = struct {
 
     pub fn page(a: *TestApp, in: *const Input, t: PageText) [4]f32 {
         if (!a.ready) a.init();
-        const top = if (t) |s| a.ui.frameText(in, s) else a.ui.frame(in);
+        const top = if (t) |s| a.ui.frame(in, .{ .text = s }) else a.ui.frame(in, .{});
         a.ui.recordDamage(&a.dm);
         a.top = top.draw;
         const r = top.tree.rect(top.tree.find(view_id));

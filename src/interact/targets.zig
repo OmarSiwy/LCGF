@@ -202,15 +202,15 @@ test "expanded targets agree across pure comptime and layered runtime input" {
     const Spec = @import("../comptime/spec.zig").Spec;
     const sp = @import("../comptime/spec.zig");
     const spec = sp.col(.{ .size = .{ .px(80), .px(40) }, .clip = true }, .{
-        Spec{ .kind = .checkbox, .id = "a", .style = .{ .float = true, .offset = .{ 10, 10 }, .size = .{ .px(10), .px(10) }, .fill = .white } },
-        Spec{ .kind = .checkbox, .id = "b", .style = .{ .float = true, .offset = .{ 25, 10 }, .size = .{ .px(10), .px(10) }, .fill = .white } },
+        Spec{ .kind = .row, .id = "a", .style = .{ .float = true, .offset = .{ 10, 10 }, .size = .{ .px(10), .px(10) }, .fill = .white } },
+        Spec{ .kind = .row, .id = "b", .style = .{ .float = true, .offset = .{ 25, 10 }, .size = .{ .px(10), .px(10) }, .fill = .white } },
     });
     const L = @import("../comptime/layout.zig").Layout(spec, .{ .require_names = false });
     const P = @import("../comptime/paint.zig").Paint(spec, .{ .require_names = false });
     const E = @import("../comptime/events.zig").Events(spec);
     var scratch: L.Scratch = undefined;
     var ram: L.Cols.Dynamic = undefined;
-    L.run(&scratch, &ram, .{ 80, 40 });
+    L.run(&scratch, &ram, .{ 80, 40 }, .{});
     const entries = [_]Entry{ .{ .node = 1, .policy = .{ .minimum = .{ 24, 24 } } }, .{ .node = 2, .policy = .{ .minimum = .{ 24, 24 } } } };
     try std.testing.expectEqual(E.Widget.b, (try E.atPaintTargets(P, &ram, &entries, 23, 15)).?);
     try std.testing.expectEqual(@as(?E.Widget, null), E.atPaint(P, &ram, 23, 15));

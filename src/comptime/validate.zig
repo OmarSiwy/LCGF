@@ -10,13 +10,14 @@ const spec_zig = @import("spec.zig");
 const Spec = spec_zig.Spec;
 
 /// Fails compilation with a message naming the first broken rule of `spec` over the state
-/// struct `State`. Rules: widget ids are unique; a slider binds an f32 field and a checkbox a
-/// bool field; every binding names a field of `State`; and, unless `options.require_names` is
-/// false, every interactive widget (checkbox, slider) has a non-empty accessible name
-/// (`spec.named`), which the accessibility tree reports for it.
+/// struct `State`. Rules: widget ids are unique; every binding names a field of `State`, of the
+/// type its widget takes (the widget's `bindError`: a slider an f32, a checkbox a bool); and,
+/// unless `options.require_names` is false, every widget (`Spec.widget`) with an id and no label
+/// inside has a non-empty accessible name (`spec.named`), which the accessibility tree reports
+/// for it.
 ///
 /// Every message about a node starts with its spec path: the root's kind, then the kind and
-/// child position of each node down to it, as in `col > row[1] > slider[0]: ...` (the first
+/// child position of each node down to it, as in `col > row[1] > row[0]: ...` (the first
 /// child of the root's second child). Positions count from 0, as in `children[i]`.
 pub fn check(comptime State: type, comptime spec: Spec, comptime options: Options) void {
     comptime {
@@ -57,15 +58,6 @@ const branches_per_node = 1000;
 /// A widget id seen so far and the path of the node that has it.
 const Named = struct { id: [:0]const u8, path: []const u8 };
 
-/// The state type a widget kind's binding needs; null for kinds that show any field.
-fn bindType(comptime kind: spec_zig.Kind) ?type {
-    return switch (kind) {
-        .slider => f32,
-        .checkbox => bool,
-        .col, .row, .label => null,
-    };
-}
-
 /// `@hasField` also accepts a struct's declarations; a binding needs a field.
 fn hasField(comptime State: type, comptime name: []const u8) bool {
     for (@typeInfo(State).@"struct".field_names) |f| if (std.mem.eql(u8, f, name)) return true;
@@ -89,6 +81,13 @@ pub fn regionError(comptime State: type, comptime r: spec_zig.Region) ?[]const u
     return null;
 }
 
+/// Whether a label sits in `s`'s subtree: the widget then names itself with that text.
+// tidy: allow(recursion) comptime, as deep as the spec
+fn showsText(comptime s: Spec) bool {
+    for (s.children) |c| if (c.kind == .label or showsText(c)) return true;
+    return false;
+}
+
 fn walk(comptime State: type, comptime s: Spec, comptime options: Options, comptime path: []const u8, comptime ids: *[]const Named, comptime widget_owned: bool) void {
     const at = path ++ ": ";
     if (s.id) |name| {
@@ -102,16 +101,12 @@ fn walk(comptime State: type, comptime s: Spec, comptime options: Options, compt
     }
     // A formatted label: every argument a field the format can write, in a format that fits.
     if (s.format) |f| _ = @import("../core/fmt.zig").compile(State, f.text, f.args);
-    if (s.bind) |field| if (bindType(s.kind)) |T| {
-        const FT = @FieldType(State, field);
-        if (FT != T) @compileError(at ++ @tagName(s.kind) ++ " '" ++ field ++ "' needs " ++ (if (T == f32) "an " else "a ") ++ @typeName(T) ++ " field, not " ++ @typeName(FT));
+    if (s.bind) |field| if (s.widget) |W_| if (@hasDecl(W_, "bindError")) {
+        if (W_.bindError(State, field)) |msg| @compileError(at ++ msg);
     };
-    const interactive = switch (s.kind) {
-        .checkbox, .slider => true,
-        .col, .row, .label => false,
-    };
+    const interactive = s.widget != null and s.id != null and !showsText(s);
     if (options.require_names and interactive and (s.name orelse "").len == 0)
-        @compileError(at ++ @tagName(s.kind) ++ " '" ++ (s.id orelse "") ++ "' has no accessible name; give it one with spec.named(..., \"Name\")");
+        @compileError(at ++ "widget '" ++ s.id.? ++ "' has no accessible name; give it one with spec.named(..., \"Name\")");
     for (s.children, 0..) |c, i| walk(State, c, options, std.fmt.comptimePrint("{s} > {t}[{d}]", .{ path, c.kind, i }), ids, widget_owned or s.widget != null);
 }
 
@@ -161,8 +156,18 @@ fn minSize(comptime s: Spec, comptime path: []const u8) [2]f32 {
 const col = spec_zig.col;
 const row = spec_zig.row;
 const label = spec_zig.label;
-const checkbox = spec_zig.checkbox;
-const slider = spec_zig.slider;
+const ct_theme = @import("../widgets/base.zig").Theme.default;
+const checkbox_ct = @import("../widgets/checkbox.zig").ct;
+const slider_ct = @import("../widgets/slider.zig").ct;
+
+/// The widgets' comptime forms on the default theme, as a page declares them.
+fn checkbox(comptime id: @EnumLiteral(), comptime bind: @EnumLiteral()) Spec {
+    return checkbox_ct.checkbox(ct_theme, id, bind, "Caption");
+}
+
+fn slider(comptime id: @EnumLiteral(), comptime bind: @EnumLiteral()) Spec {
+    return slider_ct.slider(ct_theme, id, bind, .{});
+}
 const named = spec_zig.named;
 
 /// The probe's state struct and usage spec, with accessible names.
@@ -215,7 +220,7 @@ test "minSize: sums along the axis, takes the largest across, adds pad and gap" 
 fn manySliders(comptime n: comptime_int) Spec {
     @setEvalBranchQuota(1000 + 500 * n);
     var kids: [n]Spec = undefined;
-    for (&kids, 0..) |*k, i| k.* = .{ .kind = .slider, .id = std.fmt.comptimePrint("s{d}", .{i}), .bind = "volume", .name = "Level" };
+    for (&kids, 0..) |*k, i| k.* = .{ .kind = .row, .id = std.fmt.comptimePrint("s{d}", .{i}), .bind = "volume", .name = "Level" };
     return row(.{ .size = .{ .px(10), .px(10) }, .clip = true }, kids);
 }
 

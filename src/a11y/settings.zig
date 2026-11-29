@@ -319,11 +319,14 @@ test "lint: the reference page is clean" {
 }
 
 test "lint: roleless widgets, unnamed buttons and nested widgets are found by row" {
-    // The probe's mixer from the plain builders: widgets with ids but no role.
+    // The probe's mixer from plain rows: widgets with ids but no role.
+    const mute: spec_zig.Spec = .{ .kind = .row, .id = "mute", .bind = "muted" };
+    const volume: spec_zig.Spec = .{ .kind = .row, .id = "volume", .bind = "volume" };
+    const pan: spec_zig.Spec = .{ .kind = .row, .id = "pan", .bind = "pan" };
     const mixer = comptime spec_zig.col(.{}, .{
         spec_zig.label(.title),
-        spec_zig.row(.{}, .{ spec_zig.checkbox(.mute, .muted), spec_zig.slider(.volume, .volume) }),
-        spec_zig.row(.{}, .{ spec_zig.label(.title), spec_zig.slider(.pan, .pan) }),
+        spec_zig.row(.{}, .{ mute, volume }),
+        spec_zig.row(.{}, .{ spec_zig.label(.title), pan }),
     });
     const m = comptime findings(mixer);
     try testing.expectEqual(3, m.len);

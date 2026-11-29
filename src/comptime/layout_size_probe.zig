@@ -15,7 +15,7 @@ fn Probe(comptime e: ex.Example, comptime unroll: bool) type {
         var ram: P.Cols.Dynamic = undefined;
         fn run(w: f32, h: f32) callconv(.c) void {
             const spans: [P.label_count]lcgf.strings.Span = @splat(.{ .start = 0, .bytes = 12 });
-            P.runText(&scratch, &ram, .{ w, h }, &spans, lcgf.protocol.Mono{});
+            P.run(&scratch, &ram, .{ w, h }, .{ .spans = &spans, .font = lcgf.protocol.Mono{} });
         }
     };
 }

@@ -897,7 +897,7 @@ test "accesskit: native landmark and heading specs retain ancestry, caption and 
         spec.landmark(.article, .{}, .{spec.heading(3, "Installation")}),
     });
     var ui: lcgf.widgets_base.ComptimeUi(struct {}, page, .default) = .{};
-    _ = ui.frame(&.{ .viewport = .{ 500, 300 } });
+    _ = ui.frame(&.{ .viewport = .{ 500, 300 } }, .{});
     var f: Fixture(32) = .{};
     f.init();
     f.reset();

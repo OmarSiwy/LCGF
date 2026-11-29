@@ -79,6 +79,8 @@
 - Overlays (popover, dialog, menu, menubar, select, combobox, context menu, date picker, toast, tooltip) are named by an `Id` like every other widget, so one can be made per row: `menu.trigger(f, th, id.with(row), title)`. Their parts are `popover.partId(id, .panel)` and their items `popover.itemId(id, k)`; `records.build` gives every popup, menu, menubar and dialog row its own overlay.
 - Combobox, context menu, date picker and toast have `ct.*` forms that work inside `ComptimeUi` beside any other widget.
 - `dialog.showFace`, `combobox.inputFace`/`listFace`, `contextmenu.showFace`, `datepicker.buttonFace`/`dialogFace` and `toast.showFace` restyle them.
+- `ComptimeUi.frame(in, .{ .settings, .text, .directions, .rounding })` and `rebuild(in, ...)` take named options, as `Frame.end` does, and replace `frameWithSettings`, `frameWithPresentation` and `frameText`; a shaped `rebuild` exists.
+- `ct_layout`'s `run` and `passes` take named options (`.live`, `.spans` and `.font`, `.rounding`) and replace their twelve variants.
 
 ### Removed
 
@@ -100,6 +102,8 @@
   `end` or `layout` taking `directions`, `rounding` and the chosen font.
 
 - The software-only example host (src/example/host.zig: `Smoke`, the `under`, `drawCustom`, `images`, `glyphs` and `textImages` hooks, `Incremental`), its X11 runner (src/example/window.zig) and `buildDesktopExample`. An application copied from an example: build it with `lcgf.addApp` and run it with `lcgf_app.run`; draw what a hook drew with a `Surface`, `Frame.canvas` or an `lcgf_app.Image` (docs/guide/surface.md).
+- `spec.checkbox`/`spec.slider` and `Spec.Kind.checkbox`/`.slider`: `checkbox.ct.checkbox`/`slider.ct.slider` replace them. `validate.check` now types a bound widget by its `bindError` and asks a widget (`Spec.widget`) that holds no label for an accessible name.
+- `ComptimeUi.frameWithSettings`, `frameWithPresentation` and `frameText`; `ct_layout`'s `runText`, `runLive`, `runLiveText`, `runRounded`, `runTextRounded`, `runLiveRounded`, `runLiveTextRounded`, `passesText`, `passesLive` and `passesLiveText`; and `locale.Presentation`, `LayoutError`, `validateDirections` and `beforeLayout`. Name the options of `frame`, `rebuild`, `run` and `passes` instead.
 
 ## 0.2.0 — 2026-11-27
 

@@ -230,10 +230,10 @@ test "a runtime token error in a comptime recipe is returned as frame data" {
     };
     const ErrorUi = base.ComptimeUi(ErrorCase.State_, ct.button(.try_it, .text, .{ .recipe_field = "recipe" }), .default);
     var ui: ErrorUi = .{};
-    const output = ui.frame(&.{ .viewport = .{ 320, 100 } });
+    const output = ui.frame(&.{ .viewport = .{ 320, 100 } }, .{});
     try std.testing.expectEqual(@as(?anyerror, error.MissingToken), output.failure);
     ui.signals.set(.recipe, model.button);
-    try std.testing.expectEqual(@as(?anyerror, null), ui.frame(&.{}).failure);
+    try std.testing.expectEqual(@as(?anyerror, null), ui.frame(&.{}, .{}).failure);
 }
 
 test "a literal caption or placeholder draws as a bound one, and a hover rule changes the face in both front ends" {

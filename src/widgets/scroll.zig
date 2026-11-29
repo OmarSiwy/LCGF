@@ -868,13 +868,13 @@ test "scrollerOf: a sticky header sticks at the top of its scroll area's viewpor
     const Ui = base.ComptimeUi(struct { offset: f32 = 0 }, spec, th);
     var ui: Ui = .{};
     var in: Input = .{ .viewport = .{ 300, 200 } };
-    var out = ui.frame(&in);
+    var out = ui.frame(&in, .{});
     // Root, col, box, area, viewport, content, section, head.
     const viewport = out.tree.rect(4);
     try testing.expectEqual(@as(u32, 4), scrollerOf(out.tree, 7));
     try testing.expectEqual(viewport.y0, out.tree.rect(7).y0);
     ui.signals.set(.offset, 20);
-    out = ui.frame(&in);
+    out = ui.frame(&in, .{});
     // The section moved up 20; its head stays at the viewport's top.
     try testing.expect(out.tree.rect(6).y0 < viewport.y0);
     try testing.expectEqual(viewport.y0, out.tree.rect(7).y0);

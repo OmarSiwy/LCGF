@@ -43,7 +43,7 @@ arrangement. These frame calls round node/clip geometry. To snap text metrics to
 `rounding.text` after paragraph placement/bidi reorder and before glyph, decoration and caret
 emission.
 
-Pure compile-time layout has `runRounded`, `runTextRounded`, `runLiveRounded` and `runLiveTextRounded`. A fixed viewport normally selects compact integer retained coordinates. Set `fractional_coordinates = true` when retaining fractional logical geometry; incompatible requests return `FractionalCoordinatesRequired` before mutating retained geometry. Resizable layouts already retain floating-point coordinates.
+Pure compile-time layout takes the device grid as `run`'s `.rounding` option. A fixed viewport normally selects compact integer retained coordinates. Set `fractional_coordinates = true` when retaining fractional logical geometry; incompatible requests return `FractionalCoordinatesRequired` before mutating retained geometry. Resizable layouts already retain floating-point coordinates.
 
 Optional measured modules provide intrinsic min/max/fit-content text sizes, relative units and bounded expressions, logical edges, extended flex distribution, wrapping/baselines, independent gaps, advanced grid/subgrid track contributions, dock/radial/flow/masonry placement, tables, columns and page fragmentation. These consume measured rows and produce ordinary geometry. Their native semantics and constraints are specified in the coverage record; they do not silently claim a CSS formatting algorithm.
 

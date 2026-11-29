@@ -303,7 +303,7 @@ test "regionInput: a runtime Frame hosted in a comptime UI's region" {
     for ([_]bool{ false, true, false }) |down| {
         outer.pointer = .{ 10, 55 };
         outer.buttons.left = down;
-        L.run(&scratch, &ram, outer.viewport);
+        L.run(&scratch, &ram, outer.viewport, .{});
         const rect = rectOf(&ram, list_row);
         try testing.expectEqual([4]f32{ 0, 30, 400, 300 }, rect);
 
@@ -332,11 +332,11 @@ test "regionInput: a runtime Frame hosted in a comptime UI's region" {
 }
 
 test "widgetRects: a comptime UI hosted in a runtime Frame's node" {
-    // The comptime panel: a checkbox and a slider of fixed size in a padded row.
+    // The comptime panel: two widget rows of fixed size in a padded row.
     const panel = comptime blk: {
-        var mute = s.checkbox(.mute, .muted);
+        var mute: s.Spec = .{ .kind = .row, .id = "mute", .bind = "muted" };
         mute.style.size = .{ .px(20), .px(20) };
-        var volume = s.slider(.volume, .volume);
+        var volume: s.Spec = .{ .kind = .row, .id = "volume", .bind = "volume" };
         volume.style.size = .{ .px(100), .px(20) };
         break :blk s.row(.{ .pad = @splat(10), .gap = 10 }, .{ mute, volume });
     };
@@ -352,8 +352,8 @@ test "widgetRects: a comptime UI hosted in a runtime Frame's node" {
     var ctx = try Context.init(&S.buffer, list_limits);
     const panel_id: types.Id = .from("panel");
 
-    // Window (90, 60) is over the slider: 50 px into its 100, so 0.5. Then a click on the
-    // checkbox at (20, 60).
+    // Window (90, 60) is over the volume widget: a click there, on release. Then a click on
+    // the mute widget at (20, 60).
     const script = [_]struct { at: [2]f32, down: bool }{ .{ .at = .{ 90, 60 }, .down = true }, .{ .at = .{ 90, 60 }, .down = false }, .{ .at = .{ 20, 60 }, .down = true }, .{ .at = .{ 20, 60 }, .down = false } };
     var got: [script.len]?E.Event = undefined;
     for (script, &got) |step, *g| {
@@ -368,15 +368,57 @@ test "widgetRects: a comptime UI hosted in a runtime Frame's node" {
         try testing.expectEqual([4]f32{ 0, 40, 400, 300 }, rect);
 
         const in = regionInput(&outer, rect);
-        L.run(&scratch, &ram, in.viewport);
+        L.run(&scratch, &ram, in.viewport, .{});
         const rects = widgetRects(E, &ram);
         try testing.expectEqual([4]f32{ 40, 10, 140, 30 }, [4]f32{ rects.c[0][1], rects.c[1][1], rects.c[2][1], rects.c[3][1] });
         g.* = E.pointer(&pointer, &rects, &in);
     }
-    try testing.expectEqual(@as(?E.Event, .{ .volume = 0.5 }), got[0]);
-    try testing.expectEqual(@as(?E.Event, null), got[1]);
+    try testing.expectEqual(@as(?E.Event, null), got[0]);
+    try testing.expectEqual(@as(?E.Event, .volume), got[1]);
     try testing.expectEqual(@as(?E.Event, null), got[2]);
     try testing.expectEqual(@as(?E.Event, .mute), got[3]);
+}
+
+test "regionInput: a comptime slider's drag in a hosted region" {
+    const base = @import("../widgets/base.zig");
+    const th = base.Theme.default;
+    const slider_ct = @import("../widgets/slider.zig").ct;
+    const State = struct { muted: bool = false, volume: f32 = 0.2 };
+    const panel = comptime s.row(.{ .pad = @splat(10), .gap = 10 }, .{
+        @import("../widgets/checkbox.zig").ct.checkbox(th, .mute, .muted, "Mute"),
+        s.styled(slider_ct.slider(th, .volume, .volume, .{}), .{ .size = .{ .px(100), .px(20) } }),
+    });
+    const Ui = base.ComptimeUi(State, panel, th);
+    const G = struct {
+        var ui: Ui = .{};
+    };
+    const ui = &G.ui;
+    const host: [4]f32 = .{ 0, 40, 400, 300 };
+    var outer: Input = .{ .viewport = .{ 400, 300 } };
+    // Frame 0 lays the page out; a press is judged against the last frame's rects.
+    _ = ui.frame(&regionInput(&outer, host), .{});
+    const volume_rect = ui.rects.c;
+    const k = Ui.Events.slot(.volume);
+    const c = volume_rect;
+    const track: [4]f32 = .{ c[0][k], c[1][k], c[2][k], c[3][k] };
+    // The track is 100 x 20 px, after the checkbox, inside the panel's padding.
+    try testing.expectEqual([2]f32{ 100, 20 }, [2]f32{ track[2] - track[0], track[3] - track[1] });
+    try testing.expectEqual(10, track[1]);
+    // Window (x, y) is the region's (x, y - 40): half-way along the 100 px track is 0.5.
+    outer.pointer = .{ track[0] + 50, host[1] + 20 };
+    outer.buttons.left = true;
+    _ = ui.frame(&regionInput(&outer, host), .{});
+    try testing.expectEqual(0.5, ui.signals.state.volume);
+    // Dragging follows the pointer, clamped to the track's ends.
+    outer.pointer[0] = track[0] + 75;
+    _ = ui.frame(&regionInput(&outer, host), .{});
+    try testing.expectEqual(0.75, ui.signals.state.volume);
+    outer.pointer[0] = track[0] + 500;
+    _ = ui.frame(&regionInput(&outer, host), .{});
+    try testing.expectEqual(1, ui.signals.state.volume);
+    outer.buttons.left = false;
+    _ = ui.frame(&regionInput(&outer, host), .{});
+    try testing.expectEqual(1, ui.signals.state.volume);
 }
 
 const tree = @import("../core/tree.zig");
@@ -396,10 +438,10 @@ test "compose: the comptime panel's draw list in the runtime page's, in the regi
     // The comptime side: two coloured widgets. Painted by the tier-0 passes over its rows
     // until the comptime paint (lane ct-paint) gives it a draw list of its own.
     const panel = comptime blk: {
-        var mute = s.checkbox(.mute, .muted);
+        var mute: s.Spec = .{ .kind = .row, .id = "mute", .bind = "muted" };
         mute.style.size = .{ .px(20), .px(20) };
         mute.style.fill = .rgb(1, 1, 1);
-        var volume = s.slider(.volume, .volume);
+        var volume: s.Spec = .{ .kind = .row, .id = "volume", .bind = "volume" };
         volume.style.size = .{ .px(100), .px(20) };
         volume.style.fill = .rgb(2, 2, 2);
         break :blk s.row(.{ .pad = @splat(10), .gap = 10 }, .{ mute, volume });

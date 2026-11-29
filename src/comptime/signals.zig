@@ -95,7 +95,7 @@ pub fn Signals(comptime State: type, comptime spec: Spec) type {
 
         /// For each state field: the nodes to lay out again (and so paint again) when it
         /// changes. A bound node whose size follows its value (a label's text) and its
-        /// ancestors; a checkbox or slider keeps its size, so it adds nothing here.
+        /// ancestors; a bound leaf (a widget) keeps its size, so it adds nothing here.
         pub const layout_masks: [field_count]Mask = withDerived(bindMasks(.layout));
 
         /// For each state field: the nodes to paint again, without layout, when it changes: its
@@ -111,7 +111,7 @@ pub fn Signals(comptime State: type, comptime spec: Spec) type {
         fn sizedByValue(comptime kind: @import("spec.zig").Kind) bool {
             return switch (kind) {
                 .label => true,
-                .checkbox, .slider, .col, .row => false,
+                .col, .row => false,
             };
         }
 
@@ -316,7 +316,7 @@ pub fn Signals(comptime State: type, comptime spec: Spec) type {
 
             /// The whole signal graph: one store and one OR with a constant mask per pass the
             /// field touches (one OR per touched word when the mask is an array; none for a pass
-            /// whose mask is 0, so a slider's setter is one OR into `paint_dirty`), then the derived fields that read
+            /// whose mask is 0, so a bound leaf's setter is one OR into `paint_dirty`), then the derived fields that read
             /// `field`, recomputed in topological order. A derived field cannot be set.
             pub fn set(rt: *Runtime, comptime field: Field, value: FieldType(field)) void {
                 if (comptime derivedIndex(field) != null)
@@ -394,12 +394,17 @@ pub fn Signals(comptime State: type, comptime spec: Spec) type {
 const testing = std.testing;
 const s = @import("spec.zig");
 
+/// A bound leaf with an id: the smallest widget row.
+fn leaf(comptime id: @EnumLiteral(), comptime bind: @EnumLiteral()) s.Spec {
+    return .{ .kind = .row, .id = @tagName(id), .bind = @tagName(bind) };
+}
+
 /// The probe's state and usage spec.
 const Mixer = struct { title: []const u8 = "Mixer", volume: f32 = 0.5, muted: bool = false, pan: f32 = 0 };
 const mixer = s.col(.{ .pad = @splat(8), .gap = 4 }, .{
     s.label(.title),
-    s.row(.{ .gap = 8 }, .{ s.checkbox(.mute, .muted), s.slider(.volume, .volume) }),
-    s.row(.{ .gap = 8 }, .{ s.label(.title), s.slider(.pan, .pan) }),
+    s.row(.{ .gap = 8 }, .{ leaf(.mute, .muted), leaf(.volume, .volume) }),
+    s.row(.{ .gap = 8 }, .{ s.label(.title), leaf(.pan, .pan) }),
 });
 const App = Signals(Mixer, mixer);
 
@@ -418,7 +423,7 @@ test "Field: one tag per state field, in declaration order" {
 
 test "dirty_masks: each field marks its bound nodes and their ancestors" {
     try testing.expectEqual(u8, App.Mask);
-    // volume -> slider (4), its row (2), root (0)
+    // volume -> leaf (4), its row (2), root (0)
     try testing.expectEqual(0b0001_0101, App.dirty_masks[@backingInt(App.Field.volume)]);
     // title is shown twice: nodes 1 and 6, row 5, root
     try testing.expectEqual(0b0110_0011, App.dirty_masks[@backingInt(App.Field.title)]);
@@ -475,7 +480,7 @@ test "Runtime.set: stores the value and ORs in the field's masks" {
     rt.paint_dirty = 0;
     rt.set(.volume, 0.9);
     try testing.expectEqual(0.9, rt.state.volume);
-    // A slider keeps its size: repaint node 4, lay out nothing.
+    // A bound leaf keeps its size: repaint node 4, lay out nothing.
     try testing.expectEqual(0, rt.layout_dirty);
     try testing.expectEqual(0b0001_0000, rt.paint_dirty);
     const hit: enum { mute, volume, pan } = .mute;
@@ -578,8 +583,8 @@ const Derived = struct {
 /// The mixer with a label for each derived field: left (row 8) and caption_len (row 9).
 const derived_mixer = s.col(.{ .pad = @splat(8), .gap = 4 }, .{
     s.label(.title),
-    s.row(.{ .gap = 8 }, .{ s.checkbox(.mute, .muted), s.slider(.volume, .volume) }),
-    s.row(.{ .gap = 8 }, .{ s.label(.title), s.slider(.pan, .pan) }),
+    s.row(.{ .gap = 8 }, .{ leaf(.mute, .muted), leaf(.volume, .volume) }),
+    s.row(.{ .gap = 8 }, .{ s.label(.title), leaf(.pan, .pan) }),
     s.label(.left),
     s.label(.caption_len),
 });
@@ -592,9 +597,9 @@ test "derived: topological order puts every input before its readers" {
 
 test "derived: an input's mask covers the nodes of every field derived from it" {
     const m = D.dirty_masks;
-    // volume: its slider (4), row 2, root, and through gain -> left the label at row 8.
+    // volume: its leaf (4), row 2, root, and through gain -> left the label at row 8.
     try testing.expectEqual(0b01_0001_0101, m[@backingInt(D.Field.volume)]);
-    // pan: slider 7, row 5, root, and left at row 8.
+    // pan: leaf 7, row 5, root, and left at row 8.
     try testing.expectEqual(0b01_1010_0001, m[@backingInt(D.Field.pan)]);
     // title: both labels, row 5, root, and caption_len at row 9.
     try testing.expectEqual(0b10_0110_0011, m[@backingInt(D.Field.title)]);
@@ -610,7 +615,7 @@ test "derived: set recomputes exactly the dependent fields, inputs first" {
     try testing.expectEqual(0.8, rt.state.gain);
     try testing.expectEqual(0.4, rt.state.left);
     try testing.expectEqual(5, rt.state.caption_len);
-    // The slider repaints; the derived `left` label (row 8) is laid out again with the root.
+    // The leaf repaints; the derived `left` label (row 8) is laid out again with the root.
     try testing.expectEqual(0b00_0001_0000, rt.paint_dirty);
     try testing.expectEqual(0b01_0000_0001, rt.layout_dirty);
     rt.set(.muted, true);
@@ -651,7 +656,7 @@ const Counted = struct {
 };
 
 test "stage, commit: a batch recomputes each derived field once and dirties the union" {
-    const C = Signals(Counted, s.row(.{}, .{ s.slider(.v, .volume), s.checkbox(.m, .muted), s.slider(.p, .pan), s.label(.left) }));
+    const C = Signals(Counted, s.row(.{}, .{ leaf(.v, .volume), leaf(.m, .muted), leaf(.p, .pan), s.label(.left) }));
     var rt: C.Runtime = .{};
     _ = rt.takeDirty();
     Counted.gain_calls = 0;
@@ -669,7 +674,7 @@ test "stage, commit: a batch recomputes each derived field once and dirties the 
     try testing.expectEqual(0.6, rt.state.gain);
     try testing.expectEqual(0.6, rt.state.left);
     // One mask for the whole batch: lay out the label and the root, repaint them and every
-    // slider and the checkbox.
+    // the leaves.
     const d = rt.takeDirty();
     try testing.expectEqual(0b1_0001, d.layout);
     try testing.expectEqual(0b1_1111, d.paint);

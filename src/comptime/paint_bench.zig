@@ -50,7 +50,7 @@ fn run(io: std.Io, w: *std.Io.Writer, buf: []align(64) u8, comptime spec: Spec, 
     std.mem.doNotOptimizeAway(&viewport);
     push(&tree, spec, 0);
     ui.layout.run(&tree, &tx, viewport);
-    L.run(&scratch, &ram, viewport);
+    L.run(&scratch, &ram, viewport, .{});
     var order = P.order;
     const layers: ui.overlay.Layers = .{ .c = .{ .own = &.{}, .layer = &.{}, .order = &order } };
     ui.paint.emitLayered(&tree, &tx, &cu, "", &layers, &runtime);

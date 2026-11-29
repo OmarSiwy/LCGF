@@ -60,6 +60,6 @@ const page = s.col(.{ .size = .{ .fill, .fill } }, .{
 var host: w.ComptimeUi(Host, page, th_default) = .{};
 
 fn buildMixed(f: *ui.Frame, th: *const ui.Theme) void {
-    _ = host.frame(f.in);
+    _ = host.frame(f.in, .{});
     build(f, th);
 }

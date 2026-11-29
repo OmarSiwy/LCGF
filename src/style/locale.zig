@@ -129,17 +129,6 @@ fn append(out: ?[]u8, count: *usize, value: []const u8) NumberError!void {
     count.* = limit;
 }
 
-pub const Presentation = struct { directions: ?*rtl.Rtl = null, rounding: rounding.Options = .{} };
-pub const LayoutError = error{ NoSpace, InvalidScale };
-pub fn validateDirections(directions: *const rtl.Rtl, nodes: usize) error{NoSpace}!void {
-    inline for (@typeInfo(rtl.Rtl.Columns).@"struct".field_names) |field| if (@field(directions.c, field).len < nodes) return error.NoSpace;
-}
-pub fn beforeLayout(tree: *const @import("../core/tree.zig").Tree, directions: *rtl.Rtl) error{NoSpace}!void {
-    try validateDirections(directions, tree.len);
-    rtl.direction(tree, directions);
-    // startEnd writes physical padding; the tree is mutable in the caller's layout stage.
-}
-
 test "locale numeric data maps exact integers groups digits and decimal punctuation" {
     const arabic: Numbers = .{ .digits = .{ "٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩" }, .decimal = "٫", .group = "٬", .minus = "−" };
     var out: [128]u8 = undefined;
@@ -224,7 +213,9 @@ test "runtime and comptime locale layout mirror boxes while Tab keeps source rea
             .directions = &rt_directions,
             .rounding = rounding.Options{ .scale = 1.25 },
         });
-        const comptime_output = try Saved.ui.frameWithPresentation(&input, &.{}, .{ .directions = &ct_directions, .rounding = .{ .scale = 1.25 } });
+        const grid = rounding.Options{ .scale = 1.25 };
+        const with = .{ .directions = &ct_directions, .rounding = grid };
+        const comptime_output = try Saved.ui.frame(&input, with);
         try std.testing.expect(base.sameDraw(runtime.draw, comptime_output.draw));
         const first = runtime.tree.find(.from("first"));
         const second = runtime.tree.find(.from("second"));

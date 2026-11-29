@@ -268,8 +268,8 @@ For physical RTL layout, populate a caller-owned `Rtl` side table while building
 `f.end(.{ .directions = &directions, .rounding = grid })`, optionally with a stack font in
 `text`. The frame sequences direction
 and logical padding, ordinary arrangement, physical mirroring, then finalization with the
-requested pixel rounding. `ComptimeUi.frameWithPresentation` accepts the same direction and
-rounding data. The source node order, semantics order and keyboard reading order remain
+requested pixel rounding. `ComptimeUi.frame` takes the same `.directions` and `.rounding`
+options. The source node order, semantics order and keyboard reading order remain
 unchanged. Direction storage must cover every built tree row.
 
 ## Paragraph authoring

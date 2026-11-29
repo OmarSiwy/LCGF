@@ -676,8 +676,8 @@ test "ct.textfield, ct.search, ct.textarea: a literal placeholder draws as the s
         var b: base.ComptimeUi(Bound, bound, th) = .{};
     };
     const in: Input = .{ .viewport = .{ 320, 200 } };
-    const x = S.a.frame(&in);
-    const y = S.b.frame(&in);
+    const x = S.a.frame(&in, .{});
+    const y = S.b.frame(&in, .{});
     try testing.expect(base.sameDraw(x.draw, y.draw));
     try testing.expect(std.mem.count(u8, x.draw.strings, "Your name") == 3);
 }
