@@ -684,7 +684,7 @@ const restyled = struct {
         pub fn build(app: *App, f: *Frame) void {
             _ = f.open(.none, .{});
             _ = f.open(.none, E.toolbar_style);
-            _ = @import("button.zig").buttonFace(f, &th, .from("edit"), "Edit", text, trigger_face);
+            _ = @import("button.zig").buttonFace(f, &th, .from("edit"), "Edit", trigger_face, text);
             f.close();
             _ = showFace(f, &th, .from("edit"), edit, &app.menu, &CtPage.texts, face, text);
             f.close();

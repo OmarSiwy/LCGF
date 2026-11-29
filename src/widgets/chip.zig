@@ -65,8 +65,23 @@ pub fn removeStyle(th: *const Theme, r: Response) Style {
 /// `clicked` asks the application to remove the chip, set when the button fires as any
 /// button does (`button.activated`: a click, or Enter or Space while it has focus).
 pub fn chip(f: *Frame, th: *const Theme, id: Id, str: []const u8, remove: ?[]const u8) Response {
-    _ = f.open(.none, chipStyle(th));
-    _ = label_zig.label(f, th, str);
+    return chipFace(f, th, id, str, remove, chipStyle(th), label_zig.labelText(th));
+}
+
+/// `chip` with the pill laid out by `face` instead of `chipStyle(th)` and both captions drawn
+/// in `text` instead of the theme's label text; the remove button keeps `removeStyle`.
+// tidy: allow(too-many-parameters) the theme function's parameters, then the face and text style
+pub fn chipFace(
+    f: *Frame,
+    th: *const Theme,
+    id: Id,
+    str: []const u8,
+    remove: ?[]const u8,
+    face: Style,
+    text: types.TextStyle,
+) Response {
+    _ = f.open(.none, face);
+    _ = f.textStyled(str, text, label_zig.labelStyle(th));
     var r: Response = .{};
     if (remove) |caption| {
         const b = f.open(removeId(id), removeStyle(th, .{}));
@@ -74,7 +89,7 @@ pub fn chip(f: *Frame, th: *const Theme, id: Id, str: []const u8, remove: ?[]con
         r.clicked = button_zig.activated(r.clicked, r.focused, f.in);
         f.setFill(b, button_zig.buttonFill(th, r));
         f.setCursor(.pointer, r.hovered);
-        _ = label_zig.label(f, th, caption);
+        _ = f.textStyled(caption, text, label_zig.labelStyle(th));
         f.close();
     }
     f.close();

@@ -119,7 +119,7 @@ Document layout is explicit: the caller owns items, page/column geometry, break 
 
 Cursor styling includes inherited cursor values, an explicit default reset, platform mappings and fallback reporting. Custom cursor images use an ordinary final texture quad plus explicit hotspot and old/new damage. The host hides the hardware cursor and retains pointer updates; the cursor does not become an input or accessibility node.
 
-`scroll_area` combines two-axis geometry, wheel/keyboard/thumb/track/arrow behavior and semantic scrollbar parts. The policy module exposes gutter/overlay/RTL placement, nested reveal, scroll padding, content anchoring, chaining/overscroll, snap choices and fixed/sticky constraints. Applications choose momentum and smooth-scroll scheduling explicitly.
+`widgets_scroll` (`openArea`) combines two-axis geometry, wheel/keyboard/thumb/track/arrow behavior and semantic scrollbar parts. The policy module exposes gutter/overlay/RTL placement, nested reveal, scroll padding, content anchoring, chaining/overscroll, snap choices and fixed/sticky constraints. Applications choose momentum and smooth-scroll scheduling explicitly.
 
 Motion includes spring/tween conveniences and explicit playback/track operations: curves, steps, sampled easing, delay/rate/direction/iterations/fill, pause/seek/cancel/finish, typed property invalidation, color interpolation, size/position FLIP, motion paths and compatible morphing. Reduced-motion and hidden-subtree decisions are inputs. Completion is returned as data.
 

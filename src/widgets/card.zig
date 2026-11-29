@@ -3,7 +3,7 @@
 //! node with the title as its first child, then the caller's children. Written against the
 //! public API of tiers 0 and 1 (src/widgets/base.zig has the recipe).
 //!
-//! Runtime: `card.open(f, th, .card, "Render")`, the children, then `f.close()`.
+//! Runtime: `card.open(f, th, .card, "Render")`, the children, then `card.close(f)`.
 //! Comptime: `card.ct.card(th, .card, .title, .{ ...children })`, `title` a string field of
 //! the state struct.
 
@@ -27,11 +27,28 @@ pub const Variant = enum(u1) { card, group_box };
 // ---- spec ---------------------------------------------------------------------------------
 
 /// Starts a card or group box titled `title` and returns its node. Everything built until the
-/// matching `f.close()` is inside it, below the title.
+/// matching `close` is inside it, below the title: close with `card.close`.
 pub fn open(f: *Frame, th: *const Theme, variant: Variant, title: []const u8) Node {
-    const n = f.open(.none, style(th, variant));
-    _ = label_zig.label(f, th, title);
+    return openFace(f, th, title, style(th, variant), label_zig.labelText(th));
+}
+
+/// `open` with the container laid out by `face` instead of `style(th, variant)` and the title
+/// drawn in `text` instead of the theme's label text. Close with `card.close`.
+pub fn openFace(
+    f: *Frame,
+    th: *const Theme,
+    title: []const u8,
+    face: Style,
+    text: types.TextStyle,
+) Node {
+    const n = f.open(.none, face);
+    _ = f.textStyled(title, text, label_zig.labelStyle(th));
     return n;
+}
+
+/// Ends the card or group box that `open` started, with everything built since inside it.
+pub fn close(f: *Frame) void {
+    f.close();
 }
 
 /// The node of a card or group box: a column, padded, its children spaced by the theme's gap.
@@ -84,8 +101,8 @@ pub fn Page(comptime th: Theme) type {
                 _ = button_zig.button(f, &th, .from("go"), "Go");
                 _ = open(f, &th, .group_box, "Options");
                 _ = checkbox_zig.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
-                f.close();
-                f.close();
+                close(f);
+                close(f);
             }
         };
         pub const State = struct {

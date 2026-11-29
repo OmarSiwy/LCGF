@@ -469,9 +469,9 @@ const RolesApp = struct {
         _ = lcgf.widgets_breadcrumb.trail(f, &th, &.{.from("home")}, &.{ "Home", "Here" });
         _ = lcgf.widgets_toggle.toggle(f, &th, .from("bold"), &app.bold, "B");
         _ = f.open(.none, .{ .size = .{ .fill, .px(60) } });
-        lcgf.widgets_scroll.open(f, &th, .from("view"), &app.offset);
+        const scroll = lcgf.widgets_scroll.open(f, &th, .from("view"), &app.offset);
         _ = label_zig.label(f, &th, "Line");
-        lcgf.widgets_scroll.close(f, &th, .from("view"), app.offset);
+        lcgf.widgets_scroll.close(f, scroll);
         f.close();
         _ = lcgf.widgets_statusbar.bar(f, &th, &.{"Ready"});
         f.close();

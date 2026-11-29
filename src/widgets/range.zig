@@ -136,6 +136,23 @@ pub fn semantics(t: *const Tree, s: *a11y.Semantics, id: Id, value: [2]f32, lo: 
 /// the right. A press grabs the nearer thumb (the half of the track it is in), which then
 /// follows the pointer across the whole track; a focused thumb moves by the slider's keys.
 pub fn range(f: *Frame, th: *const Theme, id: Id, value: *[2]f32, lo: f32, hi: f32) Response {
+    return rangeFace(f, th, id, value, lo, hi, trackStyle(th));
+}
+
+/// `range` with its track laid out by `face` instead of `trackStyle(th)`, as `spec.styled`
+/// restyles `ct.range`; the thumbs are the theme's.
+// tidy: allow(too-many-parameters) `range`'s six and the face, as `slider.sliderFace` takes them
+pub fn rangeFace(
+    f: *Frame,
+    th: *const Theme,
+    id: Id,
+    value: *[2]f32,
+    lo: f32,
+    hi: f32,
+    face: Style,
+) Response {
+    std.debug.assert(!std.math.isNan(lo));
+    std.debug.assert(!std.math.isNan(hi));
     // The thumbs' widths follow the values, so input is read before they are built:
     // `Interaction.response` is what `Frame.interact` returns for the same id this frame.
     const rect = f.lastRect(id);
@@ -144,7 +161,7 @@ pub fn range(f: *Frame, th: *const Theme, id: Id, value: *[2]f32, lo: f32, hi: f
         const r = f.ctx.inter.response(thumbId(id, @intCast(i)));
         value.* = step(value.*, @intCast(i), r.held, along, r.focused, lo, hi, f.in);
     }
-    const track = f.open(id, trackStyle(th));
+    const track = f.open(id, face);
     const p = parts(th, base.fraction(value[0], lo, hi), base.fraction(value[1], lo, hi));
     var all: u8 = 0;
     for (0..2) |i| {

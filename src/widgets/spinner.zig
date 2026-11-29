@@ -113,10 +113,16 @@ pub fn setName(s: *a11y.Semantics, node: u32, label: u32) void {
 
 /// A spinner, turning while `busy`. `id` names its timer, not a widget: it takes no input.
 pub fn spinner(f: *Frame, th: *const Theme, id: Id, busy: bool) Node {
+    return spinnerFace(f, th, id, busy, spinnerStyle(th));
+}
+
+/// `spinner` with its row laid out by `face` instead of `spinnerStyle(th)`; the dots are the
+/// theme's.
+pub fn spinnerFace(f: *Frame, th: *const Theme, id: Id, busy: bool, face: Style) Node {
     // Wakes the host for the next step while busy; the frame drawn then reads the time.
     if (busy) _ = f.timer(id, 1.0 / @as(f32, steps_per_second), .repeat);
     const head = phase(f.in.time);
-    var s = spinnerStyle(th);
+    var s = face;
     s.value = spinnerValue(busy);
     const node = f.open(.none, s);
     for (0..dots) |k| _ = f.leaf(.none, dotStyle(th, @intCast(k), head, busy));

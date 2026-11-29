@@ -108,7 +108,8 @@ pub fn checkbox(f: *Frame, th: *const Theme, id: Id, value: anytype, str: []cons
 }
 
 /// `checkbox` with its row laid out by `face` instead of `checkboxStyle(th)`, as
-/// `spec.styled` restyles `ct.checkbox`.
+/// `spec.styled` restyles `ct.checkbox`. Only the row is restyled: the box follows
+/// `boxFills(th)`.
 pub fn checkboxFace(f: *Frame, th: *const Theme, id: Id, value: anytype, str: []const u8, face: Style) Response {
     const row = f.open(id, face);
     var r = f.interact(row, .button);

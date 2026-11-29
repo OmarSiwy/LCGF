@@ -295,6 +295,27 @@ pub fn setStates(s: *a11y.Semantics, r: Rows, row: u32, col: u32) void {
 /// its state and `order_buf` (one entry per row) the caller's scratch for the sort order.
 /// Returns the body's response.
 pub fn table(f: *Frame, th: *const Theme, id: Id, comptime cols: usize, headers: []const []const u8, cells: []const []const u8, st: *State(cols), order_buf: []u32) Response {
+    const text = label_zig.labelText(th);
+    return tableFace(f, th, id, cols, headers, cells, st, order_buf, tableStyle(th), text);
+}
+
+/// `table` with the outer box laid out by `face` instead of `tableStyle(th)` and the headers
+/// and cells drawn in `text` instead of the theme's label text; the header, handle, row and
+/// cell styles are the theme's.
+// tidy: allow(too-many-parameters) the theme function's parameters, then the face and text style
+pub fn tableFace(
+    f: *Frame,
+    th: *const Theme,
+    id: Id,
+    comptime cols: usize,
+    headers: []const []const u8,
+    cells: []const []const u8,
+    st: *State(cols),
+    order_buf: []u32,
+    face: Style,
+    text: types.TextStyle,
+) Response {
+    std.debug.assert(headers.len == cols);
     const rows: u32 = @intCast(cells.len / cols);
     // Input first: it moves widths and the sort the rows below show. Responses come from last
     // frame's interaction; `interact` marks the nodes and reports the same responses.
@@ -310,7 +331,7 @@ pub fn table(f: *Frame, th: *const Theme, id: Id, comptime cols: usize, headers:
     update(st, th, rows, &hr, &gr, &x0, br, f.lastRect(id), f.in);
     order(cells, cols, st.sort, st.descending, order_buf[0..rows]);
 
-    const box = f.open(.none, tableStyle(th));
+    const box = f.open(.none, face);
     _ = f.open(.none, headerRowStyle(th));
     for (headers, 0..) |s, k| {
         var hs = headerStyle(th, st.widths[k]);
@@ -318,7 +339,7 @@ pub fn table(f: *Frame, th: *const Theme, id: Id, comptime cols: usize, headers:
         hs.value = sortValue(st.sort == k, st.descending);
         const h = f.open(headerId(id, k), hs);
         _ = f.interact(h, .button);
-        _ = label_zig.label(f, th, s);
+        _ = f.textStyled(s, text, label_zig.labelStyle(th));
         _ = f.leaf(.none, markStyle(th, st.widths[k], st.sort == k, st.descending));
         var gs = handleStyle(th, st.widths[k], gr[k]);
         gs.value = st.widths[k];
@@ -336,7 +357,7 @@ pub fn table(f: *Frame, th: *const Theme, id: Id, comptime cols: usize, headers:
         _ = f.open(.none, rowStyle(th));
         for (0..cols) |k| {
             _ = f.open(.none, cellStyle(th, st.widths[k], st.row == i and st.col == k, r.focused));
-            _ = label_zig.label(f, th, cells[data_row * cols + k]);
+            _ = f.textStyled(cells[data_row * cols + k], text, label_zig.labelStyle(th));
             f.close();
         }
         f.close();

@@ -77,8 +77,13 @@ pub fn window(th: *const Theme, count: u32, visible: u32, scroll: f32) Window {
 /// The list box's look (`list.listStyle`), `visible` rows tall, clipped, scrolled by the part
 /// of `scroll` that the first built row does not take up.
 pub fn vlistStyle(th: *const Theme, visible: u32, scroll: f32) Style {
+    return windowed(th, list_zig.listStyle(th), visible, scroll);
+}
+
+/// `face` made `visible` rows tall, clipped and scrolled as `vlistStyle` does.
+pub fn windowed(th: *const Theme, face: Style, visible: u32, scroll: f32) Style {
     const h = list_zig.rowHeight(th);
-    var s = list_zig.listStyle(th);
+    var s = face;
     s.size[1] = .px(@as(f32, @floatFromInt(visible)) * h + 2 * list_zig.inset(th));
     s.clip = true;
     s.scroll = .{ 0, @max(scroll, 0) - @floor(@max(scroll, 0) / h) * h };
@@ -141,12 +146,32 @@ pub fn setRoles(t: *Tree, box: u32, first_row: u32, len: u32) void {
 /// A virtual list of `options` showing `visible` rows: as `list.list`, plus the wheel scrolls
 /// it, and only the rows on screen are built.
 pub fn vlist(f: *Frame, th: *const Theme, id: Id, options: []const []const u8, visible: u32, selected: *u32, scroll: *f32) Response {
+    const face = list_zig.listStyle(th);
+    return vlistFace(f, th, id, options, visible, selected, scroll, face, label_zig.labelText(th));
+}
+
+/// `vlist` with the list box laid out by `face` instead of `list.listStyle(th)` (made
+/// `visible` rows tall by `windowed`) and the options drawn in `text` instead of the theme's
+/// label text; the option rows keep `list.optionStyle`.
+// tidy: allow(too-many-parameters) the theme function's parameters, then the face and text style
+pub fn vlistFace(
+    f: *Frame,
+    th: *const Theme,
+    id: Id,
+    options: []const []const u8,
+    visible: u32,
+    selected: *u32,
+    scroll: *f32,
+    face: Style,
+    text: types.TextStyle,
+) Response {
+    std.debug.assert(!std.math.isNan(scroll.*));
     const n: u32 = @intCast(options.len);
     const top = f.lastRect(id).y0;
     // The input moves the scroll the style shows, so the response is read before the list is
     // opened; `interact` then marks it and reports the same response.
     update(th, f.ctx.inter.response(id), top, options, visible, selected, scroll, f.in);
-    var s = vlistStyle(th, visible, scroll.*);
+    var s = windowed(th, face, visible, scroll.*);
     s.border_color = list_zig.listBorder(th, f.ctx.inter.response(id).focused);
     const box = f.open(id, s);
     const r = f.interact(box, .button);
@@ -157,7 +182,7 @@ pub fn vlist(f: *Frame, th: *const Theme, id: Id, options: []const []const u8, v
     for (win.first..win.first + win.len) |k| {
         const row = f.open(.none, list_zig.optionStyle(th));
         f.setFill(row, list_zig.optionFill(th, r.hovered and under == k, selected.* == k));
-        _ = label_zig.label(f, th, options[k]);
+        _ = f.textStyled(options[k], text, label_zig.labelStyle(th));
         f.close();
     }
     f.close();

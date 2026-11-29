@@ -624,7 +624,7 @@ Profile boundaries:
 
 Native visible/clip geometry remains separate from a measured scroll viewport; both-axis auto/always presentation uses real extents, clipping and input.
 
-Implementation: [src/core/types.zig](../../src/core/types.zig), [src/layout/scroll.zig](../../src/layout/scroll.zig), [src/widgets/scroll_area.zig](../../src/widgets/scroll_area.zig), [src/layout/scroll_policy.zig](../../src/layout/scroll_policy.zig).
+Implementation: [src/core/types.zig](../../src/core/types.zig), [src/layout/scroll.zig](../../src/layout/scroll.zig), [src/widgets/scroll.zig](../../src/widgets/scroll.zig), [src/layout/scroll_policy.zig](../../src/layout/scroll_policy.zig).
 
 Evidence:
 
@@ -1471,7 +1471,7 @@ Profile boundaries:
 
 Actual two-axis viewport emits styled track/thumb/corner/optional arrow parts and semantics, with hover/drag/input behavior and minimum thumb geometry.
 
-Implementation: [src/widgets/scroll_area.zig](../../src/widgets/scroll_area.zig), [src/layout/scroll_policy.zig](../../src/layout/scroll_policy.zig).
+Implementation: [src/widgets/scroll.zig](../../src/widgets/scroll.zig), [src/layout/scroll_policy.zig](../../src/layout/scroll_policy.zig).
 
 Evidence:
 
@@ -1489,7 +1489,7 @@ Profile boundaries:
 
 Overlay/classic/stable/both-edge gutters converge on a two-axis viewport, with configurable sides, RTL placement, thickness and corners.
 
-Implementation: [src/widgets/scroll_area.zig](../../src/widgets/scroll_area.zig), [src/layout/scroll_policy.zig](../../src/layout/scroll_policy.zig).
+Implementation: [src/widgets/scroll.zig](../../src/widgets/scroll.zig), [src/layout/scroll_policy.zig](../../src/layout/scroll_policy.zig).
 
 Evidence:
 
@@ -1507,7 +1507,7 @@ Profile boundaries:
 
 Scroll consumption reports remainder for chaining, enforces axis/overscroll policy, chooses snap positions/stops, and composes with the existing caller-stepped scroll motion helpers.
 
-Implementation: [src/layout/scroll_policy.zig](../../src/layout/scroll_policy.zig), [src/layout/scroll.zig](../../src/layout/scroll.zig), [src/widgets/scroll_area.zig](../../src/widgets/scroll_area.zig).
+Implementation: [src/layout/scroll_policy.zig](../../src/layout/scroll_policy.zig), [src/layout/scroll.zig](../../src/layout/scroll.zig), [src/widgets/scroll.zig](../../src/widgets/scroll.zig).
 
 Evidence:
 

@@ -19,6 +19,11 @@
 
 ### Changed
 
+- Sibling widgets share one shape: `button.buttonFace` takes the face, then the text style, and `breadcrumb.trailFace`, `card.openFace`, `chip.chipFace`, `colorpicker.colorpickerFace`, `range.rangeFace`, `spinner.spinnerFace`, `table.tableFace` and `vlist.vlistFace` take the styles the theme's functions hard-coded, so each `xStyle(th)` helper is a real degree of freedom. `ct.buttonFace` replaces `ct.buttonStyled`.
+- Containers open and close the same way: `card.close` ends what `card.open` started, and `widgets_scroll.close` takes the handle `open` or `openArea` returned.
+- `widgets_base.disabled(f, th, off)` opens a group whose widgets take no input while `off`, are drawn at `Theme.disabled_opacity` (new, 0.45) and, with `widgets_base.disabledState` on the group's node, report `disabled` to assistive technology.
+- `lcgf.widgets_scroll` holds both scroll areas: the one-axis `open` over last frame's measured content, and the two-axis `openArea` and `openAreaFace` over a given extent (formerly `scroll_area.open` and `openFace`), with `State`, `Behavior`, `Appearance` and `ct.scrollArea`.
+- `kit` `SliderOptions` is `{ lo, hi }`, like `slider(.., lo, hi)`. The form example builds its fields with `widgets_textfield.textfield` and `widgets_number.number`.
 - Flex line tables hold every line a tree can make (`2 * nodes - 1`); nested wrapping rows no longer write past them. `Flex` takes 28 more bytes per node of capacity (seven line columns).
 - Grids: an auto item spanning more columns than a repeat grid has marks only the cells it takes; an item placed after the tree filled up is left out; a subgrid declared when the grid tables are full is an overflow, not a panic; flex shrink and baselines after a grid are those of the same page without it.
 - `levels` carves one more row at one lane; CI tests one lane (`lanes-1`).
@@ -78,6 +83,7 @@
 ### Removed
 
 - `popover.ComptimePage` and the generators built for it (`Popover`, `Menu`, `Select`, `MenuBar`, `Dialog`, `Modal`, `ModalFill`, `Tooltip`, `Toast`, `Combobox`, `ContextMenu`, `Datepicker`): the `ct.*` forms in a `ComptimeUi` page replace them. The recipe overlays' `ct.Menu`, `ct.Popover`, `ct.Tooltip` and `ct.Toast` hooks run on a page private to `recipe_overlays.zig`.
+- `button.buttonStyled` and `ct.buttonStyled` (`buttonFace` takes the face, then the text style); `lcgf.scroll_area` (merged into `lcgf.widgets_scroll`).
 - `widgets_base.label`, `button`, `checkbox` and `slider` and their `ct` forms (and `ct.custom`): the same-named functions of `widgets_label`, `widgets_button`, `widgets_checkbox` and `widgets_slider` replace them, and unlike them take the keyboard. `widgets_base`'s look helpers (`labelText`, `buttonStyle`, ...) are private; use the production modules'. `keys.activations`. The test modules exported as `lcgf.widgets_check`, `lcgf.theme_tests`, `lcgf.image_tests`, `lcgf.text_edit_tests` and `lcgf.fallback_tests`, and `theme.recipes.tests` and `extra_tests`: they are still compiled and run by `zig build test`.
 - Runtime frame finishing overloads. Replace `end(font)`, `layoutWith`, `arrangeWith` and
   `finish()` with `end`, `layout`, `arrange` and `finish` taking options (default `.{}`).

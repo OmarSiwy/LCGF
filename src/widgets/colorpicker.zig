@@ -226,6 +226,12 @@ pub fn setName(s: *a11y.Semantics, group: u32, label: u32) void {
 
 /// A colour picker for `color`. Returns the area's response.
 pub fn colorpicker(f: *Frame, th: *const Theme, id: Id, color: *Hsva) Response {
+    return colorpickerFace(f, th, id, color, pickerStyle(th));
+}
+
+/// `colorpicker` with the group laid out by `face` instead of `pickerStyle(th)`; the area and
+/// the tracks keep the theme's.
+pub fn colorpickerFace(f: *Frame, th: *const Theme, id: Id, color: *Hsva, face: Style) Response {
     // Input first: it moves the marker and thumbs the rows below show. Responses come from last
     // frame's interaction; `interact` marks the parts and reports the same responses.
     var r: [3]Response = undefined;
@@ -237,7 +243,7 @@ pub fn colorpicker(f: *Frame, th: *const Theme, id: Id, color: *Hsva) Response {
     color.* = update(color.*, r, rects, f.in);
     const c = color.*;
     const vals = values(c);
-    var g = pickerStyle(th);
+    var g = face;
     g.value = groupValue(c);
     _ = f.open(.none, g);
     var a = areaStyle(th, c);

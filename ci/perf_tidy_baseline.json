@@ -1777,16 +1777,11 @@
  },
  "src/widgets/scroll.zig": {
   "bool-parameters": 1,
-  "line-too-long": 20,
-  "missing-assertion": 1,
-  "too-many-parameters": 1
- },
- "src/widgets/scroll_area.zig": {
   "large-generic-function": 1,
-  "line-too-long": 43,
-  "missing-assertion": 7,
+  "line-too-long": 63,
+  "missing-assertion": 8,
   "swallowed-error": 2,
-  "too-many-parameters": 3
+  "too-many-parameters": 4
  },
  "src/widgets/search.zig": {
   "large-generic-function": 1,

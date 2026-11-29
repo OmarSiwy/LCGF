@@ -33,8 +33,15 @@ const Tree = @import("../core/tree.zig").Tree;
 /// a divider, then the current page `titles[n-1]`. Returns the index of the link activated
 /// this frame, or `none`.
 pub fn trail(f: *Frame, th: *const Theme, ids: []const Id, titles: []const []const u8) u32 {
+    return trailFace(f, th, ids, titles, navStyle(th), currentText(th));
+}
+
+/// `trail` with the row laid out by `face` instead of `navStyle(th)` and the current page's
+/// title drawn in `text` instead of `currentText(th)`; the links keep `linkStyle` and
+/// `link_zig.linkText`.
+pub fn trailFace(f: *Frame, th: *const Theme, ids: []const Id, titles: []const []const u8, face: Style, text: TextStyle) u32 {
     std.debug.assert(ids.len + 1 == titles.len);
-    const nav = f.open(.none, navStyle(th));
+    const nav = f.open(.none, face);
     f.tree().c.role[nav.ix()] = role.nav;
     var clicked: u32 = none;
     var focused: u32 = none;
@@ -50,7 +57,7 @@ pub fn trail(f: *Frame, th: *const Theme, ids: []const Id, titles: []const []con
         f.close();
         _ = f.leaf(.none, dividerStyle(th));
     }
-    _ = f.textStyled(titles[ids.len], currentText(th), textStyle());
+    _ = f.textStyled(titles[ids.len], text, textStyle());
     f.close();
     return follow(clicked, focused, f.in);
 }

@@ -121,6 +121,8 @@ pub const Theme = extern struct {
     pad: f32 = 8,
     /// Space between a checkbox's box and its caption.
     gap: f32 = 6,
+    /// Opacity of a disabled group, `base.disabled`.
+    disabled_opacity: f32 = 0.45,
 
     /// The default tokens.
     pub const default: Theme = .{};
@@ -155,6 +157,23 @@ pub inline fn unit(x: f32) f32 {
 /// response do not move it.
 pub inline fn stateIndex(r: Response) u2 {
     return @as(u2, @intFromBool(r.hovered)) | (@as(u2, @intFromBool(r.held)) << 1);
+}
+
+/// Opens a group whose widgets take no input while `off`, are drawn at `th.disabled_opacity`,
+/// and are disabled to assistive technology (`disabledState`, which `a11y.states` passes down
+/// to descendants). Build the widgets inside, then `f.close()`. A group that is not `off` lays
+/// out, paints and reacts as if it were not there. Its children lay out in a column, the
+/// default `Style.dir`, with no padding, gap or fill of their own.
+pub fn disabled(f: *Frame, th: *const Theme, off: bool) Node {
+    return f.open(.none, .{ .participation = .{ .hit = !off }, .opacity = simd.selF(off, th.disabled_opacity, 1) });
+}
+
+/// Marks the group `disabled` opened, at `group`, `a11y.State.disabled` when `off` (as
+/// `disabled` was given), in the caller's semantic columns; run it before `a11y.states`.
+/// `Frame` holds no semantic columns, so the application calls it with the node `disabled`
+/// returned. Nothing changes when not `off`.
+pub fn disabledState(s: *a11y.Semantics, group: Node, off: bool) void {
+    s.c.state[group.ix()] |= a11y.State.bitsOf(.{ .disabled = off });
 }
 
 /// Why `State`'s field `name` cannot be bound by a `widget` that needs a `T`, or null when it
@@ -1710,6 +1729,67 @@ test "button: hover and hold pick the fill by table index; click on release over
     try testing.expect(app.clicked);
     try testing.expectEqual(theme.control_hot.bitsOf(), fill(out, row));
     try testing.expectEqual(@backingInt(types.Role.button), out.tree.c.role[row]);
+}
+
+/// The `disabled` test's page: a button in a row, inside a `disabled` group or not.
+const Probe = struct {
+    /// What the group is given: no group at all, or one that is `off` or not.
+    const Group = enum { none, on, off };
+    clicked: bool = false,
+    group: Node = undefined,
+    kind: Group = .none,
+    fn build(p: *Probe, f: *Frame) void {
+        _ = f.open(.none, .{ .dir = .x, .pad = @splat(8) });
+        if (p.kind != .none) p.group = disabled(f, &theme, p.kind == .off);
+        p.clicked = button_zig.button(f, &theme, .from("go"), "Go").clicked;
+        if (p.kind != .none) f.close();
+        f.close();
+    }
+    /// Builds, then presses and releases the pointer over the button; returns the last frame.
+    fn press(p: *Probe, ctx: *context.Context, kind: Group) !context.Output {
+        p.kind = kind;
+        var in: Input = .{ .viewport = .{ 400, 100 } };
+        var f = ctx.begin(&in);
+        p.build(&f);
+        var out = f.end(.{});
+        in.pointer = center(out.tree.rect(out.tree.find(.from("go"))));
+        for ([_]bool{ false, true, false }) |down| {
+            in.buttons.left = down;
+            f = ctx.begin(&in);
+            p.build(&f);
+            out = f.end(.{});
+        }
+        return out;
+    }
+};
+
+test "disabled: a group's widgets take no input, are drawn dimmed and report disabled" {
+    const geometry = @import("../draw/geometry.zig");
+    var ctx = try context.Context.init(&rt_buffer, Default.page_limits);
+    var p: Probe = .{};
+    var out = try p.press(&ctx, .off);
+    var go = out.tree.find(.from("go"));
+    try testing.expect(!p.clicked);
+    try testing.expectApproxEqAbs(theme.disabled_opacity, geometry.nodeAlpha(out.tree, go), 1e-6);
+    var buf: [1 << 14]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &buf };
+    var s = a11y.Semantics.init(&carver, Default.page_limits.nodes);
+    s.clear();
+    disabledState(&s, p.group, true);
+    a11y.states(out.tree, &s);
+    try testing.expect(@as(a11y.State, @bitCast(s.c.state[go])).disabled);
+    // Not `off`: the button reacts, is drawn as it is without the group, and reports nothing.
+    out = try p.press(&ctx, .on);
+    go = out.tree.find(.from("go"));
+    try testing.expect(p.clicked);
+    const grouped_fill = out.tree.c.look[go].fill;
+    try testing.expectEqual(@as(f32, 1), geometry.nodeAlpha(out.tree, go));
+    s.clear();
+    disabledState(&s, p.group, false);
+    a11y.states(out.tree, &s);
+    try testing.expect(!@as(a11y.State, @bitCast(s.c.state[go])).disabled);
+    out = try p.press(&ctx, .none);
+    try testing.expectEqual(grouped_fill, out.tree.c.look[out.tree.find(.from("go"))].fill);
 }
 
 test "ComptimeUi.semantics: a named node's accessible name reaches the a11y export" {

@@ -5,7 +5,7 @@
 //!
 //!     const ui = kit.on(f, &app.theme);
 //!     if (ui.button(.save, .{ .label = "Save" }).clicked) save();
-//!     _ = ui.slider(.gain, &app.gain, .{ .min = 0, .max = 4 });
+//!     _ = ui.slider(.gain, &app.gain, .{ .lo = 0, .hi = 4 });
 //!     _ = ui.text("Gain {d:.1} dB", .{app.gain});
 //!
 //! An id is an enum literal (hashed while compiling, as `Id.from`) or an `Id` for one made at
@@ -55,11 +55,11 @@ pub const Kit = struct {
         return checkbox_zig.checkbox(ui.f, ui.theme, idOf(id), value, o.label);
     }
 
-    pub const SliderOptions = struct { min: f32 = 0, max: f32 = 1 };
+    pub const SliderOptions = struct { lo: f32 = 0, hi: f32 = 1 };
 
-    /// A slider over `value`, from `min` at the left end to `max` at the right.
+    /// A slider over `value`, from `lo` at the left end to `hi` at the right.
     pub fn slider(ui: Kit, id: anytype, value: *f32, o: SliderOptions) Response {
-        return slider_zig.slider(ui.f, ui.theme, idOf(id), value, o.min, o.max);
+        return slider_zig.slider(ui.f, ui.theme, idOf(id), value, o.lo, o.hi);
     }
 
     pub const TextfieldOptions = struct { hint: []const u8 = "" };
@@ -102,7 +102,7 @@ const KitApp = struct {
             const ui = on(f, th);
             _ = ui.button(.save, .{ .label = "Save" });
             _ = ui.checkbox(.loud, &app.loud, .{ .label = "Loud" });
-            _ = ui.slider(.gain, &app.gain, .{ .min = 0, .max = 4 });
+            _ = ui.slider(.gain, &app.gain, .{ .lo = 0, .hi = 4 });
             _ = ui.text("Gain {d:.1}", .{app.gain});
         } else {
             _ = button_zig.button(f, th, .from("save"), "Save");

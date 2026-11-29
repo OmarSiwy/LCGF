@@ -77,7 +77,7 @@ const Mixer = struct {
         const sig = &f.ctx.signals;
         const ui = lcgf.widgets.on(f, &app.theme);
         if (ui.button(.add, .{ .label = "Add" }).clicked) app.count.set(sig, app.count.get() + 1);
-        _ = ui.slider(.gain, &app.gain, .{ .min = 0, .max = 4 });
+        _ = ui.slider(.gain, &app.gain, .{ .lo = 0, .hi = 4 });
         const twice = app.doubled.update(sig, &.{app.count.signal}, double, .{app.count.get()});
         _ = ui.text("{d} added, {d} doubled, gain {d:.1}", .{ app.count.get(), twice, app.gain });
         // Any value made of numbers moves on springs, one per number.

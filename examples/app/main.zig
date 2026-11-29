@@ -30,7 +30,7 @@ const App = struct {
         _ = ui.label("Hello, window");
         if (ui.button(.wave, .{ .label = "Wave" }).clicked) app.waves += 1;
         _ = ui.text("Waved {d} times", .{app.waves});
-        _ = ui.slider(.volume, &app.volume, .{ .min = 0, .max = 1 });
+        _ = ui.slider(.volume, &app.volume, .{ .lo = 0, .hi = 1 });
         // A colour on springs: it eases to the next one after each wave.
         const target: lcgf.types.Color = if (app.waves % 2 == 0) .rgb(90, 140, 255) else .rgb(255, 140, 90);
         app.glow = f.animate(.from("glow"), target, .{});
