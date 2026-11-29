@@ -47,9 +47,11 @@ pub fn labelStyle(th: *const Theme) Style {
 
 // ---- runtime front end ----------------------------------------------------------------------
 
-/// A text leaf showing `str`. The bytes are copied, so `str` may be a temporary.
+/// A text leaf showing `str`. The bytes are copied, so `str` may be a temporary. Its row is
+/// `labelStyle(th)`, which `Frame.text` pushes from a prebuilt template: no `Style` is
+/// converted per label (about twice as cheap as `textStyled` with the same style).
 pub fn label(f: *Frame, th: *const Theme, str: []const u8) Node {
-    return f.textStyled(str, labelText(th), labelStyle(th));
+    return f.text(str, labelText(th));
 }
 
 // ---- comptime front end ---------------------------------------------------------------------
@@ -351,4 +353,27 @@ test "long UTF-8 literal button text retains its style and leaves space for bind
     try testing.expectEqualStrings(body ++ "extra", out.draw.strings);
     try testing.expectEqual(@as(f32, 18), out.draw.runs[0].px);
     try testing.expect(!ui.tables.strings.overflow);
+}
+
+test "label: Frame.text draws and lays out as textStyled with labelStyle" {
+    const context = @import("../runtime/context.zig");
+    const mem = @import("../core/mem.zig");
+    const limits: context.Limits = .{ .nodes = 8, .texts = 4, .customs = 1, .strings = 64 };
+    const S = struct {
+        var a: [context.Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+        var b: [context.Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    };
+    var ca = try context.Context.init(&S.a, limits);
+    var cb = try context.Context.init(&S.b, limits);
+    const th: Theme = .{};
+    const in: Input = .{ .viewport = .{ 200, 100 } };
+    var fa = ca.begin(&in);
+    const na = label(&fa, &th, "Fruit").ix();
+    const oa = fa.end(.{});
+    var fb = cb.begin(&in);
+    const nb = fb.textStyled("Fruit", labelText(&th), labelStyle(&th)).ix();
+    const ob = fb.end(.{});
+    try std.testing.expect(base.sameDraw(oa.draw, ob.draw));
+    try std.testing.expectEqual(oa.tree.rect(na), ob.tree.rect(nb));
+    try std.testing.expectEqual(oa.tree.c.role[na], ob.tree.c.role[nb]);
 }

@@ -44,7 +44,7 @@ const Tree = lcgf.tree.Tree;
 const Texts = lcgf.texts.Texts;
 const DrawList = lcgf.draw_list.DrawList;
 const Context = lcgf.context.Context;
-const limits: lcgf.context.Limits = .{ .nodes = 4096, .texts = 2048, .strings = 128 * 1024, .anims = 1024 };
+const limits: lcgf.context.Limits = .{ .nodes = 8192, .texts = 2048, .strings = 128 * 1024, .anims = 1024 };
 var ctx_buffer: [Context.requiredBytes(limits)]u8 align(lcgf.mem.column_align) = @splat(0);
 
 const grid_frames = 1000;
