@@ -26,6 +26,7 @@ const Levels = @import("../layout/levels.zig").Levels;
 const damage = @import("../draw/damage.zig");
 const Damage = damage.Damage;
 const Settings = @import("../a11y/settings_data.zig").Settings;
+const rounding = @import("../layout/rounding.zig");
 
 /// Capacities. Every one is fixed at `init`; running out is reported, never fatal.
 pub const Limits = struct {
@@ -181,6 +182,11 @@ pub const Context = struct {
     /// Set by `enableCanvas`: turns this frame's canvas nodes' custom commands into `canvas`
     /// commands after paint.
     canvas_hook: ?*const fn (ctx: *Context) void = null,
+    /// The last frame hit `Limits.depth`: its subtrees may be cut, so `reuse` copies none of them.
+    previous_depth_overflow: bool = false,
+    /// The grid the last `Frame.end` finalized on: copied rects are on it, so the incremental
+    /// finalization applies only while this frame uses the same one.
+    last_rounding: rounding.Options = .{},
     /// Set by `enableKept`: text runs a shaper laid out, kept for the widgets that asked
     /// (src/runtime/kept.zig).
     kept: ?*@import("kept.zig").Kept = null,
@@ -402,7 +408,11 @@ pub const Context = struct {
         ctx.strings[ctx.cur].reset();
         const text_input = ctx.platform.wants_text;
         ctx.platform = .{};
+        ctx.previous_depth_overflow = ctx.status.depth;
         ctx.status = .{};
+        // Cleared here, not at the end of the frame: a signal set during the build, after a
+        // reader was built or copied, leaves the frame due.
+        ctx.signals.dirty = false;
         ctx.anims.overflow = false;
         ctx.tweens.overflow = false;
         ctx.flips.overflow = false;
@@ -445,6 +455,7 @@ pub const Context = struct {
         ctx.previous_scoped = scoped;
         scheduler.settle(ctx, in);
         ctx.motion = @max(ctx.anims.step(in.dt), ctx.tweens.step(in.dt));
+        ctx.flips.remember();
         ctx.flips.len = 0;
 
         // Damage is in logical pixels: a new scale, or a new size, moves every physical pixel.

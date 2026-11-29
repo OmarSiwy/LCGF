@@ -117,6 +117,21 @@ pub fn find(col: []const u32, len: u32, needle: u32) u32 {
     return found;
 }
 
+/// First index of a value below `bound` in `col[0..len]`, or `none`. As `find`.
+pub fn firstBelow(col: []const u32, len: u32, bound: u32) u32 {
+    var found: u32 = none;
+    const n = padded(len);
+    var i: usize = 0;
+    while (i < n) : (i += lanes) {
+        const base: u32 = @intCast(i);
+        const in_range = (iota + u(base)) < u(len);
+        const m = bits((loadU(col, i) < u(bound)) & in_range);
+        const idx = base + @as(u32, @ctz(m));
+        found = selU(andB(m != 0, found == none), idx, found);
+    }
+    return found;
+}
+
 /// Number of values in `col[0..len]` that are below `bound`.
 /// On a sorted column this is the insertion index.
 /// `col` holds at least `padded(len)` rows; rows past `len` are ignored.

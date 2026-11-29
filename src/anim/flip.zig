@@ -21,6 +21,10 @@ pub const Flips = struct {
     cap: u32,
     c: Columns,
     overflow: bool = false,
+    /// The `node` column of the previous frame's registrations, `last_len` of them: rows of
+    /// the previous tree, which `Frame.reuse` checks a subtree against (`remember`).
+    last: []u32,
+    last_len: u32 = 0,
 
     pub const Columns = struct {
         node: []u32,
@@ -29,10 +33,17 @@ pub const Flips = struct {
         damping: []f32,
         /// Shown minus laid-out position, written by `apply`.
         delta: [2][]f32,
+        /// How far `apply` moves the node's own rows: `delta` less its nearest registered
+        /// ancestor's, which already moves them.
+        shift: [2][]f32,
     };
 
     pub fn init(carver: *mem.Carver, cap: u32) Flips {
-        return .{ .cap = cap, .c = carver.columns(Columns, simd.rows(cap)) };
+        return .{
+            .cap = cap,
+            .c = carver.columns(Columns, simd.rows(cap)),
+            .last = carver.slice(u32, simd.rows(cap)),
+        };
     }
 
     /// Checked registration. A failed row stays at its settled layout without replacing an
@@ -48,6 +59,24 @@ pub const Flips = struct {
         fl.c.stiffness[k] = spring.stiffness;
         fl.c.damping[k] = spring.damping;
         fl.len = k + 1;
+    }
+
+    /// Keeps this frame's registered rows as the previous frame's, before `begin` empties the
+    /// table.
+    pub fn remember(fl: *Flips) void {
+        @memcpy(fl.last[0..fl.len], fl.c.node[0..fl.len]);
+        fl.last_len = fl.len;
+    }
+
+    /// SIMD. Whether any row of the previous frame's registrations is in [a, a + count).
+    pub fn lastIn(fl: *const Flips, a: u32, count: u32) bool {
+        var any: simd.B = @splat(false);
+        var i: usize = 0;
+        while (i < simd.padded(fl.last_len)) : (i += simd.lanes) {
+            const live = simd.iota + simd.u(@intCast(i)) < simd.u(fl.last_len);
+            any |= live & ((simd.loadU(fl.last, i) -% simd.u(a)) < simd.u(count));
+        }
+        return @reduce(.Or, any);
     }
 
     /// Compatibility operation; failed registration is ignored and observable in overflow.
@@ -106,12 +135,62 @@ pub fn apply(t: *Tree, prev: *const Tree, fl: *Flips, an: *Anims, frame: u32) f3
             moving = @max(moving, @abs(c.delta[a][k]));
         }
     }
+    // A registered node's delta is from absolute positions, so it already holds its registered
+    // ancestor's slide, which the shift below applies to its rows too: take the nearest
+    // registered ancestor's delta off (the sum down a chain is then each node's own delta).
+    for (0..fl.len) |j| {
+        const n = c.node[j];
+        // The nearest registered ancestor: the largest (node, row) among those around `n`, kept
+        // as that key plus one, so 0 means none. Max and masks only: a select of an index or a
+        // loaded delta became a branch.
+        var near: u64 = 0;
+        for (0..fl.len) |k| {
+            const inside = simd.andB(c.node[k] < n, n < end[c.node[k]]);
+            const key = ((@as(u64, c.node[k]) << 32) | k) + 1;
+            near = @max(near, key & (0 -% @as(u64, @intFromBool(inside))));
+        }
+        const best: u32 = @min(@as(u32, @truncate(near -% 1)), fl.len - 1);
+        // 1.0 when an ancestor was found, else 0.0, as a bit pattern.
+        const keep: f32 = @bitCast(@as(u32, 0x3f800000) & (0 -% @as(u32, @intCast(@min(near, 1)))));
+        inline for (0..2) |a| c.shift[a][j] = c.delta[a][j] - c.delta[a][best] * keep;
+    }
     for (0..fl.len) |k| {
         const n = c.node[k];
         inline for (0..2) |a| {
-            const d = c.delta[a][k];
+            const d = c.shift[a][k];
             for (pos[a][n..end[n]]) |*v| v.* += d;
         }
     }
     return moving;
+}
+
+test "apply: a node that animates its layout inside another that does moves once" {
+    const std = @import("std");
+    const Context = @import("../runtime/context.zig").Context;
+    const Input = @import("../core/input.zig").Input;
+    const limits: @import("../runtime/context.zig").Limits = .{
+        .nodes = 16,
+        .texts = 1,
+        .customs = 1,
+        .strings = 16,
+        .depth = 6,
+    };
+    const S = struct {
+        var buffer: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    };
+    var ctx = try Context.init(&S.buffer, limits);
+    const in: Input = .{ .viewport = .{ 200, 400 }, .dt = 1.0 / 60.0 };
+    for ([_]f32{ 10, 10, 50, 50, 50 }) |top| {
+        var f = ctx.begin(&in);
+        _ = f.leaf(.none, .{ .size = .{ .fill, .px(top) } });
+        const card = f.open(.from("card"), .{ .size = .{ .px(100), .px(60) }, .pad = @splat(5) });
+        f.animateLayout(card, .{});
+        const item = f.leaf(.from("item"), .{ .size = .{ .px(20), .px(20) } });
+        f.animateLayout(item, .{});
+        f.close();
+        const out = f.end(.{});
+        // The item is 5 px (the padding) below the card's top in every frame of the slide.
+        const gap = out.tree.rect(item.ix()).y0 - out.tree.rect(card.ix()).y0;
+        try std.testing.expectEqual(@as(f32, 5), gap);
+    }
 }

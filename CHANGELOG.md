@@ -34,6 +34,23 @@
 - Delete or Backspace with nothing to remove no longer joins the next deletion to the typing before it in one undo step.
 - End on a CRLF line stops before the CR, not between CR and LF.
 - `shape.measure` of a run longer than its scratch measures the glyphs that fit instead of the run before it.
+- A subtree `Frame.reuse` copies now lays out, animates and scales as a rebuild does:
+  - a copy that moved to other rows is laid out again, so centred or end-aligned content lands where
+    a rebuild puts it;
+  - a copy under an ancestor whose transform changed is clipped again, so a pane that slides in
+    with reused content is painted and hit-testable;
+  - one paint inheritance sweep per frame, not one per kept subtree (finalizing a list of kept
+    cards is no longer slower than finalizing it whole);
+  - with `directions` named, a copy is not mirrored twice;
+  - a signal set during the build leaves a frame due (`Signals.dirty` is cleared when a frame
+    begins, not when it ends), so a timer or mailbox that changes what a reused subtree read is shown;
+  - a subtree that called `animateLayout` is built each frame, so its slide starts, and a node
+    that animates its layout inside another that does moves once;
+  - nothing is copied from a frame that hit `Limits.depth`;
+  - a full memo table gives new ids the rows of ids no longer asked for;
+  - `reuse` costs O(log n) in the frame's text, custom and extras rows, not O(n);
+  - `end` on the default grid after a frame on another grid lays a copy out again;
+  - `Frame.transition` scans the tween table only when it is nearly full.
 
 - `Frame.end` takes named options and replaces 28 ways to end a frame:
   `f.end(.{ .text = font, .flex = &fx, .grids = &gs, .anchors = &an, .sticky = &st, .layers = &ly,

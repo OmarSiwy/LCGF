@@ -31,6 +31,8 @@ pub const Memos = struct {
     /// The matching root rows in the previous generation, for finalization guards.
     kept_source: []u32,
     kept_len: u32 = 0,
+    /// The row after the one `reuse` last used: frames ask for their subtrees in one order.
+    next: u32 = 0,
 
     pub const Columns = struct {
         id: []u32,
@@ -67,7 +69,8 @@ pub const Memos = struct {
 ///
 /// A subtree is rebuilt when a dependency changed, when the pointer is over it or holding
 /// something in it, and while a spring or tween asked for inside it (after its `open`) is
-/// moving; animations elsewhere do not stop the copy. Keyboard/text/touch events conservatively
+/// moving, or when it registered `animateLayout` last frame (the slide starts in `end`);
+/// animations elsewhere do not stop the copy. Keyboard/text/touch events conservatively
 /// rebuild all memos, and a changed focus identity or ring state rebuilds their focus visuals.
 /// An active text-input subtree rebuilds to republish the current IME/caret host request.
 /// A copy preserves declared focus scopes and keeps animations and pending timers alive. A
@@ -83,10 +86,23 @@ pub fn reuse(f: *Frame, id: Id, deps: []const Signal) bool {
     const stamp = ctx.signals.stamp(deps);
     const focus_state = @as(u64, ctx.inter.focus) | (@as(u64, @intFromBool(ctx.focus.visible)) << 32);
 
-    const found = simd.find(m.c.id, m.len, k);
+    const guess = @min(m.next, m.len -| 1);
+    const hit = andB(guess < m.len, m.c.id[guess] == k);
+    const found = if (hit) guess else simd.find(m.c.id, m.len, k);
     const is_new = found == none;
-    const slot = selU(is_new, @min(m.len, m.cap - 1), found);
+    // A new id in a full table takes the first row not asked for last frame either: it can
+    // never be copied (`frame + 1 == ctx.frame`). The scan covers 0 rows unless the table is full.
+    const full = m.len == m.cap;
+    const scan = selU(full, m.len, 0);
+    const stale = simd.firstBelow(m.c.frame, scan, ctx.frame -| 1);
+    // Else a row not taken this frame (the page just left may still be asked for next frame,
+    // but a row a new id took a moment ago must not be taken again).
+    const idle = simd.firstBelow(m.c.frame, scan, ctx.frame);
+    const spare = selU(idle != none, idle, @min(m.len, m.cap - 1));
+    const append = selU(andB(full, stale != none), stale, selU(full, spare, m.len));
+    const slot = selU(is_new, append, found);
     m.len = @min(m.len + @intFromBool(is_new), m.cap);
+    m.next = slot + 1;
 
     // Candidate source rows in last frame's tree. Clamped so the reads are in bounds even when
     // the memo is new or stale; `ok` decides whether they are used.
@@ -102,7 +118,10 @@ pub fn reuse(f: *Frame, id: Id, deps: []const Signal) bool {
     const x0, const x1 = rangeRanks(prev.x.node, prev.xlen, a, b);
 
     const same_inputs = andB(andB(!is_new, m.c.stamp[slot] == stamp), m.c.focus[slot] == focus_state);
-    const complete = !orB(orB(prev.overflow, ptx.overflow), orB(pcu.overflow, ctx.strings[ctx.cur ^ 1].overflow));
+    const pstrings = &ctx.strings[ctx.cur ^ 1];
+    const overflowed = orB(orB(prev.overflow, ptx.overflow), orB(pcu.overflow, pstrings.overflow));
+    // A frame cut by `Limits.depth` has subtrees that are not whole; a copy would hide it.
+    const complete = !orB(overflowed, ctx.previous_depth_overflow);
     const from_last_frame = andB(complete, andB(m.c.frame[slot] +% 1 == ctx.frame, andB(a < prev.len, prev.c.id[a] == k)));
     // Unsigned range tests: (x - a) < count  <=>  a <= x < b.
     const pointer = orB((ctx.inter.hot_node -% a) < count, (ctx.inter.active_node -% a) < count);
@@ -118,7 +137,8 @@ pub fn reuse(f: *Frame, id: Id, deps: []const Signal) bool {
         (k1 -% k0) <= f.texts().cap - f.texts().len,
         (c1 -% c0) <= ctx.customs[ctx.cur].cap - ctx.customs[ctx.cur].len,
     ));
-    const busy = moving(ctx, a, count, f.in.time);
+    // A subtree that animated its layout last frame is built again: the slide starts in `end`.
+    const busy = orB(moving(ctx, a, count, f.in.time), ctx.flips.lastIn(a, count));
     // Collapsing masks layout inputs while building. A parent participation change must
     // rebuild original inputs instead of reviving rows whose stored dimensions were zeroed.
     const new_parent = ctx.stack[ctx.depth - 1];
@@ -156,20 +176,29 @@ pub fn reuse(f: *Frame, id: Id, deps: []const Signal) bool {
     return true;
 }
 
-/// Both insertion ranks share the same owner column and live mask. Scan them together;
-/// separate rank calls otherwise load every owner twice. Kept inline so the production
-/// branch probe measures this loop along with the rest of reuse.
+/// The insertion ranks of `low` and `high` in a column of owners, ascending (duplicates
+/// allowed): one binary search each, O(log len) per call whatever the frame holds.
 inline fn rangeRanks(nodes: []const u32, len: u32, low: u32, high: u32) [2]u32 {
-    var before_low: simd.U = @splat(0);
-    var before_high: simd.U = @splat(0);
-    var i: usize = 0;
-    while (i < simd.padded(len)) : (i += simd.lanes) {
-        const live = simd.iota + simd.u(@intCast(i)) < simd.u(len);
-        const node = simd.loadU(nodes, i);
-        before_low += @intFromBool(live & (node < simd.u(low)));
-        before_high += @intFromBool(live & (node < simd.u(high)));
+    return .{ lowerBound(nodes, len, low), lowerBound(nodes, len, high) };
+}
+
+/// Number of values of the ascending `col[0..len]` below `bound`. Each probe is a select, so
+/// the only jump is the loop's own.
+fn lowerBound(col: []const u32, len: u32, bound: u32) u32 {
+    var lo: u32 = 0;
+    var n = len;
+    while (n > 1) {
+        const half = n / 2;
+        // Unpredictable: the compiler keeps the select a cmov (docs/CHECKS.md section 2).
+        if (col[lo + half - 1] < bound) {
+            @branchHint(.unpredictable);
+            lo += half;
+        }
+        n -= half;
     }
-    return .{ @reduce(.Add, before_low), @reduce(.Add, before_high) };
+    // One candidate left, or none for an empty column (whose row 0 is read and ignored).
+    std.debug.assert(lo + n <= len);
+    return lo + @intFromBool(andB(n == 1, col[lo] < bound));
 }
 
 /// Appends last frame's rows [a, b) of the tree, `ks` of the texts, `cs` of the customs and
@@ -261,12 +290,14 @@ fn copySubtree(f: *Frame, a: u32, b: u32, ks: [2]u32, cs: [2]u32, xs: [2]u32) vo
 
     // Layout can skip the copy's interior if its root is a relayout boundary. Written always,
     // counted only when keepable; past `cap` the last entry is replaced, and a subtree left
-    // off the list is simply laid out.
+    // off the list is simply laid out. A copy that moved rows is never kept: the layout
+    // scratch is shared by both generations, so its rows hold another node's values.
     const m = &ctx.memos;
     const kept_slot = @min(m.kept_len, m.cap - 1);
     m.kept[kept_slot] = n;
     m.kept_source[kept_slot] = a;
-    m.kept_len = @min(m.kept_len + @intFromBool(incremental.keepable(t, n)), m.cap);
+    const stays = andB(incremental.keepable(t, n), delta == 0);
+    m.kept_len = @min(m.kept_len + @intFromBool(stays), m.cap);
 }
 
 /// Appended side-list rows have a spare vector, as the tree columns do. Rebase that padded
@@ -685,13 +716,16 @@ test "reuse: a copy behind a relayout boundary skips layout and lands where a re
     try testing.expectEqual(@as(u32, 1), ctx.memos.kept_len);
     try testing.expectEqual(out.tree.find(id_panel), ctx.memos.kept[0]);
 
-    // Three 10 px leaves before it move the panel right by 30 px, then it stays: copied and
-    // kept each time, placed again only when it moved.
+    // Three 10 px leaves before it move the panel right by 30 px, then it stays: copied each
+    // time, kept only when it stayed on its rows (the layout scratch is shared by both
+    // generations, so a copy that moved rows is laid out in full).
+    var before: u32 = 0;
     for ([_]u32{ 0, 3, 3 }) |lead| {
         s.lead = lead;
         out = s.frame(&ctx, &in);
         try testing.expectEqual(@as(u32, 1), s.builds);
-        try testing.expectEqual(@as(u32, 1), ctx.memos.kept_len);
+        try testing.expectEqual(@as(u32, if (lead == before) 1 else 0), ctx.memos.kept_len);
+        before = lead;
         const copied = out.tree.rect(out.tree.find(id_item));
         const copied_text = out.texts.c.avail[0];
         // The same frame built from scratch.
@@ -1166,7 +1200,9 @@ test "reuse finalization matches rebuilding through ancestor clips, transforms, 
         const got = scene.frame(&retained, &in, false);
         const want = scene.frame(&rebuilt, &in, true);
         try expectFrameEqual(want, got);
-        if (step > 0) try testing.expectEqual(1, retained.memos.kept_len);
+        // Kept, except in the frame whose copy moved to other rows.
+        const kept: u32 = if (step == 13) 0 else 1;
+        if (step > 0) try testing.expectEqual(kept, retained.memos.kept_len);
     }
 }
 
@@ -1216,4 +1252,347 @@ test "reuse rebases paint references when an unchanged decorated subtree moves i
         try testing.expectEqual(owner.ix(), tree.x.row[tree.c.extra[external]].paint_reference);
     }
     try testing.expectEqual(@as(u32, 1), builds);
+}
+
+// ---- reuse under layout, animation and signals: the regressions of the audit ---------------
+
+/// Two contexts fed the same frames: one that may copy, one that always builds.
+const Twins = struct {
+    const limits: @import("context.zig").Limits = .{
+        .nodes = 64,
+        .texts = 16,
+        .customs = 4,
+        .strings = 512,
+        .signals = 4,
+        .memos = 4,
+        .depth = 8,
+    };
+    var buf_a: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    var buf_b: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    retained: Context,
+    rebuilt: Context,
+
+    fn init() !Twins {
+        return .{
+            .retained = try Context.init(&buf_a, limits),
+            .rebuilt = try Context.init(&buf_b, limits),
+        };
+    }
+};
+
+/// A lead leaf, a reusable panel with text and a nested row, a trailing label.
+const Page = struct {
+    lead: f32 = 10,
+    leads: u32 = 1,
+    label: []const u8 = "one two three four",
+    main: types.Align = .start,
+
+    fn build(s: *const Page, f: *Frame, sig: Signal, rebuild: bool) void {
+        std.debug.assert(s.lead >= 0);
+        _ = f.open(.from("page-body"), .{ .dir = .x, .size = .{ .fill, .fill }, .gap = 3 });
+        const lead: types.Size = .px(s.lead);
+        for (0..s.leads) |_| _ = f.leaf(.none, .{ .size = .{ lead, .px(10) }, .fill = cold });
+        if (rebuild or !f.reuse(id_panel, &.{sig})) {
+            _ = f.open(id_panel, .{
+                .size = .{ .px(150.25), .px(120.5) },
+                .pad = @splat(4),
+                .gap = 2.5,
+                .fill = cold,
+                .main = s.main,
+            });
+            _ = f.text(s.label, .{ .px = 14, .wrap = true });
+            _ = f.open(.none, .{ .dir = .x, .size = .{ .fill, .fit }, .gap = 1.5 });
+            _ = f.text("a", .{ .px = 12 });
+            _ = f.leaf(.none, .{ .size = .{ .fill, .px(8.5) }, .fill = hot });
+            f.close();
+            f.close();
+        }
+        _ = f.text("tail", .{ .px = 12 });
+        f.close();
+    }
+};
+
+test "reuse: a kept copy with centred content that moved rows lands where a rebuild would" {
+    var p = try Twins.init();
+    const sig_a = p.retained.signals.create();
+    const sig_b = p.rebuilt.signals.create();
+    var scene: Page = .{ .main = .center };
+    var in: Input = .{ .viewport = .{ 400, 300 } };
+    for (0..14) |step| {
+        switch (step) {
+            3 => scene.lead = 33.5,
+            5 => in.viewport = .{ 300, 200 },
+            7 => {
+                scene.label = "a considerably longer label than before";
+                p.retained.signals.touch(sig_a);
+            },
+            9 => scene.leads = 3, // two rows more before the panel, and 73 px right
+            11 => scene.leads = 0,
+            else => {},
+        }
+        var fa = p.retained.begin(&in);
+        scene.build(&fa, sig_a, false);
+        const got = fa.end(.{});
+        var fb = p.rebuilt.begin(&in);
+        scene.build(&fb, sig_b, true);
+        const want = fb.end(.{});
+        try expectFrameEqual(want, got);
+    }
+}
+
+test "reuse: a kept copy under an ancestor whose transform changed is clipped again" {
+    var p = try Twins.init();
+    const in: Input = .{ .viewport = .{ 400, 300 } };
+    const S = struct {
+        fn frame(ctx: *Context, input: *const Input, dx: f32, rebuild: bool) Output {
+            var f = ctx.begin(input);
+            const move: [6]f32 = .{ 1, 0, 0, 1, dx, 0 };
+            _ = f.open(.from("slide"), .{ .size = .{ .px(200), .px(150) }, .transform = move });
+            if (rebuild or !f.reuse(id_panel, &.{})) {
+                _ = f.open(id_panel, .{ .size = .{ .px(180), .px(120) } });
+                const item = f.leaf(id_item, .{ .size = .{ .px(40), .px(20) }, .fill = hot });
+                _ = f.interact(item, .button);
+                f.close();
+            }
+            f.close();
+            return f.end(.{});
+        }
+    };
+    // Off screen for two frames, then slid in: the item is visible, hittable and painted.
+    for ([_]f32{ 1000, 1000, 10, 10 }) |dx| {
+        const got = S.frame(&p.retained, &in, dx, false);
+        const want = S.frame(&p.rebuilt, &in, dx, true);
+        try expectFrameEqual(want, got);
+    }
+}
+
+test "reuse: end on the default grid after another grid lays a kept copy out again" {
+    const rounding = @import("../layout/rounding.zig");
+    var p = try Twins.init();
+    const sig_a = p.retained.signals.create();
+    const sig_b = p.rebuilt.signals.create();
+    const scene: Page = .{};
+    const in: Input = .{ .viewport = .{ 400, 300 } };
+    for (0..6) |step| {
+        const fine = step < 3;
+        const grid: rounding.Options = if (fine) .{ .scale = 4 } else .{};
+        var fa = p.retained.begin(&in);
+        scene.build(&fa, sig_a, false);
+        const got = try fa.end(.{ .rounding = grid });
+        var fb = p.rebuilt.begin(&in);
+        scene.build(&fb, sig_b, true);
+        const want = try fb.end(.{ .rounding = grid });
+        try expectFrameEqual(want, got);
+    }
+}
+
+test "reuse: a right-to-left page does not mirror a kept copy twice" {
+    const rtl = @import("../layout/rtl.zig");
+    var p = try Twins.init();
+    const D = struct {
+        var raw: [2][16 * 1024]u8 align(mem.column_align) = undefined;
+    };
+    var dirs: [2]rtl.Rtl = undefined;
+    for (&dirs, &D.raw) |*d, *raw| {
+        var carver: mem.Carver = .{ .buf = raw };
+        d.* = rtl.Rtl.init(&carver, Twins.limits.nodes);
+        d.reset();
+        d.set(0, .rtl);
+    }
+    const S = struct {
+        fn build(f: *Frame, rebuild: bool) void {
+            // As wide as the window: the mirror does not move the panel, only what is in it.
+            if (rebuild or !f.reuse(id_panel, &.{})) {
+                _ = f.open(id_panel, .{ .dir = .x, .size = .{ .px(400), .px(60) }, .gap = 4 });
+                _ = f.leaf(.from("first"), .{ .size = .{ .px(50), .px(20) }, .fill = hot });
+                _ = f.leaf(.from("second"), .{ .size = .{ .px(80), .px(20) }, .fill = cold });
+                f.close();
+            }
+        }
+    };
+    const in: Input = .{ .viewport = .{ 400, 300 } };
+    for (0..5) |_| {
+        var fa = p.retained.begin(&in);
+        S.build(&fa, false);
+        const got = try fa.end(.{ .directions = &dirs[0] });
+        var fb = p.rebuilt.begin(&in);
+        S.build(&fb, true);
+        const want = try fb.end(.{ .directions = &dirs[1] });
+        try expectFrameEqual(want, got);
+        try testing.expectEqual(@as(f32, 350), got.tree.rect(got.tree.find(.from("first"))).x0);
+    }
+}
+
+test "reuse: a subtree that animates its layout is built, so its slide starts" {
+    var p = try Twins.init();
+    const S = struct {
+        fn frame(ctx: *Context, input: *const Input, top: f32, rebuild: bool) Output {
+            var f = ctx.begin(input);
+            _ = f.leaf(.none, .{ .size = .{ .fill, .px(top) } });
+            if (rebuild or !f.reuse(id_panel, &.{})) {
+                const panel = f.open(id_panel, .{ .size = .{ .px(100), .px(50) }, .fill = cold });
+                f.animateLayout(panel, .{});
+                _ = f.leaf(.none, .{ .size = .{ .px(10), .px(10) }, .fill = hot });
+                f.close();
+            }
+            return f.end(.{});
+        }
+    };
+    const in: Input = .{ .viewport = .{ 400, 300 }, .dt = 1.0 / 60.0 };
+    for ([_]f32{ 10, 10, 10, 60, 60, 60 }) |top| {
+        const got = S.frame(&p.retained, &in, top, false);
+        const want = S.frame(&p.rebuilt, &in, top, true);
+        const want_y = want.tree.rect(want.tree.find(id_panel)).y0;
+        try testing.expectEqual(want_y, got.tree.rect(got.tree.find(id_panel)).y0);
+    }
+}
+
+test "reuse: memo rows of ids no longer asked for are taken by new ids" {
+    const Fx = Fixture(.{
+        .nodes = 32,
+        .texts = 2,
+        .customs = 1,
+        .strings = 64,
+        .signals = 2,
+        .memos = 2,
+        .depth = 8,
+    });
+    var ctx = try Fx.context();
+    const in: Input = .{ .viewport = .{ 400, 300 } };
+    const S = struct {
+        fn frame(c: *Context, input: *const Input, ids: [2]Id, builds: *u32) void {
+            var f = c.begin(input);
+            for (ids) |id| if (!f.reuse(id, &.{})) {
+                builds.* += 1;
+                _ = f.open(id, .{ .size = .{ .px(20), .px(20) } });
+                _ = f.leaf(.none, .{ .size = .{ .px(5), .px(5) }, .fill = hot });
+                f.close();
+            };
+            _ = f.end(.{});
+        }
+    };
+    var builds: u32 = 0;
+    for (0..3) |_| S.frame(&ctx, &in, .{ .from("page-1-a"), .from("page-1-b") }, &builds);
+    try testing.expectEqual(@as(u32, 2), builds);
+    // The application moves to another page: two other subtrees, copied from the second frame.
+    builds = 0;
+    for (0..10) |_| S.frame(&ctx, &in, .{ .from("page-2-a"), .from("page-2-b") }, &builds);
+    try testing.expectEqual(@as(u32, 2), builds);
+}
+
+test "reuse: a signal set during the build, after its reader, leaves a frame due" {
+    const Cell = @import("signals.zig").Cell;
+    const Fx = Fixture(.{
+        .nodes = 32,
+        .texts = 2,
+        .customs = 1,
+        .strings = 64,
+        .signals = 2,
+        .memos = 2,
+        .timers = 2,
+        .depth = 8,
+    });
+    var ctx = try Fx.context();
+    var count: Cell(u32) = .init(&ctx.signals, 0);
+    const S = struct {
+        fn frame(c: *Context, input: *const Input, n: *Cell(u32)) f32 {
+            var f = c.begin(input);
+            // The reader, built first.
+            if (!f.reuse(id_panel, &.{n.signal})) {
+                _ = f.open(id_panel, .{ .size = .{ .px(100), .px(20) } });
+                const width: types.Size = .px(@floatFromInt(10 + n.get()));
+                _ = f.leaf(id_item, .{ .size = .{ width, .px(10) }, .fill = hot });
+                f.close();
+            }
+            // The writer, later in the same build: a timer, or a mailbox drained here.
+            if (f.timer(.from("tick"), 1, .once)) n.set(&c.signals, n.get() + 1);
+            const out = f.end(.{});
+            return out.tree.rect(out.tree.find(id_item)).w();
+        }
+    };
+    var in: Input = .{ .viewport = .{ 400, 300 }, .time = 0 };
+    _ = S.frame(&ctx, &in, &count);
+    _ = S.frame(&ctx, &in, &count);
+    try testing.expect(!ctx.needsFrame(&in));
+    in.time = 1;
+    try testing.expect(ctx.needsFrame(&in));
+    // The frame that fires the timer drew the old value, so another one is due.
+    try testing.expectEqual(@as(f32, 10), S.frame(&ctx, &in, &count));
+    try testing.expectEqual(@as(u32, 1), count.get());
+    try testing.expect(ctx.needsFrame(&in));
+    try testing.expectEqual(@as(f32, 11), S.frame(&ctx, &in, &count));
+    try testing.expect(!ctx.needsFrame(&in));
+}
+
+test "reuse: a subtree cut by the depth limit is never copied, and the frame says so" {
+    const Fx = Fixture(.{
+        .nodes = 32,
+        .texts = 2,
+        .customs = 1,
+        .strings = 64,
+        .signals = 2,
+        .memos = 2,
+        .depth = 4,
+    });
+    var ctx = try Fx.context();
+    const in: Input = .{ .viewport = .{ 400, 300 } };
+    var builds: u32 = 0;
+    for (0..3) |_| {
+        var f = ctx.begin(&in);
+        _ = f.open(.from("body"), .{});
+        if (!f.reuse(id_panel, &.{})) {
+            builds += 1;
+            _ = f.open(id_panel, .{ .size = .{ .px(100), .px(100) } });
+            _ = f.open(.from("deep"), .{});
+            _ = f.open(.from("deeper"), .{});
+            _ = f.leaf(.none, .{ .size = .{ .px(5), .px(5) }, .fill = hot });
+            f.close();
+            f.close();
+            f.close();
+        }
+        f.close();
+        try testing.expect(f.end(.{}).status.depth);
+    }
+    try testing.expectEqual(@as(u32, 3), builds);
+}
+
+test "reuse: many copied subtrees match building them (ranks by binary search)" {
+    const limits: @import("context.zig").Limits = .{
+        .nodes = 1024,
+        .texts = 640,
+        .customs = 4,
+        .strings = 8 * 1024,
+        .signals = 4,
+        .memos = 128,
+        .depth = 8,
+    };
+    const B = struct {
+        var buf_a: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+        var buf_b: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+        /// `rows` boxes of four labels each, every one asking `reuse` first.
+        fn frame(c: *Context, input: *const Input, rows: u32, rebuild: bool, builds: *u32) Output {
+            var f = c.begin(input);
+            for (0..rows) |r| {
+                const id = Id.from("many-row").with(@intCast(r));
+                if (!rebuild and f.reuse(id, &.{})) continue;
+                builds.* += 1;
+                _ = f.open(id, .{ .dir = .x, .size = .{ .px(300), .px(20) }, .gap = 4 });
+                for (0..4) |_| _ = f.text("label", .{ .px = 12 });
+                f.close();
+            }
+            return f.end(.{});
+        }
+    };
+    var retained = try Context.init(&B.buf_a, limits);
+    var rebuilt = try Context.init(&B.buf_b, limits);
+    const in: Input = .{ .viewport = .{ 400, 3000 } };
+    var builds: u32 = 0;
+    var spare: u32 = 0;
+    for (0..4) |_| {
+        const got = B.frame(&retained, &in, 120, false, &builds);
+        const want = B.frame(&rebuilt, &in, 120, true, &spare);
+        try expectFrameEqual(want, got);
+    }
+    // Built once, copied after.
+    try testing.expectEqual(@as(u32, 120), builds);
 }

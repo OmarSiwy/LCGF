@@ -435,6 +435,8 @@ pub const Frame = struct {
     /// status.tweens, without reserving a partial transition or touching unrelated controls.
     pub fn transition(f: *Frame, id: Id, target: Color, tr: Transition) Color {
         const table = &f.ctx.tweens;
+        // Room for all four channels: nothing to preflight.
+        if (table.len + 4 <= table.cap) return f.tween(id, target, tr.seconds, tr.ease);
         var needed: u32 = 0;
         inline for (0..4) |k| needed += @intFromBool(simd.find(table.c.id, table.len, @backingInt(id.with(k))) == none);
         if (needed > table.cap - table.len) {
@@ -548,7 +550,8 @@ pub const Frame = struct {
         const tx = f.texts();
         t.seal(0);
         std.debug.assert(t.c.end[0] == t.len);
-        if (sided) f.ctx.memos.kept_len = 0;
+        // Kept interiors were copied already mirrored: mirroring them again flips them back.
+        if (sided or dirs != null) f.ctx.memos.kept_len = 0;
         font.measure(tx);
         if (comptime !sided and !shaped)
             f.arrangePlain(t, tx, font)
@@ -710,15 +713,18 @@ pub const Frame = struct {
         // fractional movement invalidate that shortcut; FLIP can edit descendant positions
         // after placement, so its frames retain the complete reference pass. The shortcut is
         // the default grid's: any other rounding takes the complete pass.
-        // ponytail: assumes last frame used the default grid too; track the previous options
-        // if an app alternates rounding grids on reused subtrees.
+        // The copied rects are on the grid of the frame they were copied from.
         const m = &f.ctx.memos;
         const kept = m.kept[0..simd.selU(t.overflow, 0, m.kept_len)];
-        if (f.ctx.flips.len == 0 and std.meta.eql(options, rounding.Options{})) {
+        const default = rounding.Options{};
+        const same = std.meta.eql(f.ctx.last_rounding, options);
+        const same_grid = std.meta.eql(options, default) and same;
+        if (f.ctx.flips.len == 0 and same_grid) {
             incremental.finalizeKept(t, f.prevTree(), kept, m.kept_source[0..kept.len]);
         } else {
             try passes.finalizeWith(t, options);
         }
+        f.ctx.last_rounding = options;
     }
 
     /// `finish`, painting in the stacking-layer order of `layers`, whose rows go back to layer
@@ -739,7 +745,6 @@ pub const Frame = struct {
         if (ctx.damage_hook) |record| record(ctx, t, tx, cu, strings.buf[0..strings.len]);
         ctx.anims.sweep(ctx.frame);
         ctx.tweens.sweep(ctx.frame);
-        ctx.signals.dirty = false;
         // The tables flag their own overflow; the frame reports them together.
         ctx.status = .{
             .nodes = t.overflow,
@@ -776,7 +781,6 @@ pub const Frame = struct {
         if (ctx.damage_hook) |record| record(ctx, t, tx, cu, strings.buf[0..strings.len]);
         ctx.anims.sweep(ctx.frame);
         ctx.tweens.sweep(ctx.frame);
-        ctx.signals.dirty = false;
         // The tables flag their own overflow; the frame reports them together.
         ctx.status = .{
             .nodes = t.overflow,
@@ -1462,14 +1466,18 @@ test "running out of rows is reported, not fatal" {
     try testing.expect(f.end(.{}).status.ok());
 }
 
-test "finish: a signal changed before the frame is consumed by it" {
+test "finish: a signal changed before the frame is consumed by it, one during it is not" {
     const Fx = Fixture(.{ .nodes = 8, .texts = 1, .customs = 1, .strings = 16, .signals = 2, .depth = 4 });
     var ctx = try Fx.context();
     const in: Input = .{};
     const sig = ctx.signals.create();
     ctx.signals.touch(sig);
     var f = ctx.begin(&in);
+    try testing.expect(!ctx.signals.dirty);
+    ctx.signals.touch(sig);
+    _ = f.end(.{});
     try testing.expect(ctx.signals.dirty);
+    f = ctx.begin(&in);
     _ = f.end(.{});
     try testing.expect(!ctx.signals.dirty);
 }

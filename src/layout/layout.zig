@@ -440,6 +440,22 @@ pub fn finalizeSpanWith(t: anytype, first: u32, last: u32, options: rounding.Opt
 }
 
 fn finalizeSpanMode(t: anytype, first: u32, last: u32, comptime mode: rounding.Mode, options: rounding.Options) void {
+    std.debug.assert(first < last);
+    std.debug.assert(last <= t.len);
+    snapSpan(t, first, last, mode, options);
+    if (comptime @TypeOf(t) == *Tree) inherit.all(t);
+    clipSpanAuto(t, first, last);
+}
+
+/// The snapping half of finalize over rows [first, last): each rect from the positions, on the
+/// grid of `options`. The lanes around the span are written too, from their own positions.
+pub fn snapSpan(
+    t: anytype,
+    first: u32,
+    last: u32,
+    comptime mode: rounding.Mode,
+    options: rounding.Options,
+) void {
     std.debug.assert(first < last and last <= t.len);
     const c = &t.c;
     const n = simd.padded(last);
@@ -452,9 +468,21 @@ fn finalizeSpanMode(t: anytype, first: u32, last: u32, comptime mode: rounding.M
         simd.storeF(c.rect[2], j, rounding.vector(mode, x + simd.loadF(c.size[0], j), options.scale, options.origin[0]));
         simd.storeF(c.rect[3], j, rounding.vector(mode, y + simd.loadF(c.size[1], j), options.scale, options.origin[1]));
     }
-    if (comptime @TypeOf(t) == *Tree) inherit.all(t);
+}
+
+/// `snapSpan` on the default grid, as `finalizeSpan` snaps.
+pub fn snapSpanDefault(t: anytype, first: u32, last: u32) void {
+    const options: rounding.Options = .{};
+    switch (options.mode) {
+        inline else => |mode| snapSpan(t, first, last, mode, options),
+    }
+}
+
+/// The clip half of finalize over rows [first, last), after `snapSpan` of those rows and
+/// `inherit.all` of the tree (`*Tree`). One jump per frame: a tree of long runs of siblings
+/// takes a run at a time.
+pub fn clipSpanAuto(t: anytype, first: u32, last: u32) void {
     if (comptime @TypeOf(t) == *Tree and inline_passes) {
-        // One jump per frame: a tree of long runs of siblings takes a run at a time.
         if (t.wide) return clipSpan(t, first, last, true);
     }
     clipSpan(t, first, last, false);

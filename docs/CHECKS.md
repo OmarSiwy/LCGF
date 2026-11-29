@@ -187,6 +187,14 @@ jump those merges added was removed). Each remaining jump was read in the disass
   cost a call per grid on every grid page.
 - `p_flip` short_fwd 4 -> 5 and `p_damage_frame` back 7 -> 8: trip-count dispatch of an
   auto-vectorized loop and a loop-entry test placed before its loop; the sources are unchanged.
+- `p_reuse` jcc 51 -> 67, back 23 -> 30 (short_fwd 11 -> 6), and `p_flip` jcc 30 -> 43, back 16 ->
+  21, short_fwd 5 -> 6 (the reuse fixes, WP-C2): every added jump is loop control. In `reuse`, the
+  text, custom and extras ranks are binary searches (`lowerBound`, an entry test and a back edge
+  each, six searches) in place of three O(n) scans, and the memo slot choice scans for a stale or
+  idle row (`simd.firstBelow` twice, 0 rows unless the table is full); `Flips.lastIn` is one loop.
+  In `flip`, the nearest registered ancestor is a masked `@max` over the registrations, which LLVM
+  vectorizes 16-, 4- and 1-wide: the new jumps compare trip counts. `lowerBound`'s compare is an
+  `if` with `@branchHint(.unpredictable)` (a `selU` compiled to `jb`), so it stays a cmov.
 
 ## 3. Benchmark
 

@@ -11,6 +11,7 @@ const types = @import("../core/types.zig");
 const Tree = @import("../core/tree.zig").Tree;
 const Texts = @import("../core/texts.zig").Texts;
 const layout = @import("layout.zig");
+const inherit = @import("../draw/inherit.zig");
 const Axis = types.Axis;
 
 pub const Dirty = struct {
@@ -103,6 +104,11 @@ fn nextSpan(t: *const Tree, span: []const u8, from: u32) u32 {
     return t.len;
 }
 
+/// The first row at or after `from` that starts a span on either axis, or `t.len`.
+fn nextOuter(t: *const Tree, d: *const Dirty, from: u32) u32 {
+    return @min(nextSpan(t, d.c.span[0], from), nextSpan(t, d.c.span[1], from));
+}
+
 /// Natural sizes again for the subtree [root, end[root]) on one axis: clear its fit scratch,
 /// apply the text extents of its runs, recompute its gap totals, fit it.
 pub fn refit(t: *Tree, tx: *const Texts, axis: Axis, root: u32) void {
@@ -156,15 +162,19 @@ pub fn update(t: *Tree, tx: *Texts, d: *Dirty, viewport: [2]f32) void {
         // Runs outside the spans get the width they already had.
         if (a == 0) layout.textAvail(t, tx);
     }
-    // A span on either axis moves positions on both: place reads both axes' sizes.
-    var r = @min(nextSpan(t, d.c.span[0], 0), nextSpan(t, d.c.span[1], 0));
-    while (r < t.len) {
-        const last = c.end[r];
-        @memset(c.cursor[r..last], 0);
-        layout.placeSpan(t, r, last);
-        layout.finalizeSpan(t, r, last);
-        r = @min(nextSpan(t, d.c.span[0], last), nextSpan(t, d.c.span[1], last));
+    // A span on either axis moves positions on both: place reads both axes' sizes. Every span
+    // is placed, then snapped, then the paint inheritance runs once, then every span is clipped.
+    const first = nextOuter(t, d, 0);
+    var r = first;
+    while (r < t.len) : (r = nextOuter(t, d, c.end[r])) {
+        @memset(c.cursor[r..c.end[r]], 0);
+        layout.placeSpan(t, r, c.end[r]);
     }
+    r = first;
+    while (r < t.len) : (r = nextOuter(t, d, c.end[r])) layout.snapSpanDefault(t, r, c.end[r]);
+    inherit.all(t);
+    r = first;
+    while (r < t.len) : (r = nextOuter(t, d, c.end[r])) layout.clipSpanAuto(t, r, c.end[r]);
     inline for (0..2) |a| @memset(d.c.span[a][0..n], 0);
 }
 
@@ -309,20 +319,41 @@ pub fn finalizeKept(t: *Tree, prev: *const Tree, kept: []const u32, sources: []c
     if (kept.len == 0) return layout.finalize(t);
     const c = &t.c;
     const old = &prev.c;
+    // Snap every gap and root, then one paint inheritance for the frame (it reads only the
+    // snapped rects of the nodes with extras), then clip span by span.
     var first: u32 = 0;
+    for (kept) |r| {
+        std.debug.assert(first <= r);
+        layout.snapSpanDefault(t, first, r + 1);
+        first = c.end[r];
+    }
+    if (first < t.len) layout.snapSpanDefault(t, first, t.len);
+    inherit.all(t);
+    first = 0;
     for (kept, sources) |r, source| {
-        std.debug.assert(first <= r and source < prev.len);
-        layout.finalizeSpan(t, first, r + 1);
+        std.debug.assert(source < prev.len);
+        layout.clipSpanAuto(t, first, r + 1);
         const here: @Vector(4, f32) = .{ c.pos[0][r], c.pos[1][r], c.size[0][r], c.size[1][r] };
         const there: @Vector(4, f32) = .{ old.pos[0][source], old.pos[1][source], old.size[0][source], old.size[1][source] };
         const clip: @Vector(4, f32) = c.child_clip[r];
         const old_clip: @Vector(4, f32) = old.child_clip[source];
-        const unchanged = @reduce(.And, (here == there) & (clip == old_clip));
+        // An ancestor's transform moves the root's screen rect without moving its position,
+        // size or clip: visibility and hit bounds follow the inherited world transform.
+        const World = @Vector(6, f32); // tidy: allow(fixed-vector-width) a 2x3 transform
+        const world: World = inherit.worldOf(t, r);
+        const old_world: World = inherit.worldOf(prev, source);
+        const same = @reduce(.And, (here == there) & (clip == old_clip));
+        const unchanged = simd.andB(same, @reduce(.And, world == old_world));
         const end = c.end[r];
-        if (!unchanged) layout.finalizeSpan(t, r + 1, end);
+        if (!unchanged) {
+            // The interior's rects are stale: snap them, and the inheritance reads them.
+            layout.snapSpanDefault(t, r + 1, end);
+            inherit.all(t);
+            layout.clipSpanAuto(t, r + 1, end);
+        }
         first = end;
     }
-    if (first < t.len) layout.finalizeSpan(t, first, t.len);
+    if (first < t.len) layout.clipSpanAuto(t, first, t.len);
     @memset(c.sense[t.len..simd.padded(t.len)], 0);
 }
 
@@ -813,4 +844,48 @@ test "runKept: with nothing kept it is layout.run" {
     layout.run(&a, &tx, .{ 640, 480 });
     runKept(&b, &tx, .{ 640, 480 }, &.{});
     try expectSameLayout(&a, &b);
+}
+
+test "finalizeKept: one inheritance sweep for all spans gives what finalizing everything gives" {
+    const S = struct {
+        var raw: [3][4 * 1024 * 1024]u8 align(mem.column_align) = undefined;
+        const panels = 200;
+        /// A list of fixed-size cards of eight leaves, two of them faded (an extras row each).
+        fn build(t: *Tree, tx: *Texts, kept: []u32) void {
+            const root = t.push(0, .none, &.{ .size = .{ .px(800), .fit } });
+            for (0..panels) |k| {
+                const p = t.push(root, .none, &.{ .dir = .x, .size = .{ .px(800), .px(24) } });
+                kept[k] = p;
+                for (0..8) |j| {
+                    const alpha: f32 = if (j < 2) 0.5 else 1;
+                    t.seal(t.push(p, .none, &.{ .size = .{ .px(40), .px(20) }, .opacity = alpha }));
+                }
+                t.seal(p);
+            }
+            t.seal(root);
+            layout.run(t, tx, .{ 800, 600 });
+        }
+    };
+    var c0: mem.Carver = .{ .buf = &S.raw[0] };
+    var c1: mem.Carver = .{ .buf = &S.raw[1] };
+    var c2: mem.Carver = .{ .buf = &S.raw[2] };
+    var t = Tree.init(&c0, 4096);
+    var prev = Tree.init(&c1, 4096);
+    var want = Tree.init(&c2, 4096);
+    var tx = Texts.init(&c0, 1);
+    var kept_buf: [S.panels]u32 = undefined;
+    S.build(&t, &tx, &kept_buf);
+    S.build(&want, &tx, &kept_buf);
+    try layout.finalizeWith(&want, .{});
+    // Last frame: the same rows, as `Frame.reuse` leaves them.
+    prev.len = t.len;
+    prev.xlen = t.xlen;
+    mem.copyRows(Tree.Columns, &prev.c, 0, &t.c, 0, simd.rows(t.cap));
+    mem.copyRows(Tree.Extras, &prev.x, 0, &t.x, 0, simd.rows(t.cap + 1));
+    finalizeKept(&t, &prev, &kept_buf, &kept_buf);
+    try expectSameLayout(&want, &t);
+    // One card whose source differs: its interior is finalized again, in the same pass.
+    prev.c.pos[0][kept_buf[5]] += 1;
+    finalizeKept(&t, &prev, &kept_buf, &kept_buf);
+    try expectSameLayout(&want, &t);
 }
