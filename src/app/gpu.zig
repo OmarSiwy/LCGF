@@ -1,7 +1,7 @@
 //! lcgf_app on the GPU: the frame loop of a GPU window, written once over a platform's window
 //! (`Gpu(P)`), and the application's own GPU drawing in it (`Surface`, `draw`). In: the
 //! application's `build`, `draw` and images, and the window's events. Out: frames presented,
-//! each drawing again only what changed (docs/plans/window.md, "The contract"):
+//! each drawing again only what changed:
 //!
 //!   - a built frame (a widget changed) uploads its rows and redraws its `DrawList.damage`;
 //!   - a dirty surface (`Surface.redraw`, or its size) calls `draw` and redraws the surface's

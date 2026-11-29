@@ -87,7 +87,7 @@ pub const Spec = struct {
     }
 };
 
-/// A style field that a run-time theme token sets (docs/plans/schemify.md §2): a length of
+/// A style field that a run-time theme token sets: a length of
 /// the layout or paint style, a colour, or the text style's size or colour.
 pub const TokenTarget = enum(u8) { pad_left, pad_top, pad_right, pad_bottom, gap, width, height, min_width, min_height, max_width, max_height, border, radius, fill, border_color, text_px, text_color };
 

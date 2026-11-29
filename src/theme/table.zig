@@ -1,4 +1,4 @@
-//! Run-time theme tokens (docs/plans/schemify.md §2): a caller-owned table of the values a
+//! Run-time theme tokens: a caller-owned table of the values a
 //! compiled page reads while it builds (lengths, font sizes, radii, spacing, colours), with a
 //! generation that every change bumps, so a page that saw another generation lays out again.
 //! Tier 2: plain data, no allocation. `Tokens` is a struct of the token values with their

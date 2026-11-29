@@ -1,4 +1,4 @@
-//! Canvas benchmark (docs/plans/schemify.md C5): a schematic-like batch of 100,000 mixed
+//! Canvas benchmark: a schematic-like batch of 100,000 mixed
 //! primitives drawn by sw (`sw.canvas.draw`, one band per thread as `sw.Setup.draw` does), frame
 //! after frame while the camera pans and while it zooms. Prints per scenario and thread count
 //! the min, median and p90 frame time and the user-space instructions per frame, summed over the

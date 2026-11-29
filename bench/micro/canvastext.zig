@@ -1,5 +1,5 @@
-//! Canvas labels under zoom, the two candidates of docs/plans/window.md stage 5, measured
-//! before either is built: `zig build canvas-text-bench`, ReleaseFast, Linux.
+//! Canvas labels under zoom, the two candidates for distance-image labels, measured
+//! before either was built: `zig build canvas-text-bench`, ReleaseFast, Linux.
 //!
 //! A label is 13 world px at camera scale 1; the camera runs 0.5 to 8, so a glyph is drawn at
 //! P = 13 * scale physical px. For every printable ASCII glyph of the repository's test face

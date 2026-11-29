@@ -23,8 +23,7 @@
 //!
 //! Tier 3, the window layer (src/app/): it reads font files and asks the OS for faces. Every
 //! table is carved from the caller's buffer (`requiredBytes`); nothing allocates per frame.
-//! Loading a face file uses the caller's allocator, once per face. Cites docs/plans/window.md,
-//! stage 4.
+//! Loading a face file uses the caller's allocator, once per face.
 //!
 //! Contents
 //!   pub const Options = struct

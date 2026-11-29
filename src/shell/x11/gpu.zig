@@ -17,7 +17,7 @@
 //! This is the ground a GPU window stands on, not the window: which parts of a frame are drawn
 //! again, and how an application draws its own widget, are the caller's to decide
 //! (`vk.setup.Window.begin` and `present`). The tests draw through them and read the window
-//! back: a whole frame, a frame damaged in one rect (T1 of docs/plans/window.md), a resize
+//! back: a whole frame, a frame damaged in one rect, a resize
 //! and an out-of-date swapchain.
 
 const std = @import("std");

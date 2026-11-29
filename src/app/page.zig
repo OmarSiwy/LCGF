@@ -1,6 +1,6 @@
 //! A page the application composes: a frame of lcgf_app's context built inside a region of a
 //! page the application lays out itself (a `ComptimeUi`), the two lists joined by
-//! `ct_interop.compose` (docs/plans/window.md, "What an application writes"). In: the App's
+//! `ct_interop.compose`. In: the App's
 //! `page`, `build` and `compose`, and the window's events. Out: the list the window draws, the
 //! rows its text runs were measured in, and where the frame's (0, 0) is in the window. Both
 //! the software loop (app.zig) and the GPU loop (gpu.zig) take a frame through here.

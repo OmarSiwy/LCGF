@@ -1,4 +1,4 @@
-//! The canvas benchmark on Vulkan (docs/plans/schemify.md C4): bench/micro/canvasbench.zig's
+//! The canvas benchmark on Vulkan: bench/micro/canvasbench.zig's
 //! 100,000 mixed primitives drawn by the vk renderer's canvas pipeline into a 1920x1080 RGBA8
 //! target, frame after frame while the camera pans, zooms, and while 100 rows change a frame.
 //! Each frame is prepare (the upload), the command buffer recorded, submitted and waited for,

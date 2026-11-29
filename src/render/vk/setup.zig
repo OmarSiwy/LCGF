@@ -6,7 +6,7 @@
 //! The window keeps its picture: an image of its own, in the swapchain's format, that holds
 //! what the window shows between frames. A frame draws the UI into the picture only inside its
 //! damage, from rows that stay on the GPU until a new list replaces them, then copies the
-//! picture to the swapchain image (docs/plans/window.md, "How a frame is drawn").
+//! picture to the swapchain image.
 //!
 //!     var g: Setup = undefined;
 //!     const surface = try g.init("app", &extensions, window, createSurface, .{});

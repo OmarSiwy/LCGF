@@ -1091,7 +1091,7 @@ Spec: a UI declared as a compile-time value.
 ### Top level
 
 - `Kind = enum(u8) { col, row, label }`: What a spec node is.
-- `TokenTarget = enum(u8) { pad_left, pad_top, pad_right, pad_bottom, gap, width, height, min_width, min_height, max_width, max_height, border, radius, fill, bo…`: A style field that a run-time theme token sets (docs/plans/schemify.md §2): a length of the layout or paint style, a colour, or the text style's size or colour.
+- `TokenTarget = enum(u8) { pad_left, pad_top, pad_right, pad_bottom, gap, width, height, min_width, min_height, max_width, max_height, border, radius, fill, bo…`: A style field that a run-time theme token sets: a length of the layout or paint style, a colour, or the text style's size or colour.
 - `TokenUse = struct { target: TokenTarget, token: []const u8 }`: Field `target` takes the token named `token`: a field of the page's `Tokens` struct, read from the caller's `theme_table.ThemeTable(Tokens)`.
 - `Format = struct { text: []const u8, args: []const []const u8 }`: A formatted label's text (src/core/fmt.zig's language) and its arguments, state fields.
 - `Landmark = enum { group, article, region, banner, navigation, main, complementary, content_info, form, search }`: Document containers whose role is independent of their layout direction.
@@ -5147,7 +5147,7 @@ Fields: `color`, `px`
 
 ## `lcgf.theme_table` (src/theme/table.zig)
 
-Run-time theme tokens (docs/plans/schemify.md §2): a caller-owned table of the values a compiled page reads while it builds (lengths, font sizes, radii, spacing, colours), with a generation that every change bumps, so a page that saw another generation lays out again.
+Run-time theme tokens: a caller-owned table of the values a compiled page reads while it builds (lengths, font sizes, radii, spacing, colours), with a generation that every change bumps, so a page that saw another generation lays out again.
 
 ### Top level
 

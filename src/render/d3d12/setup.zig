@@ -6,8 +6,7 @@
 //! The window keeps its picture: a render target of its own, the swapchain's size and format,
 //! that holds what the window shows between frames. A frame draws the UI into the picture only
 //! inside its damage, from rows that stay in the renderer's upload ring until a new list
-//! replaces them, then copies the picture to the back buffer (docs/plans/window.md, "How a
-//! frame is drawn").
+//! replaces them, then copies the picture to the back buffer.
 //!
 //!     var g: Setup = undefined;
 //!     try g.init(.{}, .{});

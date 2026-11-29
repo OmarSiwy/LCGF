@@ -1,7 +1,7 @@
 //! Canvas labels in real fonts, sharp at any camera scale: text in, canvas glyph instances
-//! (`canvas.Instances.glyph` with `distance`) over one distance atlas out. Stage 5 of
-//! docs/plans/window.md; the choice of distance images over rasterising again at each zoom is
-//! measured by bench/micro/canvastext.zig.
+//! (`canvas.Instances.glyph` with `distance`) over one distance atlas out. The choice of
+//! distance images over rasterising again at each zoom is measured by
+//! bench/micro/canvastext.zig.
 //!
 //!     var labels = try Labels.init(buffer, .{});
 //!     const r = try labels.label(&text, &shapes, "R1", .{ .origin = .{ 2000, 0 }, .px = 1300 });

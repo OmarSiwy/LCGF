@@ -2,22 +2,9 @@
 
 ## Unreleased
 
-### Changed
+## 0.3.0 — 2026-11-29
 
-- A quad on the GPU draws only the pixels whose centre is inside its rect, as sw does (`quad.wgsl`; `shaders/gen` regenerated). A rasteriser snaps vertices to a sub-pixel grid, so a pixel centre a hair from the edge between two glyph quads went to the other glyph (the bundled bitmap font at 13 px, window scale 1.25). `text-repro` and `text-repro-app` compare GPU text with sw; `ci/jobs/vk.sh` runs them.
-- `zig build` fetches only what the step it runs uses: a plain build or `zig build test` downloads `ucd` and `vulkan_headers` (77 MB), no longer the comparison frameworks, AccessKit, HarfBuzz and CLDR (about 750 MB more); `b.dependency("lcgf", ...)` is unchanged for dependents.
-- `zig build lint` answers from a stamp when sources, linter and baseline are unchanged, and `fmt` no longer walks `zig-pkg/`; `lcgf_app`'s tests run again only when a binary changes or `LCGF_X11_TEST_DISPLAY` is set. `build.zig` is table-driven where its examples, probes and tools repeated the same module, executable and step.
-- Removed the build steps `swbench-build`, `ct-layout-size` and `vk-canvasbench` (nothing used them).
-- Touching a signal that was never set (`Cell.of` before its first change) is a no-op; it indexed 16 GiB past the version column.
-- Canvas rows survive a frame that was begun and not finished: `Context.canvas_gen` records which generation of the host's rows `DrawList.canvases` points at, so the next canvas no longer lands past them.
-- A stiff spring stays stable at a low frame rate: `step` clamps damping and stiffness per lane where the step would diverge (`2*d*h + k*h*h >= 4`); stable springs move as before.
-- A cull no longer leaves stale commands behind a font's decorations (DRAW-1): `Frame.finish` runs the damage hook after `decorate`, so underline bars are culled like any quad and every batch names rows of `quad_len`. `damage.cull`'s doc says re-encoding is valid only before it.
-- Hiding a node (`Style.participation`) damages its box (DRAW-2): the paint bit is a hashed paint input, as the text and custom draws it gates.
-- A change of the clip a node is painted under damages it (DRAW-3): the clip rect is a hashed paint input.
-- Raising a node to another stacking layer damages it (DRAW-4): `Damage.frame` takes `Folds`, whose `layer` column (`Context.damage_layers`, set around the hook) is folded into each node's hash.
-- Recolouring, resizing or changing the font or decoration of a span (`Frame.textSpans`) damages its text (DRAW-5): `Damage.frame` folds each styled leaf's spans (`Spanned.fold`) into its node's hash. A paragraph style from the host's default (`Spanned.styled`) is not hashed.
-- `Mono.quads` keeps a run that does not wrap on one line, as `measure` counts it, so its overflow no longer draws outside the damage it reports (DRAW-6): `TextRun` takes the run's `wrap` flag in two bytes beside `font` (now `u16`, the size of `Texts.font`); its size is unchanged.
-- A subtree `Frame.reuse` would copy is built again when it held a `textSpans` leaf last frame (RUNTIME-4): the copy drew the leaf in its base style and left `Spanned` empty. `Spanned` keeps last frame's rows (`prev_rows`, one `u32` column more per row).
+[v0.3.0](https://github.com/OmarSiwy/LCGF/releases/tag/v0.3.0): audit fixes, the API consolidation and the build system (`zig build check`, per-area test steps, `precommit`, `ci/gc.sh`). The incompatible changes come first under Changed.
 
 ### New
 
@@ -29,14 +16,43 @@
 - `lcgf_app` draws on the GPU on native Wayland: a Vulkan build under a compositor that takes LINEAR XRGB8888 dma-bufs (zwp_linux_dmabuf_v1) opens a Wayland window, Vulkan draws into images it exports, and the Wayland shell shares and attaches them on its own connection, paced by frame callbacks. XWayland is the fallback. One GPU loop drives every GPU window (src/app/gpu.zig's window contract). [Surfaces](docs/guide/surface.md)
 - `lcgf_app` draws on the GPU on macOS and Windows, through the same loop as Linux (src/app/gpu.zig's window contract): Metal in an AppKit window (src/app/gpu_macos.zig), with application images and the text service over Core Text; Direct3D 12 in a Win32 window (src/app/gpu_win32.zig), the default back end there. Both keep the window's picture and redraw only damage. Metal is cross-built and checked by recorded Objective-C calls, not run on a Mac; Direct3D 12 is tested under Wine with vkd3d, not on Windows. On macOS `LCGF_RENDER=sw` opens the shell's own Metal window, which has no live `Surface`.
 
-### Changed
+### Changed (incompatible)
 
 - Sibling widgets share one shape: `button.buttonFace` takes the face, then the text style, and `breadcrumb.trailFace`, `card.openFace`, `chip.chipFace`, `colorpicker.colorpickerFace`, `range.rangeFace`, `spinner.spinnerFace`, `table.tableFace` and `vlist.vlistFace` take the styles the theme's functions hard-coded, so each `xStyle(th)` helper is a real degree of freedom. `ct.buttonFace` replaces `ct.buttonStyled`.
 - Containers open and close the same way: `card.close` ends what `card.open` started, and `widgets_scroll.close` takes the handle `open` or `openArea` returned.
-- `widgets_base.disabled(f, th, off)` opens a group whose widgets take no input while `off`, are drawn at `Theme.disabled_opacity` (new, 0.45) and, with `widgets_base.disabledState` on the group's node, report `disabled` to assistive technology.
 - `lcgf.widgets_scroll` holds both scroll areas: the one-axis `open` over last frame's measured content, and the two-axis `openArea` and `openAreaFace` over a given extent (formerly `scroll_area.open` and `openFace`), with `State`, `Behavior`, `Appearance` and `ct.scrollArea`.
 - `kit` `SliderOptions` is `{ lo, hi }`, like `slider(.., lo, hi)`. The form example builds its fields with `widgets_textfield.textfield` and `widgets_number.number`.
 - Flex line tables hold every line a tree can make (`2 * nodes - 1`); nested wrapping rows no longer write past them. `Flex` takes 28 more bytes per node of capacity (seven line columns).
+- `Frame.end` takes named options and replaces 28 ways to end a frame:
+  `f.end(.{ .text = font, .flex = &fx, .grids = &gs, .anchors = &an, .sticky = &st, .layers = &ly,
+  .directions = &rtl, .rounding = grid })`,
+  each compiled in only when named, in any combination (a real shaper with grids, rounding with
+  side tables). `f.end(.{})` is unchanged. `layout`, `arrange`, `finalizeLayout` and `finish` are
+  its halves. A real shaper is `stack.font(ascent)` or `stack.styledFont(...)`.
+- The context-menu key opens only the menu of the focused target. `contextmenu.advance` takes `target_focused`.
+- `list.rowAt(top, pitch, y, count)` takes the row geometry; `listFace` with its own padding or text size hits the row under the pointer; a click on an empty list selects nothing.
+- Overlays (popover, dialog, menu, menubar, select, combobox, context menu, date picker, toast, tooltip) are named by an `Id` like every other widget, so one can be made per row: `menu.trigger(f, th, id.with(row), title)`. Their parts are `popover.partId(id, .panel)` and their items `popover.itemId(id, k)`; `records.build` gives every popup, menu, menubar and dialog row its own overlay.
+- `ComptimeUi.frame(in, .{ .settings, .text, .directions, .rounding })` and `rebuild(in, ...)` take named options, as `Frame.end` does, and replace `frameWithSettings`, `frameWithPresentation` and `frameText`; a shaped `rebuild` exists.
+- `ct_layout`'s `run` and `passes` take named options (`.live`, `.spans` and `.font`, `.rounding`) and replace their twelve variants.
+- Every button-like part fires by one rule: Enter, or Space on release, with no modifier: popover, dialog, menu and select triggers and table headers now take the keyboard; accordion headers, toolbar items and tabs fire on Space's release, not its press; Ctrl+Enter activates nothing. `keys.buttonPresses` and `keys.linkPresses` are the rule.
+- `dialog.show` takes the page's keyboard focus while it is open and gives it back when it closes: keys no longer reach a field behind it.
+
+### Changed
+
+- A quad on the GPU draws only the pixels whose centre is inside its rect, as sw does (`quad.wgsl`; `shaders/gen` regenerated). A rasteriser snaps vertices to a sub-pixel grid, so a pixel centre a hair from the edge between two glyph quads went to the other glyph (the bundled bitmap font at 13 px, window scale 1.25). `text-repro` and `text-repro-app` compare GPU text with sw; `ci/jobs/vk.sh` runs them.
+- `zig build` fetches only what the step it runs uses: a plain build or `zig build test` downloads `ucd` and `vulkan_headers` (77 MB), no longer the comparison frameworks, AccessKit, HarfBuzz and CLDR (about 750 MB more); `b.dependency("lcgf", ...)` is unchanged for dependents.
+- `zig build lint` answers from a stamp when sources, linter and baseline are unchanged, and `fmt` no longer walks `zig-pkg/`; `lcgf_app`'s tests run again only when a binary changes or `LCGF_X11_TEST_DISPLAY` is set. `build.zig` is table-driven where its examples, probes and tools repeated the same module, executable and step.
+- Touching a signal that was never set (`Cell.of` before its first change) is a no-op; it indexed 16 GiB past the version column.
+- Canvas rows survive a frame that was begun and not finished: `Context.canvas_gen` records which generation of the host's rows `DrawList.canvases` points at, so the next canvas no longer lands past them.
+- A stiff spring stays stable at a low frame rate: `step` clamps damping and stiffness per lane where the step would diverge (`2*d*h + k*h*h >= 4`); stable springs move as before.
+- A cull no longer leaves stale commands behind a font's decorations (DRAW-1): `Frame.finish` runs the damage hook after `decorate`, so underline bars are culled like any quad and every batch names rows of `quad_len`. `damage.cull`'s doc says re-encoding is valid only before it.
+- Hiding a node (`Style.participation`) damages its box (DRAW-2): the paint bit is a hashed paint input, as the text and custom draws it gates.
+- A change of the clip a node is painted under damages it (DRAW-3): the clip rect is a hashed paint input.
+- Raising a node to another stacking layer damages it (DRAW-4): `Damage.frame` takes `Folds`, whose `layer` column (`Context.damage_layers`, set around the hook) is folded into each node's hash.
+- Recolouring, resizing or changing the font or decoration of a span (`Frame.textSpans`) damages its text (DRAW-5): `Damage.frame` folds each styled leaf's spans (`Spanned.fold`) into its node's hash. A paragraph style from the host's default (`Spanned.styled`) is not hashed.
+- `Mono.quads` keeps a run that does not wrap on one line, as `measure` counts it, so its overflow no longer draws outside the damage it reports (DRAW-6): `TextRun` takes the run's `wrap` flag in two bytes beside `font` (now `u16`, the size of `Texts.font`); its size is unchanged.
+- A subtree `Frame.reuse` would copy is built again when it held a `textSpans` leaf last frame (RUNTIME-4): the copy drew the leaf in its base style and left `Spanned` empty. `Spanned` keeps last frame's rows (`prev_rows`, one `u32` column more per row).
+- `widgets_base.disabled(f, th, off)` opens a group whose widgets take no input while `off`, are drawn at `Theme.disabled_opacity` (new, 0.45) and, with `widgets_base.disabledState` on the group's node, report `disabled` to assistive technology.
 - Grids: an auto item spanning more columns than a repeat grid has marks only the cells it takes; an item placed after the tree filled up is left out; a subgrid declared when the grid tables are full is an overflow, not a panic; flex shrink and baselines after a grid are those of the same page without it.
 - `levels` carves one more row at one lane; CI tests one lane (`lanes-1`).
 - `Limits.depth` below 2 is raised to 2.
@@ -68,34 +84,23 @@
   - `reuse` costs O(log n) in the frame's text, custom and extras rows, not O(n);
   - `end` on the default grid after a frame on another grid lays a copy out again;
   - `Frame.transition` scans the tween table only when it is nearly full.
-
-- `Frame.end` takes named options and replaces 28 ways to end a frame:
-  `f.end(.{ .text = font, .flex = &fx, .grids = &gs, .anchors = &an, .sticky = &st, .layers = &ly,
-  .directions = &rtl, .rounding = grid })`,
-  each compiled in only when named, in any combination (a real shaper with grids, rounding with
-  side tables). `f.end(.{})` is unchanged. `layout`, `arrange`, `finalizeLayout` and `finish` are
-  its halves. A real shaper is `stack.font(ascent)` or `stack.styledFont(...)`.
-
 - The desktop examples are packages on `lcgf_app`, written as an application is: `main` calls `lcgf_app.run`, build.zig calls `lcgf.addApp` with the render back end left at its default. dashboard draws its charts with `Frame.canvas`; viewport's sphere is a `Surface` drawn by a WGSL shader, and a CPU-shaded `lcgf_app.Image` in the software window; texture gives its inner UI as an `lcgf_app.Image`. `ci/run.sh examples` builds and tests each package, `examples-x11` runs each window on the GPU and in software. [Examples](examples/README.md)
 - `zig build examples` tests the microcontroller demo and links it for a Cortex-M7; it no longer builds `example-<name>` X11 programs.
 - The window-resize comparison (bench/vs/window-resize) runs LCGF through `lcgf_app`'s X11 software window, where it ran on the example host.
 - A combo box loses its typing focus with the page's focus (Tab away no longer leaves it taking text).
 - `number.Number`: the value is the master while the field is not focused; a value the application writes is shown, and the text is committed when focus leaves or on Enter.
 - A shown toast keeps the host building frames until it hides.
-- The context-menu key opens only the menu of the focused target. `contextmenu.advance` takes `target_focused`.
 - `records.build`: tab and toolbar ids are derived from their own row, so a tab whose panel is a split no longer moves the split.
-- `list.rowAt(top, pitch, y, count)` takes the row geometry; `listFace` with its own padding or text size hits the row under the pointer; a click on an empty list selects nothing.
 - A run-time slider or number field over a reversed range clamps into it instead of panicking.
-- Every button-like part fires by one rule: Enter, or Space on release, with no modifier: popover, dialog, menu and select triggers and table headers now take the keyboard; accordion headers, toolbar items and tabs fire on Space's release, not its press; Ctrl+Enter activates nothing. `keys.buttonPresses` and `keys.linkPresses` are the rule.
-- `dialog.show` takes the page's keyboard focus while it is open and gives it back when it closes: keys no longer reach a field behind it.
-- Overlays (popover, dialog, menu, menubar, select, combobox, context menu, date picker, toast, tooltip) are named by an `Id` like every other widget, so one can be made per row: `menu.trigger(f, th, id.with(row), title)`. Their parts are `popover.partId(id, .panel)` and their items `popover.itemId(id, k)`; `records.build` gives every popup, menu, menubar and dialog row its own overlay.
 - Combobox, context menu, date picker and toast have `ct.*` forms that work inside `ComptimeUi` beside any other widget.
 - `dialog.showFace`, `combobox.inputFace`/`listFace`, `contextmenu.showFace`, `datepicker.buttonFace`/`dialogFace` and `toast.showFace` restyle them.
-- `ComptimeUi.frame(in, .{ .settings, .text, .directions, .rounding })` and `rebuild(in, ...)` take named options, as `Frame.end` does, and replace `frameWithSettings`, `frameWithPresentation` and `frameText`; a shaped `rebuild` exists.
-- `ct_layout`'s `run` and `passes` take named options (`.live`, `.spans` and `.font`, `.rounding`) and replace their twelve variants.
+- `Frame.reuse` over 1,000 memoized subtrees builds a frame in 172.6 µs instead of 268.7 µs, and the whole frame takes 262.3 µs instead of 359.2 µs (median of 12 interleaved pairs, ReleaseFast, Ryzen 7 8700F, one pinned core); with 100 subtrees it costs 0.6 µs more (15.9 to 16.4 µs). [docs/perf/RESULTS.md](docs/perf/RESULTS.md)
+- A frame with one styled text leaf (`f.textSpans`) takes 53.0 µs instead of 694.5 µs (TEXT-7; the `app-text-bench` frame, 12 pairs, same machine); the plain frame is unchanged (46.7 against 47.0 µs), and the text service's frames are unchanged within 1% (45.1 µs steady against 45.0).
+- The list and resize build-pass regression found while measuring this release (labels built through `widgets_label.label` and `textStyled`, from `3e7bfc3e`) is fixed in `f06ed448`: the list frame takes 7.0 µs, back to v0.2.0's level (7.8 µs before the fix). TODO(lead): source
 
 ### Removed
 
+- Removed the build steps `swbench-build`, `ct-layout-size` and `vk-canvasbench` (nothing used them).
 - `popover.ComptimePage` and the generators built for it (`Popover`, `Menu`, `Select`, `MenuBar`, `Dialog`, `Modal`, `ModalFill`, `Tooltip`, `Toast`, `Combobox`, `ContextMenu`, `Datepicker`): the `ct.*` forms in a `ComptimeUi` page replace them. The recipe overlays' `ct.Menu`, `ct.Popover`, `ct.Tooltip` and `ct.Toast` hooks run on a page private to `recipe_overlays.zig`.
 - `button.buttonStyled` and `ct.buttonStyled` (`buttonFace` takes the face, then the text style); `lcgf.scroll_area` (merged into `lcgf.widgets_scroll`).
 - `widgets_base.label`, `button`, `checkbox` and `slider` and their `ct` forms (and `ct.custom`): the same-named functions of `widgets_label`, `widgets_button`, `widgets_checkbox` and `widgets_slider` replace them, and unlike them take the keyboard. `widgets_base`'s look helpers (`labelText`, `buttonStyle`, ...) are private; use the production modules'. `keys.activations`. The test modules exported as `lcgf.widgets_check`, `lcgf.theme_tests`, `lcgf.image_tests`, `lcgf.text_edit_tests` and `lcgf.fallback_tests`, and `theme.recipes.tests` and `extra_tests`: they are still compiled and run by `zig build test`.
@@ -112,10 +117,15 @@
   `rounding`. For `endTextStyled`, pass `stack.styledFont(ascent, styled, rows, rects)`.
   Replace `style.locale.end`, `layoutWith`, `endText` and `layoutText` with the frame's
   `end` or `layout` taking `directions`, `rounding` and the chosen font.
-
 - The software-only example host (src/example/host.zig: `Smoke`, the `under`, `drawCustom`, `images`, `glyphs` and `textImages` hooks, `Incremental`), its X11 runner (src/example/window.zig) and `buildDesktopExample`. An application copied from an example: build it with `lcgf.addApp` and run it with `lcgf_app.run`; draw what a hook drew with a `Surface`, `Frame.canvas` or an `lcgf_app.Image` (docs/guide/surface.md).
 - `spec.checkbox`/`spec.slider` and `Spec.Kind.checkbox`/`.slider`: `checkbox.ct.checkbox`/`slider.ct.slider` replace them. `validate.check` now types a bound widget by its `bindError` and asks a widget (`Spec.widget`) that holds no label for an accessible name.
 - `ComptimeUi.frameWithSettings`, `frameWithPresentation` and `frameText`; `ct_layout`'s `runText`, `runLive`, `runLiveText`, `runRounded`, `runTextRounded`, `runLiveRounded`, `runLiveTextRounded`, `passesText`, `passesLive` and `passesLiveText`; and `locale.Presentation`, `LayoutError`, `validateDirections` and `beforeLayout`. Name the options of `frame`, `rebuild`, `run` and `passes` instead.
+
+### Known limits
+
+- The comptime front end reports `pressed` as a level, not an edge; the overlays use `popover.ctPress` for the edge.
+- The recipe overlays keep a private page for per-row hiding.
+- The one-axis scroll form (`widgets_scroll.open`) is not yet a tier over the two-axis core (`openArea`).
 
 ## 0.2.0 — 2026-11-27
 
@@ -128,7 +138,7 @@ The first tagged release: [v0.2.0](https://github.com/OmarSiwy/LCGF/releases/tag
 - Three layers for what widgets cannot draw: `Surface` for raw GPU drawing, `Frame.canvas` for 2D content that draws the same on every back end, software included, and `lcgf_app.Image` for CPU pixels. [Design](docs/DESIGN.md)
 - `lcgf_app` draws text with real fonts at the window's scale: `Options.fonts` (font k is file k), else the system's default faces where the build can ask for them, else the bundled bitmap font. `Options.text` sizes the text service. [Text guide](docs/guide/text.md)
 - `lcgf_app` takes an application's images through an optional `pub fn images(*App) []const lcgf_app.Image`: straight RGBA8 `pixels`, or `alpha` (coverage, tinted by the node's fill), a size and a generation; at most `images_max`. `Style.texture` k + 1 is image k. A new generation, set in a frame the application asks for, redraws only the nodes that show the image (`damage.addTextures`); a change in the number of images or an image's size redraws the whole window, as does, on the GPU, a new generation in a surface's frame.
-- The canvas row format is general: a row has its own colour (`Instances.colors`, on by default; `setColor`) over its layer's, the palette is optional (`CanvasOptions.palette` defaults to `Palette.none`, every row `Layer.default`), a stroke is its layer's width in logical pixels or the row's world-unit `.width`, and a dashed layer holds its on and off lengths (`Layer.of(.{ .dash = .{ on, off } })`). A changed row uploads 36 bytes to the GPU. The limits are stated in src/draw/canvas.zig: no joins between segments, a polygon tests every edge per pixel, no curves or gradients. [docs/plans/schemify.md](docs/plans/schemify.md) has a migration table.
+- The canvas row format is general: a row has its own colour (`Instances.colors`, on by default; `setColor`) over its layer's, the palette is optional (`CanvasOptions.palette` defaults to `Palette.none`, every row `Layer.default`), a stroke is its layer's width in logical pixels or the row's world-unit `.width`, and a dashed layer holds its on and off lengths (`Layer.of(.{ .dash = .{ on, off } })`). A changed row uploads 36 bytes to the GPU. The limits are stated in src/draw/canvas.zig: no joins between segments, a polygon tests every edge per pixel, no curves or gradients. The [migration table](https://github.com/OmarSiwy/LCGF/blob/v0.2.0/docs/plans/schemify.md) is in the v0.2.0 tree.
 - `lcgf_app` turns damage on: an unchanged frame presents nothing and a changed one redraws only what changed.
 - `lcgf_app.Canvas`: a canvas whose camera and palette the application changes and `redraw()`s with no `build` on the GPU window, which draws the canvas node's rectangle again from the rows it already holds, uploading the camera and nothing of the UI's; a software window builds a frame for it. Also in a composed page and with labels. [Surfaces](docs/guide/surface.md)
 - Canvas labels in real fonts, sharp at any zoom: an `App` with a field `labels: lcgf_app.Labels` gets the window's text service and a distance atlas (`Options.labels`) before its first `build`, and makes labels with `labels.label(&shapes, str, .{ .origin, .px })`. `Options.canvas` sizes the GPU window's canvas rows (4096 rows and 4096 polygon vertices by default).
@@ -171,7 +181,7 @@ The first tagged release: [v0.2.0](https://github.com/OmarSiwy/LCGF/releases/tag
 - The Metal back end is cross-built only; its device tests and goldens need a macOS runner (`ci/run.sh macos`, outside `all`).
 - A canvas pan that comes from pointer input builds a frame, because input is handled in `build`: `Canvas.redraw` saves the build only for camera moves the program makes itself (an animation, follow, zoom to fit).
 - A row of the canvas has one colour of its own, for both its stroke and its fill.
-- Measurements on hardware: the GPU window was measured on an NVIDIA GeForce RTX 5060 at commit 71cae28e (docs/plans/window.md has the numbers and their conditions). At this tag the run could not be repeated: the display took about 30 of every 300 frames, on the earlier whole-redraw path as well, so the canvas redraw and the 100,000-row canvas have no hardware number. The GPU evidence for this tag is Mesa lavapipe.
+- Measurements on hardware: the GPU window was measured on an NVIDIA GeForce RTX 5060 at commit 71cae28e ([docs/plans/window.md at v0.2.0](https://github.com/OmarSiwy/LCGF/blob/v0.2.0/docs/plans/window.md) has the numbers and their conditions). At this tag the run could not be repeated: the display took about 30 of every 300 frames, on the earlier whole-redraw path as well, so the canvas redraw and the 100,000-row canvas have no hardware number. The GPU evidence for this tag is Mesa lavapipe.
 
 ## Maintaining the changelog
 

@@ -623,7 +623,7 @@ The original lecture landing page and related API-design articles were readable.
 
 ## Repository conventions reviewed
 
-- [Architecture](../../DESIGN.md), [code standard](../../CODE_STANDARD.md), [contributing](../../../CONTRIBUTING.md) and [repository instructions](../../../CLAUDE.md).
+- [Architecture](../../DESIGN.md), [code standard](../../CODE_STANDARD.md), [contributing](../../../CONTRIBUTING.md) and [repository instructions](../../../AGENTS.md).
 - Existing system API-design guide in `.claude/skills/system-api-design/SKILL.md` was read. Its project-specific constraints are distinguished from claims attributed to Muratori.
 - Earlier local optimization work was not treated as merged upstream behavior. Old planning documents were cross-checked where they conflicted with current source.
 - No runtime build or benchmark was performed for this documentation-only branch. Source-inspection risks have explicit future reproduction criteria.

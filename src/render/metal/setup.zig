@@ -11,8 +11,7 @@
 //! The window keeps its picture: a texture of its own, in the layer's format and of its
 //! drawable size, that holds what the window shows between frames. A frame draws the UI into
 //! the picture only inside its damage, from rows that stay in the renderer's shared buffer
-//! until a new list replaces them, then copies the picture to the drawable
-//! (docs/plans/window.md, "How a frame is drawn"):
+//! until a new list replaces them, then copies the picture to the drawable:
 //!
 //!     var w = try Window.init(size, scale, .{});
 //!     w.layer.attach(view);
