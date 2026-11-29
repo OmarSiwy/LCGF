@@ -75,6 +75,8 @@ pub const Memos = struct {
 /// An active text-input subtree rebuilds to republish the current IME/caret host request.
 /// A copy preserves declared focus scopes and keeps animations and pending timers alive. A
 /// timer due inside the subtree rebuilds it so the request can fire and update the application.
+/// A subtree that held a styled text leaf (`Frame.textSpans`) last frame is rebuilt too: a copy
+/// would draw it in its base style.
 /// Reuse skips building (the caller's code and the column writes); layout and paint still run
 /// over the copied rows.
 pub fn reuse(f: *Frame, id: Id, deps: []const Signal) bool {
@@ -158,7 +160,10 @@ pub fn reuse(f: *Frame, id: Id, deps: []const Signal) bool {
     }
     // The cursors as stored (255 for none), compared without unwrapping optionals.
     const same_cursor = t.x.row[t.c.scope[new_parent]].active_cursor == prev.x.row[prev.c.scope[prev.c.parent[a]]].active_cursor;
-    const ok = andB(andB(same_inputs, from_last_frame), andB(andB(!touched, fits), andB(!busy, andB(andB(same_participation, same_cursor), references_valid))));
+    // A copy carries no `textSpans` styles (they are kept per frame, not per row): a subtree
+    // that held a styled leaf last frame is built again, so it draws as the build it replaces.
+    const styled = styledIn(ctx, k0, k1);
+    const ok = andB(andB(same_inputs, from_last_frame), andB(andB(!touched, fits), andB(!busy, andB(andB(same_participation, same_cursor), andB(references_valid, !styled)))));
 
     // The subtree starts at the next row whether it is copied or rebuilt.
     m.c.id[slot] = k;
@@ -206,6 +211,14 @@ fn rangeRanks(nodes: []const u32, len: u32, low: u32, high: u32) [2]u32 {
         lo_a + @intFromBool(andB(one, nodes[lo_a] < low)),
         lo_b + @intFromBool(andB(one, nodes[lo_b] < high)),
     };
+}
+
+/// True when one of last frame's styled text leaves (`Spanned.prev_rows`, ascending) has its
+/// text row in [k0, k1): one rank for each end. No spans enabled: false.
+fn styledIn(ctx: *const Context, k0: u32, k1: u32) bool {
+    const s = ctx.spanned orelse return false;
+    const lo, const hi = rangeRanks(s.prev_rows, s.prev_len, k0, k1);
+    return hi != lo;
 }
 
 /// Appends last frame's rows [a, b) of the tree, `ks` of the texts, `cs` of the customs and
@@ -1607,4 +1620,79 @@ test "reuse: many copied subtrees match building them (ranks by binary search)" 
     }
     // Built once, copied after.
     try testing.expectEqual(@as(u32, 120), builds);
+}
+
+/// A frame of a styled leaf, inside the panel or beside it, and a plain label inside the panel.
+const Styled = struct {
+    const protocol = @import("../text/protocol.zig");
+    const Spanned = @import("spanned.zig").Spanned;
+    const limits: @import("context.zig").Limits = .{
+        .nodes = 32,
+        .texts = 8,
+        .customs = 2,
+        .strings = 256,
+        .signals = 2,
+        .memos = 2,
+        .depth = 6,
+    };
+    const Where = enum { inside, beside };
+    var buf_a: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    var buf_b: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    var raw: [2][Spanned.requiredBytes(4)]u8 align(mem.column_align) = undefined;
+    const big = [_]protocol.Span{.{ .start = 2, .style = .{ .px = 40, .color = .rgb(255, 0, 0) } }};
+
+    /// `where`: the styled leaf is in the reusable panel, or before it.
+    fn frame(ctx: *Context, input: *const Input, where: Where, rebuild: bool, builds: *u32) Output {
+        var f = ctx.begin(input);
+        if (where == .beside) _ = f.textSpans("AVTa", .{ .px = 12 }, &big, .{});
+        if (rebuild or !f.reuse(id_panel, &.{})) {
+            builds.* += 1;
+            _ = f.open(id_panel, .{ .size = .{ .px(100), .px(60) } });
+            if (where == .inside) _ = f.textSpans("AVTa", .{ .px = 12 }, &big, .{});
+            _ = f.text("plain", .{ .px = 12 });
+            f.close();
+        }
+        // lcgf_app's `Bitmap.end`: the styled path only when a frame has styled leaves.
+        if (ctx.spanned) |s| if (s.len > 0) return f.end(.{ .text = s.mono() });
+        return f.end(.{});
+    }
+
+    fn run(where: Where, retained_builds: *u32, kept: *u32) !void {
+        var sp: [2]Spanned = undefined;
+        for (&sp, &raw) |*s, *bytes| {
+            var carver: mem.Carver = .{ .buf = bytes };
+            s.* = Spanned.init(&carver, 4);
+        }
+        var retained = try Context.init(&buf_a, limits);
+        var rebuilt = try Context.init(&buf_b, limits);
+        retained.enableSpans(&sp[0]);
+        rebuilt.enableSpans(&sp[1]);
+        const in: Input = .{ .viewport = .{ 400, 300 } };
+        var spare: u32 = 0;
+        for (0..4) |_| {
+            const got = frame(&retained, &in, where, false, retained_builds);
+            const want = frame(&rebuilt, &in, where, true, &spare);
+            try testing.expectEqual(sp[1].len, sp[0].len);
+            try expectFrameEqual(want, got);
+            kept.* = retained.memos.kept_len;
+        }
+    }
+};
+
+test "audit-runtime A6: a copied subtree keeps its text spans" {
+    var builds: u32 = 0;
+    var kept: u32 = 0;
+    try Styled.run(.inside, &builds, &kept);
+    // A subtree with a styled leaf is built every frame: a copy would draw it plain.
+    try testing.expectEqual(@as(u32, 4), builds);
+    try testing.expectEqual(@as(u32, 0), kept);
+}
+
+test "reuse: a subtree without styled text is still copied while another leaf is styled" {
+    var builds: u32 = 0;
+    var kept: u32 = 0;
+    try Styled.run(.beside, &builds, &kept);
+    try testing.expectEqual(@as(u32, 1), builds);
+    // A px panel is a relayout boundary: its copy stays on its rows.
+    try testing.expectEqual(@as(u32, 1), kept);
 }

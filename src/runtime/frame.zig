@@ -575,7 +575,22 @@ pub const Frame = struct {
             if (comptime @hasDecl(@TypeOf(font), "decorate"))
                 font.decorate(&f.ctx.draw, f.texts());
         }
+        // After `decorate`: it re-encodes the commands from the ops `paint.emit` wrote, which
+        // `cull` leaves as they were, so a cull before it would leave stale commands.
+        if (f.ctx.damage_hook != null) f.recordDamage(ly);
         return out;
+    }
+
+    /// Runs the damage hook on the finished list. The layers of a layered frame (kept by
+    /// `Layers.reset`, which clears only `own`) are part of what the hook hashes.
+    fn recordDamage(f: *Frame, ly: ?*overlay.Layers) void {
+        const ctx = f.ctx;
+        const record = ctx.damage_hook.?;
+        const t = f.tree();
+        const strings = &ctx.strings[ctx.cur];
+        ctx.damage_layers = if (ly) |l| l.c.layer[0..t.len] else &.{};
+        record(ctx, t, f.texts(), &ctx.customs[ctx.cur], strings.buf[0..strings.len]);
+        ctx.damage_layers = &.{};
     }
 
     /// `font` over this frame's strings: a font with a `strings` field takes the bytes (a
@@ -742,7 +757,6 @@ pub const Frame = struct {
         paint.emitLayered(t, tx, cu, strings.buf[0..strings.len], layers, &ctx.draw);
         layers.reset();
         if (ctx.canvas_hook) |mark| mark(ctx);
-        if (ctx.damage_hook) |record| record(ctx, t, tx, cu, strings.buf[0..strings.len]);
         ctx.anims.sweep(ctx.frame);
         ctx.tweens.sweep(ctx.frame);
         // The tables flag their own overflow; the frame reports them together.
@@ -778,7 +792,6 @@ pub const Frame = struct {
         const cu = &ctx.customs[ctx.cur];
         paint.emit(t, tx, cu, strings.buf[0..strings.len], &ctx.draw);
         if (ctx.canvas_hook) |mark| mark(ctx);
-        if (ctx.damage_hook) |record| record(ctx, t, tx, cu, strings.buf[0..strings.len]);
         ctx.anims.sweep(ctx.frame);
         ctx.tweens.sweep(ctx.frame);
         // The tables flag their own overflow; the frame reports them together.

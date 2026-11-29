@@ -175,6 +175,9 @@ pub const Context = struct {
     damage: Damage,
     /// Set by `trackDamage`: records each frame and culls its draw list.
     damage_hook: ?*const fn (ctx: *Context, t: *const Tree, tx: *const Texts, cu: *const Customs, strings: []const u8) void = null,
+    /// The stacking layer of each node of the frame being finished, while `damage_hook` runs
+    /// (`Layers.reset` has cleared the layers' own column by then); empty otherwise.
+    damage_layers: []const u8 = &.{},
     /// The next frame repaints everything (`redrawAll`, or a new viewport or scale).
     redraw_all: bool = false,
     /// Viewport and scale of the last `begin`.
@@ -246,8 +249,13 @@ pub const Context = struct {
         ctx.redraw_all = true;
     }
 
+    /// What the damage hook hashes besides the tree: this frame's layers and styled leaves.
+    fn folds(ctx: *const Context) damage.Folds {
+        return .{ .layer = ctx.damage_layers, .spanned = ctx.spanned };
+    }
+
     fn recordDamage(ctx: *Context, t: *const Tree, tx: *const Texts, cu: *const Customs, strings: []const u8) void {
-        _ = ctx.damage.frame(t, tx, cu, strings);
+        _ = ctx.damage.frame(t, tx, cu, strings, ctx.folds());
         damage.cull(&ctx.draw, if (ctx.redraw_all) &damage.Region.everything else &ctx.damage.region);
         ctx.redraw_all = false;
     }
@@ -255,7 +263,7 @@ pub const Context = struct {
     // tidy: allow(line-too-long) the hook's signature; the API index reads one-line ones
     fn recordDamageWhole(ctx: *Context, t: *const Tree, tx: *const Texts, cu: *const Customs, strings: []const u8) void {
         std.debug.assert(ctx.limits.damage);
-        _ = ctx.damage.frame(t, tx, cu, strings);
+        _ = ctx.damage.frame(t, tx, cu, strings, ctx.folds());
         ctx.draw.damage = if (ctx.redraw_all) .everything else ctx.damage.region;
         ctx.redraw_all = false;
     }
@@ -265,6 +273,7 @@ pub const Context = struct {
     pub fn enableSpans(ctx: *Context, s: *@import("spanned.zig").Spanned) void {
         std.debug.assert(s.rows.len > 0);
         s.len = 0;
+        s.prev_len = 0;
         ctx.spanned = s;
     }
 
@@ -418,10 +427,7 @@ pub const Context = struct {
         ctx.flips.overflow = false;
         ctx.frame +%= 1;
         ctx.memos.kept_len = 0;
-        if (ctx.spanned) |s| {
-            s.len = 0;
-            s.overflow = false;
-        }
+        if (ctx.spanned) |s| s.begin();
 
         const prev = &ctx.trees[ctx.cur ^ 1];
         ctx.inter.stepWithHit(prev, in, node);

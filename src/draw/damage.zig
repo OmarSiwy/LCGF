@@ -16,6 +16,7 @@ const Look = @import("../core/tree.zig").Look;
 const Texts = @import("../core/texts.zig").Texts;
 const Customs = @import("../core/customs.zig").Customs;
 const DrawList = @import("draw_list.zig").DrawList;
+const Spanned = @import("../runtime/spanned.zig").Spanned;
 const mem = @import("../core/mem.zig");
 const simd = @import("../core/simd.zig");
 const W = simd.lanes;
@@ -121,7 +122,14 @@ pub const Region = struct {
 };
 
 /// Everything sweep 1 of `paint.emit` reads for one node's quad, as one hashed row.
-const QuadInputs = extern struct { rect: [4]f32, vis: [4]f32, look: Look, border: f32, uv: [4]f32, radii: [4]f32, alpha: f32, world: [6]f32, clip_radii: [4]f32, prepared_texture: u32, paint_revision: u32 };
+const QuadInputs = extern struct { rect: [4]f32, vis: [4]f32, look: Look, border: f32, uv: [4]f32, radii: [4]f32, alpha: f32, world: [6]f32, clip_radii: [4]f32, prepared_texture: u32, paint_revision: u32, clip: [4]f32, paints: u32 };
+
+comptime {
+    // Hashed as bytes: no padding.
+    var n: usize = 0;
+    for (@typeInfo(QuadInputs).@"struct".field_types) |T| n += @sizeOf(T);
+    std.debug.assert(@sizeOf(QuadInputs) == n);
+}
 
 /// Writes, for every node of `t`, a hash of what painting it reads: its rect, its visible
 /// (clipped) rect, its look, and the text run or custom draw it owns. Two frames that paint a
@@ -154,6 +162,8 @@ inline fn hashInto(t: *const Tree, tx: *const Texts, cu: *const Customs, strings
             .clip_radii = geometry.nodeClipRadii(t, i),
             .prepared_texture = x.row[own].prepared_texture,
             .paint_revision = x.row[own].paint_revision,
+            .clip = geometry.nodeClip(t, i),
+            .paints = @intFromBool(t.participation(@intCast(i)).paint),
         };
         out[i] = @truncate(std.hash.Wyhash.hash(0, std.mem.asBytes(&row)));
     }
@@ -197,6 +207,16 @@ inline fn hashInto(t: *const Tree, tx: *const Texts, cu: *const Customs, strings
     }
 }
 
+/// What `Damage.frame` folds into the per-node hashes besides what the tree holds: the paint
+/// inputs that live in the host's side tables.
+pub const Folds = struct {
+    /// Each node's stacking layer (`overlay.Layers.c.layer`), or empty when every node is in
+    /// layer 0: raising a node over another is a paint input.
+    layer: []const u8 = &.{},
+    /// The frame's styled text leaves (`Frame.textSpans`): a span's style is a paint input.
+    spanned: ?*const Spanned = null,
+};
+
 /// Damage state across frames: two generations of the per-node hash, written alternately, as
 /// prototype/ui.zig `Context.trees` keeps two trees. Rows are compared by index, so a node that
 /// moves to another row counts as changed in both rows.
@@ -239,13 +259,17 @@ pub const Damage = struct {
 
     /// Records this frame's paint inputs, marks in `dirty` the rows that differ from the last
     /// frame recorded and sets `region` to what they covered then and cover now. Returns the
-    /// number of dirty rows.
-    pub fn frame(dm: *Damage, t: *const Tree, tx: *const Texts, cu: *const Customs, strings: []const u8) u32 {
+    /// number of dirty rows. `folds` adds the paint inputs the side tables hold.
+    pub fn frame(dm: *Damage, t: *const Tree, tx: *const Texts, cu: *const Customs, strings: []const u8, folds: Folds) u32 {
         std.debug.assert(t.len <= dm.cap);
+        std.debug.assert(folds.layer.len <= t.len);
         const now = &dm.gen[dm.cur];
         const last = &dm.gen[dm.cur ^ 1];
         now.len = t.len;
         hashInto(t, tx, cu, strings, now.hash, &now.vis);
+        // Layer 0 leaves a hash as it was; an empty slice loops no time.
+        for (folds.layer, now.hash[0..folds.layer.len]) |l, *h| h.* ^= @as(u32, l) *% 0x9E3779B1;
+        if (folds.spanned) |sp| sp.fold(tx, now.hash);
         const both = simd.u(@min(now.len, last.len));
         const either = simd.u(@max(now.len, last.len));
         var count: simd.U = @splat(0);
@@ -304,7 +328,9 @@ pub fn addTextures(d: *const DrawList, changed: u128, into: *Region) void {
 /// reach it. Kept quads stay in paint order; a batch left empty is removed, text and custom
 /// commands are kept. Two batches with the same key that a removed batch used to separate are
 /// left as two commands. Rewrites `d` in place: every write lands at or before the row it reads.
-/// Sets `d.damage` to `g`, which is how the renderer learns what to redraw.
+/// Sets `d.damage` to `g`, which is how the renderer learns what to redraw. After `cull` the
+/// `op` columns are as `paint.emit` wrote them, not what `d.cmd` holds: re-encoding
+/// (`paint.encode`, `order.mergeAcrossText`) is valid only before it.
 pub fn cull(d: *DrawList, g: *const Region) void {
     const quads_kind = @backingInt(DrawList.Kind.quads);
     var q: u32 = 0;
@@ -454,18 +480,18 @@ test "Damage.frame: first frame all dirty, a repeat none, a one-node change that
     var buf: [Scene.bytes]u8 align(mem.column_align) = undefined;
 
     var sc: Scene = .build(&buf, .{});
-    try testing.expectEqual(8, dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len]));
+    try testing.expectEqual(8, dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], .{}));
     sc = .build(&buf, .{});
-    try testing.expectEqual(0, dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len]));
+    try testing.expectEqual(0, dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], .{}));
     sc = .build(&buf, .{ .ok_fill = .rgb(90, 90, 200) });
-    try testing.expectEqual(1, dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len]));
+    try testing.expectEqual(1, dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], .{}));
     try testing.expectEqual(1, dm.dirty[Scene.ok]);
     // The one dirty row is a 40x20 button in a 400x300 window.
     const r = sc.t.rect(Scene.ok);
     try testing.expectEqual(40 * 20, r.w() * r.h());
     // Back to the first look: the same row again, compared with the frame before.
     sc = .build(&buf, .{});
-    try testing.expectEqual(1, dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len]));
+    try testing.expectEqual(1, dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], .{}));
     try testing.expectEqual(1, dm.dirty[Scene.ok]);
 }
 
@@ -504,14 +530,14 @@ test "Damage.frame: one changed node gives a region of one rect, that node's" {
     var buf: [Scene.bytes]u8 align(mem.column_align) = undefined;
 
     var sc: Scene = .build(&buf, .{});
-    _ = dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len]);
+    _ = dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], .{});
     try testing.expectEqual(400 * 300, dm.region.rect(0)[2] * dm.region.rect(0)[3]); // first frame: everything
     sc = .build(&buf, .{});
-    _ = dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len]);
+    _ = dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], .{});
     try testing.expectEqual(0, dm.region.count());
 
     sc = .build(&buf, .{ .ok_fill = .rgb(90, 90, 200) });
-    try testing.expectEqual(1, dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len]));
+    try testing.expectEqual(1, dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], .{}));
     try testing.expectEqual(1, dm.region.count());
     try testing.expectEqual(sc.t.rect(Scene.ok).array(), dm.region.rect(0));
     try testing.expectEqual(40 * 20, dm.region.pixels());
@@ -529,15 +555,15 @@ test "Damage.frame: rows only one frame has are dirty, padding rows never are" {
     var dm = Damage.init(&carver, Scene.cap);
     var buf: [Scene.bytes]u8 align(mem.column_align) = undefined;
     var sc: Scene = .build(&buf, .{});
-    _ = dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len]);
+    _ = dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], .{});
     // Drop the last node (the panel): its row disappears.
     sc.t.len -= 1;
-    try testing.expectEqual(1, dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len]));
+    try testing.expectEqual(1, dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], .{}));
     try testing.expectEqual(1, dm.dirty[7]);
     for (dm.dirty[8..simd.padded(8)]) |d| try testing.expectEqual(0, d);
     // And back: it reappears.
     sc.t.len += 1;
-    try testing.expectEqual(1, dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len]));
+    try testing.expectEqual(1, dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], .{}));
     try testing.expectEqual(1, dm.dirty[7]);
 }
 
@@ -557,7 +583,7 @@ test "cull: one changed node repaints the quads under one small rect" {
 
     // First frame: the region is the window and every quad is kept.
     var sc: Scene = .build(&buf, .{});
-    _ = dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len]);
+    _ = dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], .{});
     paint.emit(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], &sc.d);
     const all = sc.d.quad_len;
     const all_cmds = sc.d.cmd_len;
@@ -569,7 +595,7 @@ test "cull: one changed node repaints the quads under one small rect" {
     // One button changes: the region is that button, and only the quads under it are drawn:
     // the root's background, the toolbar and the button itself, in paint order, one batch.
     sc = .build(&buf, .{ .ok_fill = .rgb(90, 90, 200) });
-    _ = dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len]);
+    _ = dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], .{});
     paint.emit(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], &sc.d);
     cull(&sc.d, &dm.region);
     try testing.expectEqual(1, dm.region.count());
@@ -639,13 +665,13 @@ test "DrawList.damage: a renderer scissors one small rect after a one-node chang
     var sc: Scene = .build(&buf, .{});
     paint.emit(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], &sc.d);
     try testing.expectEqual([4]u32{ 0, 0, 800, 600 }, Region.scissor(sc.d.damage.bounds(), target, 2));
-    _ = dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len]);
+    _ = dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], .{});
     cull(&sc.d, &dm.region);
     try testing.expectEqual([4]u32{ 0, 0, 800, 600 }, Region.scissor(sc.d.damage.bounds(), target, 2));
 
     // The host's loop over the damage rects: one scissor, the changed button's, in pixels.
     sc = .build(&buf, .{ .ok_fill = .rgb(90, 90, 200) });
-    _ = dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len]);
+    _ = dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], .{});
     paint.emit(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], &sc.d);
     cull(&sc.d, &dm.region);
     const ok = sc.t.rect(Scene.ok);
@@ -683,7 +709,7 @@ const Tracker = struct {
     /// One frame: build, record, paint, cull.
     fn frame(tr: *Tracker, buf: *align(mem.column_align) [Scene.bytes]u8, e: Scene.Edit) Scene {
         var sc: Scene = .build(buf, e);
-        _ = tr.dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len]);
+        _ = tr.dm.frame(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], .{});
         paint.emit(&sc.t, &sc.tx, &sc.cu, sc.s.buf[0..sc.s.len], &sc.d);
         cull(&sc.d, &tr.dm.region);
         return sc;
@@ -796,4 +822,8 @@ test "damage: random edits over many frames, every changed node's old and new re
         try testing.expectEqual(want, sc.d.quad_len);
         last = sc;
     }
+}
+
+test {
+    _ = @import("damage_audit.zig");
 }

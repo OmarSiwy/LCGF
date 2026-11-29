@@ -201,6 +201,10 @@ jump those merges added was removed). Each remaining jump was read in the disass
   LLVM unrolls differently around the merged loop. Measured alone (ReleaseFast, x86_64_v3, core 4,
   best of 41 runs of 4,096 random queries): 1.09x at 8 rows to 1.24x at 2,048 rows over the two
   sequential searches.
+- Then `p_reuse` jcc 60 -> 63, back 26 -> 27, short_fwd 8 -> 9 (RUNTIME-4, WP-C5): `reuse` refuses a
+  copy whose text rows held a styled leaf last frame, one more interleaved rank search over
+  `Spanned`'s previous rows (an entry test and a back edge) and one test, once per call, of whether
+  the context has spans at all.
 
 ## 3. Benchmark
 

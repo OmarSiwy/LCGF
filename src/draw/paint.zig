@@ -69,6 +69,7 @@ inline fn paintIn(t: *const Tree, tx: *const Texts, cu: *const Customs, strings:
             .px = tx.c.px[k],
             .color = fade(tx.c.color[k], x.row[c.scope[n]].alpha),
             .font = tx.c.font[k],
+            .wrap = @intFromBool(tx.c.wrap[k] > 0),
             .opacity = x.row[c.scope[n]].alpha,
             .xform = x.row[c.scope[n]].world,
             .clip_radii = x.row[c.scope[c.parent[n]]].clip_radii,

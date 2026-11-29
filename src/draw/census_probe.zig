@@ -8,7 +8,7 @@ const Customs = lcgf.customs.Customs;
 const DrawList = lcgf.draw_list.DrawList;
 
 export fn p_damage_frame(dm: *lcgf.damage.Damage, t: *const Tree, tx: *const Texts, cu: *const Customs) u32 {
-    return dm.frame(t, tx, cu, "");
+    return dm.frame(t, tx, cu, "", .{});
 }
 export fn p_damage_cull(d: *DrawList, g: *const lcgf.damage.Region) void {
     lcgf.damage.cull(d, g);

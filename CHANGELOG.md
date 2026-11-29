@@ -7,6 +7,13 @@
 - Touching a signal that was never set (`Cell.of` before its first change) is a no-op; it indexed 16 GiB past the version column.
 - Canvas rows survive a frame that was begun and not finished: `Context.canvas_gen` records which generation of the host's rows `DrawList.canvases` points at, so the next canvas no longer lands past them.
 - A stiff spring stays stable at a low frame rate: `step` clamps damping and stiffness per lane where the step would diverge (`2*d*h + k*h*h >= 4`); stable springs move as before.
+- A cull no longer leaves stale commands behind a font's decorations (DRAW-1): `Frame.finish` runs the damage hook after `decorate`, so underline bars are culled like any quad and every batch names rows of `quad_len`. `damage.cull`'s doc says re-encoding is valid only before it.
+- Hiding a node (`Style.participation`) damages its box (DRAW-2): the paint bit is a hashed paint input, as the text and custom draws it gates.
+- A change of the clip a node is painted under damages it (DRAW-3): the clip rect is a hashed paint input.
+- Raising a node to another stacking layer damages it (DRAW-4): `Damage.frame` takes `Folds`, whose `layer` column (`Context.damage_layers`, set around the hook) is folded into each node's hash.
+- Recolouring, resizing or changing the font or decoration of a span (`Frame.textSpans`) damages its text (DRAW-5): `Damage.frame` folds each styled leaf's spans (`Spanned.fold`) into its node's hash. A paragraph style from the host's default (`Spanned.styled`) is not hashed.
+- `Mono.quads` keeps a run that does not wrap on one line, as `measure` counts it, so its overflow no longer draws outside the damage it reports (DRAW-6): `TextRun` takes the run's `wrap` flag in two bytes beside `font` (now `u16`, the size of `Texts.font`); its size is unchanged.
+- A subtree `Frame.reuse` would copy is built again when it held a `textSpans` leaf last frame (RUNTIME-4): the copy drew the leaf in its base style and left `Spanned` empty. `Spanned` keeps last frame's rows (`prev_rows`, one `u32` column more per row).
 
 ### New
 

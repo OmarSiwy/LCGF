@@ -44,7 +44,10 @@ pub const TextRun = extern struct {
     bytes: u32,
     px: f32,
     color: u32,
-    font: u32,
+    font: u16,
+    /// 0 for a run that does not wrap (`Texts.wrap`): it flows on one line, however narrow its
+    /// box. 1 lets a font that draws bytes itself break lines at the box's width.
+    wrap: u16 = 1,
     /// Inherited alpha, retained separately for rich spans that replace the effective color.
     opacity: f32 = 1,
     /// Layout-to-screen geometry, shared with the surrounding box.

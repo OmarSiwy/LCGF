@@ -483,7 +483,7 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
             std.debug.assert(dm.cap >= rows);
             std.debug.assert(ui.built);
             const tb = &ui.tables;
-            _ = dm.frame(&tb.t, &tb.tx, &tb.cu, tb.strings.buf[0..tb.strings.len]);
+            _ = dm.frame(&tb.t, &tb.tx, &tb.cu, tb.strings.buf[0..tb.strings.len], .{});
             tb.d.damage = dm.region;
         }
 

@@ -147,7 +147,7 @@ pub const Mono = struct {
 
     /// Expands the draw list's text runs into glyph quads for a 16x16 byte-indexed atlas: byte b
     /// samples cell (b & 15, b >> 4). Bytes flow left to right and wrap at the run's width, the
-    /// same way `wrap` counted lines. `glyphs` (at least `d.run_len` long) gets each run's slice
+    /// same way `wrap` counted lines; a run flagged not to wrap (`TextRun.wrap`) stays on one line. `glyphs` (at least `d.run_len` long) gets each run's slice
     /// of `out`. Returns the number of quads written; stops quietly when `out` is full (the last
     /// row is then overwritten in place, never past the end).
     pub fn quads(font: Mono, d: *const DrawList, out: []Quad, glyphs: Glyphs) u32 {
@@ -230,7 +230,9 @@ pub const Mono = struct {
         const r = d.runs[k];
         const adv = @max(r.px * font.advance, 1e-6);
         const line = r.px * font.line;
-        const per_line: u32 = @intFromFloat(@min(@max(@floor((r.rect[2] - r.rect[0]) / adv + 0.5), 1), 1e6));
+        // A run that does not wrap has no width to break at: one line, as `measure` counts.
+        const room = if (r.wrap == 0) std.math.inf(f32) else r.rect[2] - r.rect[0];
+        const per_line: u32 = @intFromFloat(@min(@max(@floor(room / adv + 0.5), 1), 1e6));
         const last: u32 = @intCast(out.len - 1);
         var n = start;
         glyphs.first[k] = n;

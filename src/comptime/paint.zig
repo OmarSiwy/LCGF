@@ -427,6 +427,7 @@ pub inline fn emitLiveTextOver(t: anytype, g: anytype, mask: anytype, spans: any
             .px = style.px,
             .color = label.color,
             .font = @backingInt(style.font),
+            .wrap = @intFromBool(style.wrap),
             .opacity = t.alphaOf(label.node),
             .xform = t.worldOf(g, label.node),
             .clip_radii = t.clipRadiiOf(label.parent),
