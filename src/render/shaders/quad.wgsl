@@ -55,7 +55,13 @@ fn vs(@builtin(vertex_index) vi: u32, inst: Instance) -> Frag {
     let corner = vec2f(f32(vi & 1u), f32(vi >> 1u));
     // A shadow draws 3 sigma past its rect on every side, where the blur fades out.
     let grow = select(0.0, 3.0 * bitcast<f32>(inst.params.y), inst.params.x == k_shadow);
-    let p = mix(inst.rect.xy - grow, inst.rect.zw + grow, corner);
+    // An untransformed quad draws 1/64 physical pixel wider: a rasteriser snaps vertices to a
+    // sub-pixel grid and may leave out a pixel whose centre is a hair inside the rect. `fs`
+    // takes the extra back.
+    let a0 = inst.xform_abcd;
+    let upright = a0.x == 1.0 && a0.y == 0.0 && a0.z == 0.0 && a0.w == 1.0;
+    let slack = select(0.0, 1.0 / (64.0 * globals.scale), upright);
+    let p = mix(inst.rect.xy - grow - slack, inst.rect.zw + grow + slack, corner);
     var out: Frag;
     // The node's transform moves the corners; local, uv and the distance field stay in the
     // node's own space, so shapes rotate and scale with it.
@@ -266,6 +272,13 @@ fn fs(in: Frag) -> @location(0) vec4f {
         let clip_d = rounded_box(to_clip, clip_half, corner_radius(to_clip, clip_half, in.clip_radii)) * globals.scale;
         rounded = clamp(0.5 - clip_d, 0.0, 1.0);
     }
-    let alpha = cover * inside.x * inside.y * rounded * in.opacity;
+    // An untransformed quad keeps only the pixels whose centre is in the rect [0, size), as in
+    // the software back end; which pixel a rasteriser gives a centre on a snapped edge is its own
+    // rule. A transformed quad is covered by its distance field alone, as there.
+    let size = in.half * 2.0;
+    let pos = rect_pos(in);
+    let upright = abs(in.to_rect.y) + abs(in.to_rect.z) == 0.0 && abs(in.to_rect.x * globals.scale - 1.0) < 1e-4 && abs(in.to_rect.w * globals.scale - 1.0) < 1e-4;
+    let member = select(vec2f(1.0), step(vec2f(0.0), pos) * (vec2f(1.0) - step(size, pos)), upright && !is_shadow);
+    let alpha = cover * member.x * member.y * inside.x * inside.y * rounded * in.opacity;
     return vec4f(color.rgb * color.a, color.a) * alpha;
 }

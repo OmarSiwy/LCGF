@@ -17,3 +17,6 @@ for mode in offscreen present; do
         python3 tools/golden/golden.py "$out/canvas.png" tools/golden/ref/draw/canvas.png
     done
 done
+# GPU text against sw at window scales 1, 1.25 and 2 (src/render/vk/text_repro.zig, and the
+# window-free tests of src/app/gpu_text_repro.zig); the one test that needs a display skips.
+golden_build text-repro text-repro-app --summary all

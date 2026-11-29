@@ -73,6 +73,9 @@ void main() {
         float clip_d = rounded_box(to_clip, clip_half, corner_radius(to_clip, clip_half, v_clip_radii)) * scale;
         rounded = clamp((0.5 - clip_d), 0.0, 1.0);
     }
-    float alpha = ((((shape * inside.x) * inside.y) * rounded) * opacity);
+    // As quad.wgsl: an untransformed quad keeps only pixels whose centre is in the rect [0, size).
+    bool upright = abs(v_to_rect.y) + abs(v_to_rect.z) == 0.0 && abs(v_to_rect.x * scale - 1.0) < 1e-4 && abs(v_to_rect.w * scale - 1.0) < 1e-4;
+    vec2 member = upright ? step(vec2(0.0), rect_pos) * (vec2(1.0) - step(size, rect_pos)) : vec2(1.0);
+    float alpha = ((((shape * member.x * member.y * inside.x) * inside.y) * rounded) * opacity);
     gl_FragColor = (vec4((color.xyz * color.w), color.w) * alpha);
 }

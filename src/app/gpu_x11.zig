@@ -1410,3 +1410,69 @@ test "gpu canvas of 100,000 rows at 2560 x 1440, the camera moving (LCGF_APP_GPU
     const refusals = fx.gw.stats.not_shown - refused;
     note(fd, line, .{ shown_n, us[0], us[1], per_frame, app.builds - builds, app.moves, refusals });
 }
+
+test {
+    // The window-free text repro (no display needed): the service's atlas against sw on lavapipe.
+    _ = @import("gpu_text_repro.zig");
+}
+
+/// Two lines of white service text on black, the whole window.
+const TextApp = struct {
+    const lines = [_][]const u8{ "Hamburgefonts", "at any scale" };
+
+    pub fn build(_: *TextApp, f: *lcgf.frame.Frame, _: *const Events) void {
+        TextApp.frame(f);
+    }
+
+    fn frame(f: *lcgf.frame.Frame) void {
+        _ = f.open(.none, .{ .size = .{ .fill, .fill }, .fill = .black, .pad = @splat(6) });
+        for (lines) |line| _ = f.text(line, .{ .px = 15, .color = .white });
+        f.close();
+    }
+};
+
+const text_ref_limits: context.Limits = .{ .nodes = 16, .texts = 4, .customs = 1, .strings = 256 };
+const TextRef = struct {
+    const bytes = context.Context.requiredBytes(text_ref_limits);
+    var ctx_buffer: [bytes]u8 align(lcgf.mem.column_align) = undefined;
+    var window: [200 * 100 * 4]u8 = undefined;
+    var want: [200 * 100 * 4]u8 = undefined;
+};
+
+/// The window's 200 x 100 pixels against sw's drawing of the same frame (the service's glyphs
+/// at window scale `s`, laid out for a viewport of the window's size over `s`).
+fn expectServiceText(fx: *Fixture, s: f32) !void {
+    const size = fx.size;
+    std.debug.assert(size[0] * size[1] * 4 == TextRef.window.len);
+    var ref = try context.Context.init(&TextRef.ctx_buffer, text_ref_limits);
+    const w: f32 = @floatFromInt(size[0]);
+    const h: f32 = @floatFromInt(size[1]);
+    const viewport: [2]f32 = .{ w / s, h / s };
+    var f = ref.begin(&.{ .viewport = viewport, .scale = s });
+    TextApp.frame(&f);
+    const out = fx.tw.end(&f);
+    const placed = fx.tw.glyphs(&ref, &out, s);
+    const a = placed.atlas;
+    const n = @as(usize, a.w) * a.h;
+    const atlas: vk.text_repro.Atlas = .{ .pixels = a.pixels[0..n], .w = a.w, .h = a.h };
+    try vk.text_repro.drawSw(out.draw, placed.glyphs, .{ .text = atlas }, s, size, &TextRef.want);
+    for (0..size[1]) |y| for (0..size[0]) |x| {
+        const p = try x11.pixel(&fx.w, @intCast(x), @intCast(y));
+        TextRef.window[(y * size[0] + x) * 4 ..][0..4].* = .{ p.r, p.g, p.b, 255 };
+    };
+    try vk.text_repro.compare("window", size, s, &TextRef.window, &TextRef.want);
+}
+
+test "gpu text repro: the window's service text draws as the reference at three scales" {
+    var fx: Fixture = undefined;
+    try fx.openWith(try displayOrSkip(), 200, 100, &Fixture.face);
+    defer fx.close();
+    try testing.expect(fx.tw.on());
+    var app: TextApp = .{};
+    for ([_]f32{ 1, 1.25, 2 }) |s| {
+        fx.conn.overrideScale(s);
+        fx.ctx.waker.post();
+        try fx.run(&app, seconds(0.3));
+        try expectServiceText(&fx, s);
+    }
+}

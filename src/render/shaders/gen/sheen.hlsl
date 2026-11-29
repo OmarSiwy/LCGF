@@ -54,7 +54,7 @@ StructuredBuffer<uint> nagaGroup1SamplerIndexArray : register(t1, space255);
 static const SamplerState samp = nagaSamplerHeap[nagaGroup1SamplerIndexArray[1]];
 
 struct VertexOutput_vs {
-    float2 local_2 : LOC0;
+    float2 local_8 : LOC0;
     float2 uv : LOC1;
     float2 pixel : LOC2;
     nointerpolation float2 half_2 : LOC3;
@@ -73,7 +73,7 @@ struct VertexOutput_vs {
 };
 
 struct FragmentInput_fs {
-    float2 local_3 : LOC0;
+    float2 local_9 : LOC0;
     float2 uv_1 : LOC1;
     float2 pixel_1 : LOC2;
     nointerpolation float2 half_3 : LOC3;
@@ -144,7 +144,7 @@ float2 nearest_uv(Frag in_2)
 
 float4 gradient(Frag in_3)
 {
-    bool local_1 = (bool)0;
+    bool local_7 = (bool)0;
 
     uint _e2 = in_3.params.y;
     float4 to = (float4(_e2 & 0xFF, _e2 >> 8 & 0xFF, _e2 >> 16 & 0xFF, _e2 >> 24) / 255.0);
@@ -157,11 +157,11 @@ float4 gradient(Frag in_3)
     float t_rad = (length((in_3.local - centre)) / max(asfloat(in_3.params.w), 1e-6));
     float t = clamp(((in_3.params.x == k_radial) ? t_rad : t_lin), 0.0, 1.0);
     if (!((in_3.params.x == k_linear))) {
-        local_1 = (in_3.params.x == k_radial);
+        local_7 = (in_3.params.x == k_radial);
     } else {
-        local_1 = true;
+        local_7 = true;
     }
-    bool graded = local_1;
+    bool graded = local_7;
     return (graded ? lerp(in_3.fill, to, t) : in_3.fill);
 }
 
@@ -251,14 +251,38 @@ float4 material(Frag in_7)
 
 VertexOutput_vs vs(uint vi : SV_VertexID, Instance inst)
 {
+    bool local = (bool)0;
+    bool local_1 = (bool)0;
+    bool local_2 = (bool)0;
     Frag out_ = (Frag)0;
 
     float2 corner = float2(float((vi & 1u)), float((vi >> 1u)));
     float grow = ((inst.params.x == k_shadow) ? (3.0 * asfloat(inst.params.y)) : 0.0);
-    float2 p_2 = lerp((inst.rect.xy - (grow).xx), (inst.rect.zw + (grow).xx), corner);
+    float4 a0_ = inst.xform_abcd;
+    if ((a0_.x == 1.0)) {
+        local = (a0_.y == 0.0);
+    } else {
+        local = false;
+    }
+    bool _e30 = local;
+    if (_e30) {
+        local_1 = (a0_.z == 0.0);
+    } else {
+        local_1 = false;
+    }
+    bool _e37 = local_1;
+    if (_e37) {
+        local_2 = (a0_.w == 1.0);
+    } else {
+        local_2 = false;
+    }
+    bool upright = local_2;
+    float _e47 = globals.scale;
+    float slack = (upright ? (1.0 / (64.0 * _e47)) : 0.0);
+    float2 p_2 = lerp(((inst.rect.xy - (grow).xx) - (slack).xx), ((inst.rect.zw + (grow).xx) + (slack).xx), corner);
     float2 screen = (((inst.xform_abcd.xy * p_2.x) + (inst.xform_abcd.zw * p_2.y)) + inst.xform_t);
-    float2 _e44 = globals.viewport;
-    out_.position = float4((((screen / _e44) * float2(2.0, -2.0)) + float2(-1.0, 1.0)), 0.0, 1.0);
+    float2 _e82 = globals.viewport;
+    out_.position = float4((((screen / _e82) * float2(2.0, -2.0)) + float2(-1.0, 1.0)), 0.0, 1.0);
     out_.local = (p_2 - ((inst.rect.xy + inst.rect.zw) * 0.5));
     out_.uv = lerp(inst.uv.xy, inst.uv.zw, ((p_2 - inst.rect.xy) / max((inst.rect.zw - inst.rect.xy), (1e-6).xx)));
     out_.pixel = screen;
@@ -273,27 +297,30 @@ VertexOutput_vs vs(uint vi : SV_VertexID, Instance inst)
     out_.params = inst.params;
     out_.uv_rect = inst.uv;
     float4 a_3 = inst.xform_abcd;
-    float _e121 = globals.scale;
-    float k_1 = (1.0 / (((a_3.x * a_3.w) - (a_3.y * a_3.z)) * _e121));
+    float _e159 = globals.scale;
+    float k_1 = (1.0 / (((a_3.x * a_3.w) - (a_3.y * a_3.z)) * _e159));
     out_.to_rect = float4((a_3.w * k_1), (-(a_3.y) * k_1), (-(a_3.z) * k_1), (a_3.x * k_1));
-    float4 _e139 = out_.to_rect;
-    float _e145 = globals.scale;
-    float4 _e149 = out_.to_rect;
-    float _e155 = globals.scale;
-    out_.to_rect_off = (-(((_e139.xy * (inst.xform_t.x * _e145)) + (_e149.zw * (inst.xform_t.y * _e155)))) - inst.rect.xy);
-    Frag _e163 = out_;
-    const Frag frag = _e163;
+    float4 _e177 = out_.to_rect;
+    float _e183 = globals.scale;
+    float4 _e187 = out_.to_rect;
+    float _e193 = globals.scale;
+    out_.to_rect_off = (-(((_e177.xy * (inst.xform_t.x * _e183)) + (_e187.zw * (inst.xform_t.y * _e193)))) - inst.rect.xy);
+    Frag _e201 = out_;
+    const Frag frag = _e201;
     const VertexOutput_vs frag_1 = { frag.local, frag.uv, frag.pixel, frag.half_, frag.radii, frag.fill, frag.border_color, frag.clip_, frag.params, frag.uv_rect, frag.border, frag.opacity, frag.clip_radii, frag.to_rect, frag.to_rect_off, frag.position };
     return frag_1;
 }
 
 float4 fs(FragmentInput_fs fragmentinput_fs) : SV_Target0
 {
-    Frag in_ = { fragmentinput_fs.position_1, fragmentinput_fs.local_3, fragmentinput_fs.uv_1, fragmentinput_fs.pixel_1, fragmentinput_fs.half_3, fragmentinput_fs.radii_2, fragmentinput_fs.fill_1, fragmentinput_fs.border_color_1, fragmentinput_fs.clip_1, fragmentinput_fs.params_1, fragmentinput_fs.uv_rect_1, fragmentinput_fs.border_1, fragmentinput_fs.opacity_1, fragmentinput_fs.clip_radii_1, fragmentinput_fs.to_rect_1, fragmentinput_fs.to_rect_off_1 };
+    Frag in_ = { fragmentinput_fs.position_1, fragmentinput_fs.local_9, fragmentinput_fs.uv_1, fragmentinput_fs.pixel_1, fragmentinput_fs.half_3, fragmentinput_fs.radii_2, fragmentinput_fs.fill_1, fragmentinput_fs.border_color_1, fragmentinput_fs.clip_1, fragmentinput_fs.params_1, fragmentinput_fs.uv_rect_1, fragmentinput_fs.border_1, fragmentinput_fs.opacity_1, fragmentinput_fs.clip_radii_1, fragmentinput_fs.to_rect_1, fragmentinput_fs.to_rect_off_1 };
     float pattern = 1.0;
-    bool local = (bool)0;
+    bool local_3 = (bool)0;
     float cover = (float)0;
     float rounded = 1.0;
+    bool local_4 = (bool)0;
+    bool local_5 = (bool)0;
+    bool local_6 = (bool)0;
 
     const float _e4 = corner_radius(in_.local, in_.half_, in_.radii);
     const float _e7 = rounded_box(in_.local, in_.half_, _e4);
@@ -305,11 +332,11 @@ float4 fs(FragmentInput_fs fragmentinput_fs) : SV_Target0
     float has_border = step(0.001, in_.border);
     bool is_shadow = (in_.params.x == k_shadow);
     if (!((in_.params.x == k_dashed))) {
-        local = (in_.params.x == k_dotted);
+        local_3 = (in_.params.x == k_dotted);
     } else {
-        local = true;
+        local_3 = true;
     }
-    bool _e49 = local;
+    bool _e49 = local_3;
     if (_e49) {
         const float _e50 = border_pattern(in_);
         pattern = _e50;
@@ -335,8 +362,31 @@ float4 fs(FragmentInput_fs fragmentinput_fs) : SV_Target0
         float clip_d = (_e105 * _e108);
         rounded = clamp((0.5 - clip_d), 0.0, 1.0);
     }
-    float _e115 = cover;
-    float _e120 = rounded;
-    float alpha = ((((_e115 * inside.x) * inside.y) * _e120) * in_.opacity);
+    float2 size_4 = (in_.half_ * 2.0);
+    const float2 _e118 = rect_pos(in_);
+    if (((abs(in_.to_rect.y) + abs(in_.to_rect.z)) == 0.0)) {
+        float _e134 = globals.scale;
+        local_4 = (abs(((in_.to_rect.x * _e134) - 1.0)) < 0.0001);
+    } else {
+        local_4 = false;
+    }
+    bool _e142 = local_4;
+    if (_e142) {
+        float _e149 = globals.scale;
+        local_5 = (abs(((in_.to_rect.w * _e149) - 1.0)) < 0.0001);
+    } else {
+        local_5 = false;
+    }
+    bool upright_1 = local_5;
+    if (upright_1) {
+        local_6 = !(is_shadow);
+    } else {
+        local_6 = false;
+    }
+    bool _e172 = local_6;
+    float2 member = (_e172 ? (step((0.0).xx, _e118) * ((1.0).xx - step(size_4, _e118))) : (1.0).xx);
+    float _e174 = cover;
+    float _e183 = rounded;
+    float alpha = ((((((_e174 * member.x) * member.y) * inside.x) * inside.y) * _e183) * in_.opacity);
     return (float4((color.xyz * color.w), color.w) * alpha);
 }

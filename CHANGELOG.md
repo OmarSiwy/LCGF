@@ -4,6 +4,7 @@
 
 ### Changed
 
+- A quad on the GPU draws only the pixels whose centre is inside its rect, as sw does (`quad.wgsl`; `shaders/gen` regenerated). A rasteriser snaps vertices to a sub-pixel grid, so a pixel centre a hair from the edge between two glyph quads went to the other glyph (the bundled bitmap font at 13 px, window scale 1.25). `text-repro` and `text-repro-app` compare GPU text with sw; `ci/jobs/vk.sh` runs them.
 - Touching a signal that was never set (`Cell.of` before its first change) is a no-op; it indexed 16 GiB past the version column.
 - Canvas rows survive a frame that was begun and not finished: `Context.canvas_gen` records which generation of the host's rows `DrawList.canvases` points at, so the next canvas no longer lands past them.
 - A stiff spring stays stable at a low frame rate: `step` clamps damping and stiffness per lane where the step would diverge (`2*d*h + k*h*h >= 4`); stable springs move as before.

@@ -32,7 +32,10 @@ varying vec4 v_to_rect;
 varying vec2 v_to_rect_off;
 
 void main() {
-    vec2 p = mix(a_rect.xy, a_rect.zw, a_corner);
+    // As quad.wgsl: an untransformed quad is 1/64 physical pixel wider, which quad.frag takes back.
+    bool upright = a_xform.x == 1.0 && a_xform.y == 0.0 && a_xform.z == 0.0 && a_xform.w == 1.0;
+    float slack = upright ? 1.0 / (64.0 * u_globals.z) : 0.0;
+    vec2 p = mix(a_rect.xy - slack, a_rect.zw + slack, a_corner);
     vec2 screen = ((a_xform.xy * p.x) + (a_xform.zw * p.y)) + a_xform_t;
     vec2 ndc = ((screen / u_globals.xy) * vec2(2.0, -2.0)) + vec2(-1.0, 1.0);
     // naga's flip: rows count from the top in GL window space, as in the GLSL ES 3.0 variant.

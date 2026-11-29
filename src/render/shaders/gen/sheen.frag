@@ -97,7 +97,7 @@ float texel_centre(float pos, float size, float uv0_, float uv1_, float n) {
 }
 
 vec4 gradient(Frag in_3) {
-    bool local_1 = false;
+    bool local_7 = false;
     uint _e2 = in_3.params.y;
     vec4 to = (vec4(_e2 & 0xFFu, _e2 >> 8 & 0xFFu, _e2 >> 16 & 0xFFu, _e2 >> 24) / 255.0);
     float a_1 = uintBitsToFloat(in_3.params.z);
@@ -108,11 +108,11 @@ vec4 gradient(Frag in_3) {
     float t_rad = (length((in_3.local - centre)) / max(uintBitsToFloat(in_3.params.w), 1e-6));
     float t = clamp(((in_3.params.x == k_radial) ? t_rad : t_lin), 0.0, 1.0);
     if (!((in_3.params.x == k_linear))) {
-        local_1 = (in_3.params.x == k_radial);
+        local_7 = (in_3.params.x == k_radial);
     } else {
-        local_1 = true;
+        local_7 = true;
     }
-    bool graded = local_1;
+    bool graded = local_7;
     return (graded ? mix(in_3.fill, to, t) : in_3.fill);
 }
 
@@ -172,9 +172,12 @@ vec4 material(Frag in_7) {
 void main() {
     Frag in_ = Frag(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4, _vs2fs_location5, _vs2fs_location6, _vs2fs_location7, _vs2fs_location8, _vs2fs_location9, _vs2fs_location10, _vs2fs_location11, _vs2fs_location12, _vs2fs_location13, _vs2fs_location14);
     float pattern = 1.0;
-    bool local = false;
+    bool local_3 = false;
     float cover = 0.0;
     float rounded = 1.0;
+    bool local_4 = false;
+    bool local_5 = false;
+    bool local_6 = false;
     float _e4 = corner_radius(in_.local, in_.half_, in_.radii);
     float _e7 = rounded_box(in_.local, in_.half_, _e4);
     float _e10 = _group_0_binding_0_fs.scale;
@@ -185,11 +188,11 @@ void main() {
     float has_border = step(0.001, in_.border);
     bool is_shadow = (in_.params.x == k_shadow);
     if (!((in_.params.x == k_dashed))) {
-        local = (in_.params.x == k_dotted);
+        local_3 = (in_.params.x == k_dotted);
     } else {
-        local = true;
+        local_3 = true;
     }
-    bool _e49 = local;
+    bool _e49 = local_3;
     if (_e49) {
         float _e50 = border_pattern(in_);
         pattern = _e50;
@@ -215,9 +218,32 @@ void main() {
         float clip_d = (_e105 * _e108);
         rounded = clamp((0.5 - clip_d), 0.0, 1.0);
     }
-    float _e115 = cover;
-    float _e120 = rounded;
-    float alpha = ((((_e115 * inside.x) * inside.y) * _e120) * in_.opacity);
+    vec2 size_3 = (in_.half_ * 2.0);
+    vec2 _e118 = rect_pos(in_);
+    if (((abs(in_.to_rect.y) + abs(in_.to_rect.z)) == 0.0)) {
+        float _e134 = _group_0_binding_0_fs.scale;
+        local_4 = (abs(((in_.to_rect.x * _e134) - 1.0)) < 0.0001);
+    } else {
+        local_4 = false;
+    }
+    bool _e142 = local_4;
+    if (_e142) {
+        float _e149 = _group_0_binding_0_fs.scale;
+        local_5 = (abs(((in_.to_rect.w * _e149) - 1.0)) < 0.0001);
+    } else {
+        local_5 = false;
+    }
+    bool upright = local_5;
+    if (upright) {
+        local_6 = !(is_shadow);
+    } else {
+        local_6 = false;
+    }
+    bool _e172 = local_6;
+    vec2 member = (_e172 ? (step(vec2(0.0), _e118) * (vec2(1.0) - step(size_3, _e118))) : vec2(1.0));
+    float _e174 = cover;
+    float _e183 = rounded;
+    float alpha = ((((((_e174 * member.x) * member.y) * inside.x) * inside.y) * _e183) * in_.opacity);
     _fs2p_location0 = (vec4((color.xyz * color.w), color.w) * alpha);
     return;
 }

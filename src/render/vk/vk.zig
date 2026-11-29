@@ -23,6 +23,8 @@ pub const gpu = @import("gpu.zig");
 pub const setup = @import("setup.zig");
 pub const Setup = setup.Setup;
 pub const scenes = @import("scenes.zig");
+/// The GPU-against-sw text comparison (`zig build text-repro`), shared with lcgf_app's tests.
+pub const text_repro = @import("text_repro.zig");
 
 test {
     std.testing.refAllDecls(@This());
@@ -35,5 +37,6 @@ test {
     std.testing.refAllDecls(renderer);
     std.testing.refAllDecls(gpu);
     std.testing.refAllDecls(scenes);
+    std.testing.refAllDecls(text_repro);
     std.testing.refAllDecls(setup);
 }

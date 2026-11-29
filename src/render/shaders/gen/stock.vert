@@ -108,7 +108,7 @@ float texel_centre(float pos, float size, float uv0_, float uv1_, float n) {
 }
 
 vec4 gradient(Frag in_3) {
-    bool local_1 = false;
+    bool local_7 = false;
     uint _e2 = in_3.params.y;
     vec4 to = (vec4(_e2 & 0xFFu, _e2 >> 8 & 0xFFu, _e2 >> 16 & 0xFFu, _e2 >> 24) / 255.0);
     float a_1 = uintBitsToFloat(in_3.params.z);
@@ -119,11 +119,11 @@ vec4 gradient(Frag in_3) {
     float t_rad = (length((in_3.local - centre)) / max(uintBitsToFloat(in_3.params.w), 1e-6));
     float t = clamp(((in_3.params.x == k_radial) ? t_rad : t_lin), 0.0, 1.0);
     if (!((in_3.params.x == k_linear))) {
-        local_1 = (in_3.params.x == k_radial);
+        local_7 = (in_3.params.x == k_radial);
     } else {
-        local_1 = true;
+        local_7 = true;
     }
-    bool graded = local_1;
+    bool graded = local_7;
     return (graded ? mix(in_3.fill, to, t) : in_3.fill);
 }
 
@@ -174,13 +174,37 @@ float border_pattern(Frag in_6) {
 void main() {
     uint vi = uint(gl_VertexID);
     Instance inst = Instance(_p2vs_location0, _p2vs_location1, _p2vs_location2, _p2vs_location3, _p2vs_location4, _p2vs_location5, _p2vs_location6, _p2vs_location7, _p2vs_location8, _p2vs_location9, _p2vs_location10, _p2vs_location11);
+    bool local = false;
+    bool local_1 = false;
+    bool local_2 = false;
     Frag out_ = Frag(vec4(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), uvec4(0u), vec4(0.0), 0.0, 0.0, vec4(0.0), vec4(0.0), vec2(0.0));
     vec2 corner = vec2(float((vi & 1u)), float((vi >> 1u)));
     float grow = ((inst.params.x == k_shadow) ? (3.0 * uintBitsToFloat(inst.params.y)) : 0.0);
-    vec2 p_2 = mix((inst.rect.xy - vec2(grow)), (inst.rect.zw + vec2(grow)), corner);
+    vec4 a0_ = inst.xform_abcd;
+    if ((a0_.x == 1.0)) {
+        local = (a0_.y == 0.0);
+    } else {
+        local = false;
+    }
+    bool _e30 = local;
+    if (_e30) {
+        local_1 = (a0_.z == 0.0);
+    } else {
+        local_1 = false;
+    }
+    bool _e37 = local_1;
+    if (_e37) {
+        local_2 = (a0_.w == 1.0);
+    } else {
+        local_2 = false;
+    }
+    bool upright = local_2;
+    float _e47 = _group_0_binding_0_vs.scale;
+    float slack = (upright ? (1.0 / (64.0 * _e47)) : 0.0);
+    vec2 p_2 = mix(((inst.rect.xy - vec2(grow)) - vec2(slack)), ((inst.rect.zw + vec2(grow)) + vec2(slack)), corner);
     vec2 screen = (((inst.xform_abcd.xy * p_2.x) + (inst.xform_abcd.zw * p_2.y)) + inst.xform_t);
-    vec2 _e44 = _group_0_binding_0_vs.viewport;
-    out_.position = vec4((((screen / _e44) * vec2(2.0, -2.0)) + vec2(-1.0, 1.0)), 0.0, 1.0);
+    vec2 _e82 = _group_0_binding_0_vs.viewport;
+    out_.position = vec4((((screen / _e82) * vec2(2.0, -2.0)) + vec2(-1.0, 1.0)), 0.0, 1.0);
     out_.local = (p_2 - ((inst.rect.xy + inst.rect.zw) * 0.5));
     out_.uv = mix(inst.uv.xy, inst.uv.zw, ((p_2 - inst.rect.xy) / max((inst.rect.zw - inst.rect.xy), vec2(1e-6))));
     out_.pixel = screen;
@@ -195,31 +219,31 @@ void main() {
     out_.params = inst.params;
     out_.uv_rect = inst.uv;
     vec4 a_2 = inst.xform_abcd;
-    float _e121 = _group_0_binding_0_vs.scale;
-    float k_1 = (1.0 / (((a_2.x * a_2.w) - (a_2.y * a_2.z)) * _e121));
+    float _e159 = _group_0_binding_0_vs.scale;
+    float k_1 = (1.0 / (((a_2.x * a_2.w) - (a_2.y * a_2.z)) * _e159));
     out_.to_rect = vec4((a_2.w * k_1), (-(a_2.y) * k_1), (-(a_2.z) * k_1), (a_2.x * k_1));
-    vec4 _e139 = out_.to_rect;
-    float _e145 = _group_0_binding_0_vs.scale;
-    vec4 _e149 = out_.to_rect;
-    float _e155 = _group_0_binding_0_vs.scale;
-    out_.to_rect_off = (-(((_e139.xy * (inst.xform_t.x * _e145)) + (_e149.zw * (inst.xform_t.y * _e155)))) - inst.rect.xy);
-    Frag _e163 = out_;
-    gl_Position = _e163.position;
-    _vs2fs_location0 = _e163.local;
-    _vs2fs_location1 = _e163.uv;
-    _vs2fs_location2 = _e163.pixel;
-    _vs2fs_location3 = _e163.half_;
-    _vs2fs_location4 = _e163.radii;
-    _vs2fs_location5 = _e163.fill;
-    _vs2fs_location6 = _e163.border_color;
-    _vs2fs_location7 = _e163.clip;
-    _vs2fs_location8 = _e163.params;
-    _vs2fs_location9 = _e163.uv_rect;
-    _vs2fs_location10 = _e163.border;
-    _vs2fs_location11 = _e163.opacity;
-    _vs2fs_location12 = _e163.clip_radii;
-    _vs2fs_location13 = _e163.to_rect;
-    _vs2fs_location14 = _e163.to_rect_off;
+    vec4 _e177 = out_.to_rect;
+    float _e183 = _group_0_binding_0_vs.scale;
+    vec4 _e187 = out_.to_rect;
+    float _e193 = _group_0_binding_0_vs.scale;
+    out_.to_rect_off = (-(((_e177.xy * (inst.xform_t.x * _e183)) + (_e187.zw * (inst.xform_t.y * _e193)))) - inst.rect.xy);
+    Frag _e201 = out_;
+    gl_Position = _e201.position;
+    _vs2fs_location0 = _e201.local;
+    _vs2fs_location1 = _e201.uv;
+    _vs2fs_location2 = _e201.pixel;
+    _vs2fs_location3 = _e201.half_;
+    _vs2fs_location4 = _e201.radii;
+    _vs2fs_location5 = _e201.fill;
+    _vs2fs_location6 = _e201.border_color;
+    _vs2fs_location7 = _e201.clip;
+    _vs2fs_location8 = _e201.params;
+    _vs2fs_location9 = _e201.uv_rect;
+    _vs2fs_location10 = _e201.border;
+    _vs2fs_location11 = _e201.opacity;
+    _vs2fs_location12 = _e201.clip_radii;
+    _vs2fs_location13 = _e201.to_rect;
+    _vs2fs_location14 = _e201.to_rect_off;
     gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
     return;
 }

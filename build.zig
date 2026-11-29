@@ -818,6 +818,16 @@ pub fn build(b: *std.Build) void {
             vk_canvasbench.root_module.addAnonymousImport(b.fmt("{s}_spv", .{v}), .{ .root_source_file = b.path(b.fmt("src/render/shaders/gen/{s}.spv", .{v})) });
         b.step("vk-canvasbench", "Build zig-out/bin/vk-canvasbench (the canvas benchmark on Vulkan)").dependOn(&b.addInstallArtifact(vk_canvasbench, .{}).step);
         vk_step.dependOn(&b.addRunArtifact(vk_tests).step);
+        // The GPU-against-sw text comparison alone (src/render/vk/text_repro.zig); with
+        // LCGF_TEXT_REPRO_DIR set it writes the PNGs of both there.
+        const text_repro = b.addRunArtifact(b.addTest(.{
+            .name = "text-repro",
+            .root_module = vk_tests.root_module,
+            .filters = &.{"text repro"},
+        }));
+        text_repro.has_side_effects = true; // the PNGs
+        const text_doc = "Test GPU text against sw on lavapipe (LCGF_TEXT_REPRO_DIR: PNGs)";
+        b.step("text-repro", text_doc).dependOn(&text_repro.step);
         vk_play_step.dependOn(&b.addInstallArtifact(vk_play, .{}).step);
         vk_play_step.dependOn(&b.addInstallArtifact(vk_probe, .{}).step);
     }
@@ -1454,6 +1464,15 @@ pub fn build(b: *std.Build) void {
     const app_tests = b.addRunArtifact(b.addTest(.{ .root_module = app_mod }));
     app_tests.has_side_effects = true; // the result depends on the X server
     b.step("app-test", "Test lcgf_app (on a server when LCGF_X11_TEST_DISPLAY is set; ci/run.sh app)").dependOn(&app_tests.step);
+    // The text repros alone (src/app/gpu_text_repro.zig, gpu_x11.zig); one needs the display.
+    const text_repro_app = b.addRunArtifact(b.addTest(.{
+        .name = "text-repro-app",
+        .root_module = app_mod,
+        .filters = &.{"text repro"},
+    }));
+    text_repro_app.has_side_effects = true; // the X server, the PNGs
+    const text_app_doc = "Test lcgf_app GPU text against sw (LCGF_X11_TEST_DISPLAY)";
+    b.step("text-repro-app", text_app_doc).dependOn(&text_repro_app.step);
     // The GPU window on macOS (src/app/gpu_macos.zig): its real-window tests, on a Mac. Only
     // they compile there (the filter): app.zig's own tests open X11 windows.
     const app_macos_tests = b.addTest(.{ .name = "app-macos-test", .root_module = app_mod, .filters = &.{"metal "} });
