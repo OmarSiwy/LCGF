@@ -32,6 +32,7 @@ simd: vector width, column access and branch-free scalar selects.
 - `fn andB(a: bool, b: bool) bool`: `a and b` as one bitwise AND, with no short-circuit jump.
 - `fn orB(a: bool, b: bool) bool`: `a or b` as one bitwise OR.
 - `fn find(col: []const u32, len: u32, needle: u32) u32`: First index of `needle` in `col[0..len]`, or `none`.
+- `fn firstBelow(col: []const u32, len: u32, bound: u32) u32`: First index of a value below `bound` in `col[0..len]`, or `none`.
 - `fn rank(col: []const u32, len: u32, bound: u32) u32`: Number of values in `col[0..len]` that are below `bound`.
 - `fn emit(comptime T: type, out: []T, w: u32, v: T, keep: bool) u32`: One step of a filtering loop: `out[w] = v` always, then the cursor moves by 0 or 1.
 - `fn compact(cols: anytype, len: u32, key: []const u32, want: u32) u32`: Stream compaction over a set of columns: keeps, in order, the rows `r` of every slice field of `cols` for which `key[r] == want`, and returns the new length.
@@ -394,8 +395,9 @@ layout: a fixed sequence of linear passes over the tree columns.
 - `fn fit(t: anytype, axis: Axis) void`: Bottom-up: natural size of every node on one axis.
 - `fn fitFlex(t: *Tree, fx: *const Flex, axis: Axis) void`: `fit` with the extra sizing rules of `fx` (flex.zig).
 - `fn fitFlexOpts(t: *Tree, fx: *const Flex, axis: Axis, comptime opts: FlexOptions) void`: `fitFlex` with the features of `opts` compiled in.
+- `fn clearFlexSums(t: *const Tree, fx: *const Flex, axis: Axis) void`: Clears what `fitOf` folds into the parents' flex sums (`shrink_sum`, `base_kids` and `below_kids`) over every row of the tree.
 - `fn fitSpan(t: anytype, axis: Axis, first: u32, last: u32) void`: `fit` over rows [first, last), any `first < last <= len`.
-- `fn fitSpanFlex(t: *Tree, fx: *const Flex, axis: Axis, first: u32, last: u32, comptime opts: FlexOptions) void`
+- `fn fitSpanFlex(t: *Tree, fx: *const Flex, axis: Axis, first: u32, last: u32, comptime opts: FlexOptions) void`: `fitSpan` with the extra sizing rules of `fx` (flex.zig), for grids on a flex page.
 - `fn resolve(t: anytype, axis: Axis, viewport: f32) void`: Top-down: final size of every node on one axis.
 - `fn resolveFlex(t: *Tree, fx: *const Flex, axis: Axis, viewport: f32) void`: `resolve` with the extra sizing rules of `fx` (flex.zig).
 - `fn resolveSpan(t: anytype, axis: Axis, first: u32, last: u32) void`: `resolve` over rows [first, last), any `first < last <= len`: every row after `first` from its parent, in row order, with `first`'s own size taken as given and only read.
@@ -410,6 +412,8 @@ layout: a fixed sequence of linear passes over the tree columns.
 - `fn finalizeSpan(t: anytype, first: u32, last: u32) void`: Legacy finalization over an incremental subtree.
 - `fn snapSubtree(t: anytype, node: u32) void`: Puts the subtree under `node` on the pixel grid from `node`'s snapped origin instead of the window's, after `finalize`: its descendants move by the distance `node` snapped, and are finalized again.
 - `fn finalizeSpanWith(t: anytype, first: u32, last: u32, options: rounding.Options) error{InvalidScale}!void`
+- `fn snapSpanDefault(t: anytype, first: u32, last: u32) void`: `snapSpan` on the default grid, as `finalizeSpan` snaps.
+- `fn clipSpanAuto(t: anytype, first: u32, last: u32) void`: The clip half of finalize over rows [first, last), after `snapSpan` of those rows and `inherit.all` of the tree (`*Tree`).
 - `fn run(t: anytype, tx: *Texts, viewport: [2]f32) void`: Diagonal: every pass in order, for text that does not wrap (or whose `w`/`h` the caller has already settled).
 - `fn runFlex(t: *Tree, fx: *const Flex, tx: *Texts, viewport: [2]f32) void`: `run` with the extra sizing rules of `fx` (flex.zig), and wrapping rows (wrap.zig).
 - `fn runFlexOpts(t: *Tree, fx: *const Flex, tx: *Texts, viewport: [2]f32, comptime opts: FlexOptions) void`: `runFlex` with the features of `opts` compiled in.
@@ -505,6 +509,7 @@ grid: two-dimensional layout in rows and columns of tracks, after CSS Grid (http
 - `fn repeatAuto(extent: f32, gap: f32, minimum: f32, occupied_tracks: u32, mode: Repeat, track: Track, out: []Track) error{ NoSpace, InvalidGeometry }![]const …`: Resolves an automatic repeat against a definite content extent, before constructing the grid.
 - `fn expandTracks(explicit: []const Track, required: u32, pattern: []const Track, out: []Track) error{ NoSpace, MissingPattern }![]const Track`: Materializes bounded implicit tracks by repeating the caller's pattern after explicit tracks.
 - `fn sizeTracks(gs: *Grids, k: u32, a: u1, inner: f32) f32`: Sizes the tracks of grid `k` on axis `a` inside `inner`, the grid's content size, writes each track's `size` and `start` (a running sum), and returns the total.
+- `fn forgetPast(gs: *Grids, nodes: u32) void`: Leaves out the grids and items placed after the tree filled up: their node is `nodes` (the full tree's `len`), past the tree.
 - `fn autoPlace(gs: *Grids) void`
 - `fn fit(t: *Tree, gs: *Grids, axis: Axis) void`: `layout.fit` for a tree with grids.
 - `fn fitWith(t: *Tree, gs: *Grids, fx: anytype, axis: Axis) void`: `fit` with the flex rules of `fx` (a `*const Flex`, or void for none) on the rows around the grids, for a page with both.
@@ -796,7 +801,7 @@ levels: a level-order index derived from the depth-first tree, so resolve sweeps
 
 Fields: `cap`, `count`, `c`
 
-- `fn init(carver: *mem.Carver, cap: u32) Levels`: Carves every column for `cap` nodes, `simd.rows(cap)` rows each.
+- `fn init(carver: *mem.Carver, cap: u32) Levels`: Carves every column for `cap` nodes, `@max(simd.rows(cap), cap + 2)` rows each (`build` needs `start[0 ..
 
 ### `Levels.Columns` (struct)
 
@@ -1085,7 +1090,7 @@ Spec: a UI declared as a compile-time value.
 
 ### Top level
 
-- `Kind = enum(u8) { col, row, label, checkbox, slider }`: What a spec node is.
+- `Kind = enum(u8) { col, row, label }`: What a spec node is.
 - `TokenTarget = enum(u8) { pad_left, pad_top, pad_right, pad_bottom, gap, width, height, min_width, min_height, max_width, max_height, border, radius, fill, bo…`: A style field that a run-time theme token sets (docs/plans/schemify.md §2): a length of the layout or paint style, a colour, or the text style's size or colour.
 - `TokenUse = struct { target: TokenTarget, token: []const u8 }`: Field `target` takes the token named `token`: a field of the page's `Tokens` struct, read from the caller's `theme_table.ThemeTable(Tokens)`.
 - `Format = struct { text: []const u8, args: []const []const u8 }`: A formatted label's text (src/core/fmt.zig's language) and its arguments, state fields.
@@ -1101,9 +1106,7 @@ Spec: a UI declared as a compile-time value.
 - `fn labelError(comptime s: Spec) ?[]const u8`: Check the two sources before emitting a label.
 - `fn labelBytes(comptime s: Spec, state: anytype) []const u8`: Resolve a label's source at compile time.
 - `fn text(comptime format: []const u8, comptime args: anytype) Spec`: Text of the state fields `args` written into `format`: `text("Volume {.1} dB", .{.volume})`.
-- `fn checkbox(comptime id: @EnumLiteral(), comptime bind_or_options: anytype) Spec`: A checkbox named `id`, showing and toggling a bool field.
-- `fn slider(comptime id: @EnumLiteral(), comptime bind_or_options: anytype) Spec`: A slider named `id`, showing and setting an f32 field, 0 to 1: `slider(.volume, .volume)`, or with options as `checkbox`'s, `slider(.volume, .{ .name = "Volume" })`.
-- `fn styled(comptime s: Spec, comptime style: Style) Spec`: `s` laid out by `style`: `styled(slider(.volume, .{ .name = "Volume" }), .{ .size = .{ .px(80), .px(10) } })`.
+- `fn styled(comptime s: Spec, comptime style: Style) Spec`: `s` laid out by `style`: `styled(label(.title), .{ .size = .{ .px(80), .px(10) } })`.
 - `fn textStyled(comptime s: Spec, comptime text_style: types.TextStyle) Spec`: Label `s` drawn in `text_style` instead of the page theme's: `textStyled(heading(1, "Mixer"), .{ .px = 28, .color = .rgb(230, 230, 235) })`.
 - `fn inheritText(comptime s: Spec, comptime text_style: ?types.TextStyle) Spec`: `s` with the text style `text_style` when it has none of its own: how a widget hands the text style set on it (`textStyled`) to the labels it holds.
 - `fn paragraph(comptime s: Spec, comptime p: @import("../text/layout/stack.zig").Paragraph) Spec`: Label `s` with paragraph style `p`: `paragraph(label(.a), .{ .line_height = .{ .px = 20 } })`.
@@ -1116,7 +1119,7 @@ Spec: a UI declared as a compile-time value.
 - `fn sticky(comptime s: Spec, comptime top: f32) Spec`: `s` held at least `top` pixels below the top of its scroller while its parent's content box has room, as CSS `position: sticky; top: …`.
 - `fn layer(comptime s: Spec, comptime z: u8) Spec`: `s` and its subtree painted in stacking layer `z` (CSS `z-index` on a positioned box): above every row of a lower layer, in row order within one.
 - `fn gridItems(comptime n: Spec) []const grid_zig.Item`: The cells `n`'s children ask for, for `grid.implicitTracks`.
-- `fn named(comptime s: Spec, comptime name: []const u8) Spec`: `s` with the accessible name `name`: `named(slider(.volume, .volume), "Volume")`.
+- `fn named(comptime s: Spec, comptime name: []const u8) Spec`: `s` with the accessible name `name`: `named(ct.slider(th, .volume, .volume, .{}), "Volume")`.
 - `fn list(comptime count: @EnumLiteral(), comptime max: comptime_int, comptime style: Style, comptime template: Spec) Spec`: A container (laid out by `style`, `dir` included) of `max` copies of `template`, of which the first `count` are live, `count` being the run-time value of the integer state field bound here: `list(.len, 8, .{ .gap = 2 }, row(...))`.
 - `fn virtualList(comptime count: @EnumLiteral(), comptime scroll: @EnumLiteral(), comptime visible: u32, comptime height: f32, comptime template: Spec) Spec`: A clipped vertical list of `visible` fixed-height items.
 - `fn when(comptime condition: @EnumLiteral(), comptime subtree: Spec) Spec`: `subtree`, live only while the bool state field `condition` is true: `when(.advanced, col(...))`.
@@ -1125,7 +1128,7 @@ Spec: a UI declared as a compile-time value.
 ### `Spec` (struct)
 One node of the declaration.
 
-Fields: `kind`, `id`, `bind`, `text`, `text_style`, `paragraph`, `decoration`, `spans`, `style`, `flex`, `grid`, `cell`, `anchor`, `sticky`, `layer`, `children`, `widget`, `custom`, `name`, `region`, `format`, `tokens`
+Fields: `kind`, `id`, `id_value`, `bind`, `text`, `text_style`, `paragraph`, `decoration`, `spans`, `style`, `flex`, `grid`, `cell`, `anchor`, `sticky`, `layer`, `children`, `widget`, `custom`, `name`, `region`, `format`, `tokens`
 
 - `fn shows(s: Spec, field: []const u8) bool`: The state fields this node shows: its `bind`, or a formatted label's arguments.
 
@@ -1332,26 +1335,17 @@ Layout of `spec` over its own columns, every row through every pass (see the fil
 ### `PlainOf(..)` (generic struct)
 `Plain`, with the row count a compile-time constant of the view when `unroll`: every pass loop then has a constant trip count the optimizer may unroll (C0165 measures it).
 
+Fields: `scratch`, `ram`, `viewport`, `with`, `scratch`, `ram`, `viewport`, `with`
+
 - `Cols = C`
 - `Regions = D`
 - `label_rows = labels`: Label k is node `label_rows[k]`; its text is span k of `run`'s `spans`.
 - `label_count = labels.len`
 - `fn view(scratch: *Scratch) View`: The view over `scratch` for this UI: every column the passes read, constant ones from read-only tables.
 - `fn texts(scratch: *Scratch, spans: *const [label_count]Span) Texts`: The label text runs over `scratch`, as the text protocol (src/text/protocol.zig) reads and writes them: run k is label k, with the default `TextStyle` and the bytes of `spans[k]`, as `Frame.text` would push it.
-- `fn run(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32) void`: Geometry-only layout.
-- `fn runText(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, spans: *const [label_count]Span, font: anytype) void`: Lays the UI out in a `viewport`-sized area, `Frame.end`'s sequence: `font` measures the labels' text (`spans[k]` is label k's bytes in the caller's strings), the passes run with the text extents, `font` wraps, then finalize, and the kept outputs go to `ram`.
-- `fn runLive(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, sel: D.Selection) void`: Geometry-only layout with a selection for this frame.
-- `fn runLiveText(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, sel: D.Selection, spans: *const [label_count]Span, font: anytype) void`: Measures every declared label and lays out the selected rows.
-- `fn runRounded(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, grid_options: rounding.Options) RoundingError!void`
-- `fn runTextRounded(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, spans: *const [label_count]Span, font: anytype, grid_options: rounding.Options) Round…`
-- `fn runLiveRounded(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, sel: D.Selection, grid_options: rounding.Options) RoundingError!void`
-- `fn runLiveTextRounded(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, sel: D.Selection, spans: *const [label_count]Span, font: anytype, grid_options: r…`: Invalid options or integer-only retained columns leave scratch and RAM unchanged.
 - `fn dirtySpan(comptime field: []const u8) ?[2]u32`: The rows to lay out again when the state field `field` changes: the subtree of the common boundary of every label bound to it (`tables.dirtySpan`).
 - `fn relayout(comptime field: []const u8, scratch: *Scratch, ram: *C.Dynamic, spans: *const [label_count]Span, font: anytype) void`: Lays out again only what the state field `field` moves, after a frame of `run` with the same `scratch` (it keeps last frame's layout): the partial routine for that field's dirty mask, decided while compiling (`dirtySpan`).
-- `fn passes(scratch: *Scratch, viewport: [2]f32) void`
-- `fn passesText(scratch: *Scratch, viewport: [2]f32, spans: *const [label_count]Span, font: anytype) void`: Every pass but `finalize`, which leaves sizes and positions in `scratch`.
-- `fn passesLive(scratch: *Scratch, viewport: [2]f32, sel: D.Selection) void`
-- `fn passesLiveText(scratch: *Scratch, viewport: [2]f32, sel: D.Selection, spans: *const [label_count]Span, font: anytype) void`
+- `fn passes(scratch: *Scratch, viewport: [2]f32, with: anytype) void`: Every pass but `finalize`, which leaves sizes and positions in `scratch`.
 - `fn keep(noalias scratch: *const Scratch, noalias ram: *C.Dynamic) void`: Copies every output `Dynamic` holds from `scratch`, coordinates rounded and clamped into `Coordinate` (they are already whole pixels: finalize snaps them).
 
 ### `PlainOf(..).needs` (struct)
@@ -1368,20 +1362,14 @@ Which rows of a UI fold: `root[j]` is true for a row whose subtree is laid out w
 ### `Layout(..)` (generic struct)
 Layout of `spec`: as `Plain`, except that subtrees whose layout does not depend on the viewport (`FoldPlan`) are laid out while compiling.
 
+Fields: `scratch`, `ram`, `viewport`, `with`, `scratch`, `ram`, `viewport`, `with`, `scratch`, `ram`, `device`
+
 - `Cols = C`
 - `Regions = D`
 - `folded_rows = plan.folded_rows`: Rows laid out while compiling.
 - `Scratch = struct { skel: S.Scratch, full: P.Scratch, selection: D.Selection }`: Per-frame memory: the skeleton's and the whole tree's.
 - `label_count = P.label_count`: Labels never fold, so the skeleton has the same labels, in the same order.
 - `fn relayout(comptime field: []const u8, scratch: *Scratch, ram: *C.Dynamic, spans: *const [label_count]Span, font: anytype) void`: A folded UI lays out again in full when a label's text changes (the partial routines are `Plain`'s; the skeleton's rows are not the UI's).
-- `fn run(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32) void`: Geometry-only layout.
-- `fn runText(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, spans: *const [label_count]Span, font: anytype) void`
-- `fn runLive(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, sel: D.Selection) void`: Geometry-only layout with a selection for this frame.
-- `fn runLiveText(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, sel: D.Selection, spans: *const [label_count]Span, font: anytype) void`: Measures every declared label and lays out the selected rows.
-- `fn runRounded(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, grid_options: rounding.Options) RoundingError!void`
-- `fn runTextRounded(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, spans: *const [label_count]Span, font: anytype, grid_options: rounding.Options) Round…`
-- `fn runLiveRounded(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, sel: D.Selection, grid_options: rounding.Options) RoundingError!void`
-- `fn runLiveTextRounded(scratch: *Scratch, ram: *C.Dynamic, viewport: [2]f32, sel: D.Selection, spans: *const [label_count]Span, font: anytype, grid_options: r…`: Invalid options or integer-only retained columns leave scratch and RAM unchanged.
 
 ## `lcgf.ct_paint` (src/comptime/paint.zig)
 
@@ -1444,7 +1432,7 @@ Example UIs for the comptime front end's size reports (`zig build ct-sizes`) and
 - `Mixer = struct { title: []const u8 = "Mixer", volume: f32 = 0.5, muted: bool = false, pan: f32 = 0 }`: The probe's mixer (prototype/comptime_ui_probe.zig), with accessible names.
 - `Card = struct { heading: []const u8 = "Battery", body: []const u8 = "82%" }`: A card that only shows text: nothing in it is written from state but the label runs.
 - `Badge = struct { name: []const u8 = "Ada", level: f32 = 0.3 }`: A status badge for a 96x64 display: a title and a level, on a microcontroller.
-- `Dash = struct { title: []const u8 = "", a: []const u8 = "", b: []const u8 = "", c: []const u8 = "", level: f32 = 0 }`: A dashboard: a title over a row of fixed-size tiles, each a label showing its own field and a bar, and a slider.
+- `Dash = struct { title: []const u8 = "", a: []const u8 = "", b: []const u8 = "", c: []const u8 = "", level: f32 = 0 }`: A dashboard: a title over a row of fixed-size tiles, each a label showing its own field and a bar, and a bound leaf.
 - `Custom = struct { level: f32 = 0 }`: A row whose middle node is a custom widget that builds its own rows.
 - `custom = s.row(.{}, .{ s.label(.level), Spec{ .kind = .col, .widget = struct {} }, s.label(.level) })`
 - `Todo = struct { title: []const u8 = "Today", len: u32 = 3, footer: bool = true, mode: Mode = .brief }`: A to-do page: a heading, a list of up to 8 rows of which `len` are shown, and a footer shown while `footer` is set, then a status line in one of two forms (`mode`).
@@ -1528,7 +1516,7 @@ The run-time half of the signals: the state and the nodes it has made dirty.
 Fields: `state`, `layout_dirty`, `paint_dirty`, `stale`, `pending`
 
 - `Dirty = struct { layout: Mask, paint: Mask }`: What one frame redoes: `layout`, the nodes to lay out again, and `paint`, every node to paint again (`layout` included).
-- `fn set(rt: *Runtime, comptime field: Field, value: FieldType(field)) void`: The whole signal graph: one store and one OR with a constant mask per pass the field touches (one OR per touched word when the mask is an array; none for a pass whose mask is 0, so a slider's setter is one OR into `paint_dirty`), then the derived fields that read `field`, recomputed in topological order.
+- `fn set(rt: *Runtime, comptime field: Field, value: FieldType(field)) void`: The whole signal graph: one store and one OR with a constant mask per pass the field touches (one OR per touched word when the mask is an array; none for a pass whose mask is 0, so a bound leaf's setter is one OR into `paint_dirty`), then the derived fields that read `field`, recomputed in topological order.
 - `fn stage(rt: *Runtime, comptime field: Field, value: FieldType(field)) void`: A batched `set`: stores and marks the nodes dirty, but only marks the derived fields that read `field` stale.
 - `fn commit(rt: *Runtime) void`: Ends a batch: recomputes every stale derived field once, in topological order.
 - `fn takeDirty(rt: *Runtime) Dirty`: The dirty nodes since the last call, cleared.
@@ -1541,12 +1529,12 @@ Events: the comptime front end's input side.
 ### Top level
 
 - `Availability = struct { enabled: bool = true, activates: bool = true }`: Input eligibility, kept separate from visuals.
-- `Hit = struct { slot: u32, value: f32 = 0 }`: A pointer event on the widget at `slot`: a slider's `value`, else a click.
+- `Hit = struct { slot: u32 }`: A pointer event on the widget at `slot`: a click.
 - `fn Events(comptime spec: Spec) type`
 - `fn topmost(c: [4][]const f32, enabled: anytype, rows: usize, x: f32, y: f32) u32`: The topmost of `rows` rects under (x, y), or `none`: `c[0..4]` are the x0, y0, x1, y1 columns, padded to whole vectors (padding rows empty, x0 == x1, so never hit).
 - `fn nextFocusOver(order: anytype, pos: anytype, from: u32, back: bool) u32`: The widget Tab (`back` false) or Shift+Tab (`back` true) moves focus to from slot `from` (`none`: no focus), wrapping at the ends, as a slot; `none` when nothing is focusable.
 - `fn focusKeysOver(order: anytype, pos: anytype, focus: *u32, in: *const Input, tab: u8) void`: `nextFocusOver` for every Tab press (and auto-repeat) in this frame's key events, in order; Shift goes back.
-- `fn pointerOver(ctx: anytype, pressed: *u32, down_before: *bool, in: *const Input) ?Hit`: The event this frame's mouse makes, or null.
+- `fn pointerOver(ctx: anytype, pressed: *u32, down_before: *bool, in: *const Input) ?Hit`: The event this frame's mouse makes, or null: a click, when the button goes up over the widget it went down on.
 - `fn chord(code: u8, mods: Input.Mods) u16`: A key and the four modifiers as one 12-bit number.
 
 ### `Events(..)` (generic struct)
@@ -1556,7 +1544,7 @@ Events: the comptime front end's input side.
 - `Widget = if (count == 0) enum {} else @Enum(Index, .exhaustive, &ids.names, &ids.nodes)`: One tag per widget, in row order; a tag's value is its node's row, as in the probe (`@backingInt(Widget.volume) == 4`).
 - `widget_nodes: [count]Index = ids.nodes`: Row of each widget, in widget order (the order of `Widget`'s tags).
 - `widget_kinds: [count]Kind = ids.kinds`: Kind of each widget, in widget order.
-- `widget_focusable: [count]bool = ids.focus`: Whether keyboard focus stops at each widget, in widget order: by its kind, or for a node with a `Spec.widget`, that type's optional `focusable` (false when absent).
+- `widget_focusable: [count]bool = ids.focus`: Whether keyboard focus stops at each widget, in widget order: a button (a row with an id and the button role), or for a node with a `Spec.widget`, that type's optional `focusable` (false when absent).
 - `rect_rows = simd.padded(count)`: Rows of the rect table: one per widget, padded to whole vectors.
 - `focus_order: []const Widget = &focus_table`: The keyboard focus order, computed while compiling: the focusable widgets in row order, which is reading order (depth-first, children in declaration order).
 - `Shortcut = struct { code: u8, mods: Input.Mods = .{}, widget: Widget }`: One keyboard shortcut: a scancode (as in `Input.Keys`), the modifiers that must be held, exactly, and the widget it activates.
@@ -1566,14 +1554,12 @@ Events: the comptime front end's input side.
 - `fn atPaintTargets(comptime PaintType: type, ram: anytype, entries: []const @import("../interact/targets.zig").Entry, x: f32, y: f32) @import("../interact/tar…`: Pure compile-time geometry route, with no runtime Tree or stored geometry table.
 - `fn atPaint(comptime PaintType: type, ram: *const PaintType.Cols.Dynamic, x: f32, y: f32) ?Widget`: PaintType is ct_paint.Paint(spec, options); use the same ram as its emit call.
 - `fn atEnabled(r: *const Rects, mask: *const InputMask, x: f32, y: f32) ?Widget`
-- `fn Payload(comptime kind: Kind) type`: What an event on a widget of `kind` carries: a slider its new value, 0 at the left edge to 1 at the right; a checkbox nothing (it was toggled); any other widget nothing (it was clicked).
-- `fn focusable(comptime kind: Kind) bool`: Whether keyboard focus stops at a widget of `kind`: the ones that take input.
 - `fn nextFocus(from: ?Widget, back: bool) ?Widget`: The widget Tab (`back` false) or Shift+Tab (`back` true) moves focus to from `from`, wrapping at the ends.
 - `fn focusKeys(focus: *?Widget, in: *const Input, tab: u8) void`: Moves `focus` for every Tab press (and auto-repeat) in this frame's key events, in order; Shift goes back.
 - `fn nextFocusEnabled(from: ?Widget, back: bool, mask: *const InputMask) ?Widget`: Tab walks the existing order, skipping dynamically disabled widgets.
 - `fn focusKeysEnabled(focused: *?Widget, in: *const Input, tab: u8, mask: *const InputMask) void`
 - `fn Shortcuts(comptime shortcuts: []const Shortcut) type`: The shortcut table for `shortcuts`, built while compiling as a perfect hash: every chord lands in a slot of its own, so a lookup is one multiply, one shift and one compare, with no probing and no collision path.
-- `fn pointer(p: *Pointer, r: *const Rects, in: *const Input) ?Event`: The event this frame's mouse makes, or null.
+- `fn pointer(p: *Pointer, r: *const Rects, in: *const Input) ?Event`: The event this frame's mouse makes, or null: a click, when the button goes up over the widget it went down on.
 - `fn pointerEnabled(p: *Pointer, r: *const Rects, mask: *const InputMask, in: *const Input) ?Event`
 
 ### `Events(..).Rects` (struct)
@@ -1596,10 +1582,6 @@ Fields: `enabled`, `activates`
 What a layered hit reads (`Rects.stack`), borrowed from its owner for one frame.
 
 Fields: `tree`, `layer`, `row`
-
-
-### `Events(..).Payload(..)` (generic struct)
-What an event on a widget of `kind` carries: a slider its new value, 0 at the left edge to 1 at the right; a checkbox nothing (it was toggled); any other widget nothing (it was clicked).
 
 
 ### `Events(..).Shortcuts(..)` (generic struct)
@@ -2227,11 +2209,9 @@ Optional component recipes with caller-owned data and independent resolution.
 - `model = @import("recipe.zig")`
 - `controls = @import("recipe_controls.zig")`
 - `ct = @import("recipe_comptime.zig")`
-- `tests = @import("recipe_tests.zig")`
 - `parts = @import("recipe_parts.zig")`
 - `comptime_parts = @import("recipe_part_comptime.zig")`
 - `extra_controls = @import("recipe_extra_controls.zig")`
-- `extra_tests = @import("recipe_extra_tests.zig")`
 - `overlays = @import("recipe_overlays.zig")`
 - `defaults = model`
 - `Recipe = model.Recipe`
@@ -2437,7 +2417,7 @@ Fields: `rect`, `clip`, `params`, `uv`, `radii`, `fill`, `border_color`, `border
 ### `TextRun` (struct)
 One text node's run, for the renderer's text pass.
 
-Fields: `rect`, `clip`, `start`, `bytes`, `px`, `color`, `font`, `opacity`, `xform`, `clip_radii`
+Fields: `rect`, `clip`, `start`, `bytes`, `px`, `color`, `font`, `wrap`, `opacity`, `xform`, `clip_radii`
 
 
 ### `CustomDraw` (struct)
@@ -2640,6 +2620,12 @@ Fields: `x0`, `y0`, `x1`, `y1`
 - `fn count(g: *const Region) u32`: Number of non-empty slots.
 - `fn pixels(g: *const Region) f32`: Pixels covered, counting an overlap of two slots twice.
 
+### `Folds` (struct)
+What `Damage.frame` folds into the per-node hashes besides what the tree holds: the paint inputs that live in the host's side tables.
+
+Fields: `layer`, `spanned`
+
+
 ### `Damage` (struct)
 Damage state across frames: two generations of the per-node hash, written alternately, as prototype/ui.zig `Context.trees` keeps two trees.
 
@@ -2648,7 +2634,7 @@ Fields: `cap`, `gen`, `cur`, `dirty`, `list`, `dirty_len`, `region`
 - `Gen = struct { len: u32 = 0, hash: []u32, vis: [4][]f32 }`: One frame: its row count, per-row hash and visible rect (`Tree.Columns.vis`).
 - `none: Damage = .{ .cap = 0, .gen = @splat(.{ .hash = &.{}, .vis = @splat(&.{}) }), .dirty = &.{}, .list = &.{} }`: No rows: for a context that does not track damage.
 - `fn init(carver: *mem.Carver, cap: u32) Damage`: Carves `simd.rows(cap)` rows per column.
-- `fn frame(dm: *Damage, t: *const Tree, tx: *const Texts, cu: *const Customs, strings: []const u8) u32`: Records this frame's paint inputs, marks in `dirty` the rows that differ from the last frame recorded and sets `region` to what they covered then and cover now.
+- `fn frame(dm: *Damage, t: *const Tree, tx: *const Texts, cu: *const Customs, strings: []const u8, folds: Folds) u32`: Records this frame's paint inputs, marks in `dirty` the rows that differ from the last frame recorded and sets `region` to what they covered then and cover now.
 
 ## `lcgf.features` (src/draw/features.zig)
 
@@ -3610,7 +3596,7 @@ Fields: `draw`, `tree`, `texts`, `platform`, `status`, `wake`, `pace`
 ### `Context` (struct)
 Everything that outlives a frame.
 
-Fields: `limits`, `trees`, `texts`, `customs`, `strings`, `cur`, `draw`, `signals`, `anims`, `tweens`, `flips`, `stack`, `depth`, `inter`, `focus`, `scopes`, `previous_scope_kind`, `previous_scoped`, `scoped`, `platform`, `text_input_node`, `status`, `frame`, `settle`, `last_stamp`, `track_pointer`, `settings`, `motion`, `timers`, `waker`, `memos`, `levels`, `damage`, `damage_hook`, `redraw_all`, `last_view`, `canvas_hook`, `canvas_frame`, `kept`, `spanned`
+Fields: `limits`, `trees`, `texts`, `customs`, `strings`, `cur`, `canvas_gen`, `draw`, `signals`, `anims`, `tweens`, `flips`, `stack`, `depth`, `inter`, `focus`, `scopes`, `previous_scope_kind`, `previous_scoped`, `scoped`, `platform`, `text_input_node`, `status`, `frame`, `settle`, `last_stamp`, `track_pointer`, `settings`, `motion`, `timers`, `waker`, `memos`, `levels`, `damage`, `damage_hook`, `damage_layers`, `redraw_all`, `last_view`, `canvas_hook`, `previous_depth_overflow`, `last_rounding`, `kept`, `spanned`
 
 - `needsFrame = scheduler.needsFrame`
 - `fn trackDamage(ctx: *Context) void`: From the next frame on, keeps in the draw list only the quads that reach what changed since the last frame, with `DrawList.damage` saying where: for a host that keeps last frame's pixels and redraws only that (`sw.Setup.draw`, the X11 and Wayland shells, the bare-metal flush).
@@ -3705,12 +3691,12 @@ Fields: `tx`, `strings`, `text_of`, `pos`, `size`
 
 ### `Kept` (struct)
 
-Fields: `ask_key`, `ask_node`, `ask_lines`, `ask_per`, `ask_len`, `moved_any`, `caret_node`, `caret_key`, `caret_at`, `key`, `hash`, `moved`, `height`, `line_first`, `line_len`, `x_first`, `len`, `starts`, `tops`, `ends`, `lines`, `xs`, `bytes`
+Fields: `ask_key`, `ask_node`, `ask_lines`, `ask_per`, `ask_len`, `moved_any`, `caret_node`, `caret_key`, `caret_at`, `key`, `hash`, `width`, `moved`, `height`, `line_first`, `line_len`, `x_first`, `len`, `starts`, `tops`, `ends`, `lines`, `xs`, `bytes`
 
 - `fn requiredBytes(runs: u32, lines: u32, bytes: u32) usize`
 - `fn init(carver: *mem.Carver, runs: u32, lines: u32, bytes: u32) Kept`
 - `fn ask(k: *Kept, key: u64, node: u32, guess: ?Guess) void`: Asks for the run of `node` under `key`, laid out at this frame's end; `guess`, the lines the widget laid it out in, when it had no kept run.
-- `fn get(k: *const Kept, key: u64, text: []const u8) ?Run`: The run kept under `key` by the last frame, while its text was `text`.
+- `fn get(k: *const Kept, key: u64, text: []const u8) ?Run`: The run kept under `key` by the last frame, while its text was `text`: the run as last frame laid it out; a run whose width changed since is moved, and the frame after it is asked for.
 - `fn record(k: *Kept, stack: *text_stack.Stack, laid: Laid) void`: Lays out again, with `stack`, the runs asked this frame, keeps them for the next frame, and moves the caret asked for onto its run (`laid`'s columns).
 
 ### `Kept.Run` (struct)
@@ -3725,11 +3711,13 @@ spanned: the text leaves of a frame drawn in several styles (`Frame.textSpans`).
 
 ### `Spanned` (struct)
 
-Fields: `rows`, `styles`, `table`, `spans`, `len`, `overflow`
+Fields: `rows`, `prev_rows`, `prev_len`, `styles`, `table`, `spans`, `len`, `overflow`
 
 - `fn requiredBytes(n: u32) usize`
 - `fn init(carver: *mem.Carver, n: u32) Spanned`
-- `fn add(s: *Spanned, row: u32, spans: []const protocol.Span) bool`: Text row `row` takes `spans` over its base style; false when there is no room.
+- `fn begin(s: *Spanned) void`: Starts a frame: this frame's rows become last frame's, and none are collected yet.
+- `fn fold(s: *const Spanned, tx: *const Texts, hash: []u32) void`: XORs into `hash`, at the node of each styled leaf, a hash of that leaf's spans: a span's size, colour, font and decoration are paint inputs of its run that the run's own hash does not see.
+- `fn add(s: *Spanned, row: u32, spans: []const protocol.Span) bool`: Text row `row` takes `spans` over its base style; false when there is no room or `row` does not come after the last.
 - `fn styled(s: *Spanned, p: Paragraph) protocol.Styled`: The frame's styled runs, every one with the paragraph `p` (the host's default).
 - `fn mono(s: *Spanned) protocol.MonoParagraphs`: The bundled font over the frame's styled runs (pass it to `Frame.end` as `text`).
 
@@ -3971,7 +3959,7 @@ Reuse: signals-driven skipping of unchanged subtrees in the runtime front end (t
 ### `Memos` (struct)
 One row per memoized subtree.
 
-Fields: `len`, `cap`, `c`, `kept`, `kept_source`, `kept_len`
+Fields: `len`, `cap`, `c`, `kept`, `kept_source`, `kept_len`, `next`
 
 - `fn init(carver: *mem.Carver, cap: u32) Memos`: Carves every column from `carver`, `simd.rows(cap)` rows each, so `simd.find` can scan the id column in whole vectors.
 
@@ -3991,22 +3979,13 @@ Widgets (tier 2): the base every widget is built on, and the four reference widg
 - `reference_replay = @embedFile("testdata/reference.replay")`: Input for `Reference(.default)` at 800 x 600, one commented line per frame.
 - `fn unit(x: f32) f32`: `x` clamped to 0..1: a position along a track, a fraction of a range.
 - `fn stateIndex(r: Response) u2`: The row of a `StateColors` table for response `r`: `hovered | held << 1`.
+- `fn disabled(f: *Frame, th: *const Theme, off: bool) Node`: Opens a group whose widgets take no input while `off`, are drawn at `th.disabled_opacity`, and are disabled to assistive technology (`disabledState`, which `a11y.states` passes down to descendants).
+- `fn disabledState(s: *a11y.Semantics, group: Node, off: bool) void`: Marks the group `disabled` opened, at `group`, `a11y.State.disabled` when `off` (as `disabled` was given), in the caller's semantic columns; run it before `a11y.states`.
 - `fn fieldError(comptime State: type, comptime widget: []const u8, comptime name: []const u8, comptime T: type) ?[]const u8`: Why `State`'s field `name` cannot be bound by a `widget` that needs a `T`, or null when it can: the message `ComptimeUi` stops compilation with.
 - `fn ctResponse(ui: anytype, comptime row: u32, event: anytype, in: *const Input) Response`: What a custom widget at spec row `row` of comptime front end `ui` got this frame, as the runtime front end's `Frame.interact` reports it: hover and held (`response`), clicked (this frame's pointer `event` is on it) and focused (`ui.focus`).
-- `fn labelText(th: *const Theme) TextStyle`
-- `fn buttonStyle(th: *const Theme) Style`
-- `fn buttonFill(th: *const Theme, r: Response) Color`: State selects the colour by table index.
-- `fn checkboxStyle(th: *const Theme) Style`
-- `fn checkboxBox(th: *const Theme, value: bool) Style`
-- `fn sliderTrack(th: *const Theme) Style`
-- `fn sliderThumb(th: *const Theme, frac: f32) Style`: The filled part of the track, `frac` of its width.
 - `fn toggle(value: bool, clicked: bool) bool`: Toggling is an xor with "clicked".
 - `fn slide(value: f32, held: bool, along: f32, lo: f32, hi: f32) f32`: While held, the value follows the pointer: `along` is its position across the track, 0 at the left edge to 1 at the right (clamped).
 - `fn fraction(value: f32, lo: f32, hi: f32) f32`: Where `value` sits between `lo` and `hi`, 0 to 1.
-- `fn label(f: *Frame, th: *const Theme, str: []const u8) Node`
-- `fn button(f: *Frame, th: *const Theme, id: Id, str: []const u8) Response`
-- `fn checkbox(f: *Frame, th: *const Theme, id: Id, value: *bool, str: []const u8) Response`
-- `fn slider(f: *Frame, th: *const Theme, id: Id, value: *f32, lo: f32, hi: f32) Response`
 - `fn ComptimeUi(comptime State: type, comptime spec: Spec, comptime th: Theme) type`: The comptime front end running the reference widgets of `spec`: state in `Signals`, input through `Events`, look and behaviour through the functions above.
 - `fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: Theme, comptime Tokens: type) type`: `ComptimeUi` whose rows also read run-time theme tokens (`spec.tokened`) from a caller-owned `theme_table.ThemeTable(Tokens)` (`ui.tokens`) when they are pushed, so a changed table lays the page out again on the next frame (`themeChanged`).
 - `fn sameDraw(a: *const DrawList, b: *const DrawList) bool`: Whether two draw lists are the same: quad bytes, text runs and commands, in order.
@@ -4019,7 +3998,7 @@ Widgets (tier 2): the base every widget is built on, and the four reference widg
 ### `Theme` (struct)
 Design tokens: every colour and size a widget uses comes from here, so restyling is one value.
 
-Fields: `text`, `text_px`, `panel`, `control`, `control_hot`, `control_held`, `accent`, `radius`, `pad`, `gap`
+Fields: `text`, `text_px`, `panel`, `control`, `control_hot`, `control_held`, `accent`, `radius`, `pad`, `gap`, `disabled_opacity`
 
 - `default: Theme = .{}`: The default tokens.
 - `fn controlFills(th: *const Theme) StateColors`: A control's face by interaction state: rest, hot, held, held and hot.
@@ -4031,15 +4010,6 @@ The `Spec.widget` of a node inside a custom widget that is a focus stop of its o
 - `focusable = true`
 - `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
 
-### `ct` (struct)
-The reference widgets as spec nodes.
-
-- `fn label(comptime th: Theme, comptime text: anytype) Spec`: A literal string or the value of a string field.
-- `fn button(comptime th: Theme, comptime id: @EnumLiteral(), comptime text: anytype) Spec`: A button named `id` showing the string field `text`; its click is its event.
-- `fn checkbox(comptime th: Theme, comptime id: @EnumLiteral(), comptime bind: @EnumLiteral(), comptime text: anytype) Spec`: A checkbox named `id` toggling the bool field `bind`, captioned by the string field `text`.
-- `fn custom(comptime id: @EnumLiteral(), comptime style: Style, comptime data: u64) Spec`: A slider named `id` setting the f32 field `bind`, 0 to 1.
-- `fn slider(comptime th: Theme, comptime id: @EnumLiteral(), comptime bind: @EnumLiteral()) Spec`
-
 ### `ComptimeUi(..)` (generic struct)
 The comptime front end running the reference widgets of `spec`: state in `Signals`, input through `Events`, look and behaviour through the functions above.
 
@@ -4047,7 +4017,7 @@ The comptime front end running the reference widgets of `spec`: state in `Signal
 ### `ComptimeUiTokens(..)` (generic struct)
 `ComptimeUi` whose rows also read run-time theme tokens (`spec.tokened`) from a caller-owned `theme_table.ThemeTable(Tokens)` (`ui.tokens`) when they are pushed, so a changed table lays the page out again on the next frame (`themeChanged`).
 
-Fields: `buf`, `tokens`, `seen`, `tables`, `signals`, `springs`, `pointer`, `rects`, `focus`, `focus_visible`, `frame_settings`, `failure`, `input_mask`, `previous_input_mask`, `build_hit`, `building`, `platform_cursor`, `cursor_set`, `kept`, `built`, `tree_rows`, `window_selection`, `font`, `paragraphs`
+Fields: `buf`, `tokens`, `seen`, `tables`, `signals`, `springs`, `pointer`, `rects`, `focus`, `focus_visible`, `frame_settings`, `failure`, `input_mask`, `previous_input_mask`, `build_hit`, `building`, `platform_cursor`, `cursor_set`, `kept`, `built`, `tree_rows`, `window_selection`, `font`, `paragraphs`, `ui`, `in`, `with`
 
 - `Events = E`
 - `Signals = S`
@@ -4059,12 +4029,9 @@ Fields: `buf`, `tokens`, `seen`, `tables`, `signals`, `springs`, `pointer`, `rec
 - `fn themeChanged(ui: *const Self) bool`: Whether the token table changed since the last frame, which lays the page out with the new values.
 - `fn needsAnimationFrame(ui: *const Self) bool`: True while a declared spring moves or its target has changed since the last frame.
 - `fn animated(ui: *const Self, comptime target: S.Field) f32`: The displayed value of a bool/f32 field, interpolated if State declares a spring for it.
-- `fn frame(ui: *Self, in: *const Input) Output`: Steps input against last frame's rects, applies each widget's behaviour to the state, then builds, lays out and paints the frame.
-- `fn frameWithSettings(ui: *Self, in: *const Input, settings: *const @import("../a11y/settings_data.zig").Settings) Output`: Uses the same accessibility settings as the runtime context.
-- `fn frameWithPresentation(ui: *Self, in: *const Input, settings: *const @import("../a11y/settings_data.zig").Settings, presentation: @import("../style/locale.…`: Optional caller-owned direction rows and device grid, sequenced at the same points as in `Frame.end`.
-- `fn rebuild(ui: *Self, in: *const Input) Output`: Builds, lays out and paints the frame again from the state as it is now, applying no input: for a caller that changed what the layout reads after `frame` (a fit region's kept size, `ct_interop.setFit`), so the frame shows it without waiting for the next.
+- `fn frame(ui: *Self, in: *const Input, with: anytype) FrameResult(@TypeOf(with))`: Steps input against last frame's rects, applies each widget's behaviour to the state, then builds, lays out and paints the frame.
+- `fn rebuild(ui: *Self, in: *const Input, with: anytype) FrameResult(@TypeOf(with))`: Builds, lays out and paints the frame again from the state as it is now, applying no input: for a caller that changed what the layout reads after `frame` (a fit region's kept size, `ct_interop.setFit`), so the frame shows it without waiting for the next.
 - `fn recordDamage(ui: *Self, dm: *damage.Damage) void`: Records what the frame just built changed since the last one recorded into `dm` (the caller's, `Damage.init(carver, nodes)`, kept across frames), as `Context.trackDamageWhole` does: the frame's `draw.damage` becomes that region and its list stays whole, for `ct_interop.compose` to join with a region's.
-- `fn frameText(ui: *Self, in: *const Input, text: Shaped) Output`
 - `fn push(ui: *Self, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`: Pushes `n` (spec row `next.*`) and its subtree under tree row `parent`.
 - `fn semantics(ui: *Self, s: *a11y.Semantics) void`: Names each live node of this frame that has an accessible name (`Spec.name`, set with `spec.named`) in `s` (`Semantics.label`), its bytes added to this frame's strings.
 - `fn keep(ui: *Self, comptime W: type) *[4]f32`: Hover and held for the widget at spec row `row`, as `Interaction.response` reports them: while a widget is held, only it shows hover.
@@ -4077,7 +4044,7 @@ Fields: `buf`, `tokens`, `seen`, `tables`, `signals`, `springs`, `pointer`, `rec
 - `fn field(comptime name: []const u8) S.Field`
 
 ### `Shaped` (struct)
-A real shaper for `ComptimeUi.frameText`: the caller's stack, `ascent` scratch (a row per label), and for a page with styled labels the rows `Stack.style` points the stack at and `rects` scratch for `Stack.decorate` (at least the glyph rows), as in `Stack.styledFont`.
+A real shaper for `ComptimeUi.frame`'s `.text`: the caller's stack, `ascent` scratch (a row per label), and for a page with styled labels the rows `Stack.style` points the stack at and `rects` scratch for `Stack.decorate` (at least the glyph rows), as in `Stack.styledFont`.
 
 Fields: `stack`, `ascent`, `rows`, `rects`
 
@@ -4135,13 +4102,13 @@ Fields: `f`, `theme`
 
 - `ButtonOptions = struct { label: []const u8 = "" }`
 - `CheckboxOptions = struct { label: []const u8 = "" }`
-- `SliderOptions = struct { min: f32 = 0, max: f32 = 1 }`
+- `SliderOptions = struct { lo: f32 = 0, hi: f32 = 1 }`
 - `TextfieldOptions = struct { hint: []const u8 = "" }`
 - `fn label(ui: Kit, str: []const u8) Node`: Text showing `str`, copied (it may be a temporary).
 - `fn text(ui: Kit, comptime fmt: []const u8, args: anytype) Node`: Text of `args` formatted by `fmt` (`std.fmt`), written into the frame's strings: no buffer of the caller's.
 - `fn button(ui: Kit, id: anytype, o: ButtonOptions) Response`: A button; `clicked` is set the frame it fires.
 - `fn checkbox(ui: Kit, id: anytype, value: anytype, o: CheckboxOptions) Response`: A checkbox over `value` (a `*bool` or a `*Check`), toggled by a click or Space.
-- `fn slider(ui: Kit, id: anytype, value: *f32, o: SliderOptions) Response`: A slider over `value`, from `min` at the left end to `max` at the right.
+- `fn slider(ui: Kit, id: anytype, value: *f32, o: SliderOptions) Response`: A slider over `value`, from `lo` at the left end to `hi` at the right.
 - `fn textfield(ui: Kit, id: anytype, state: anytype, o: TextfieldOptions) Response`: A one-line text field over `state` (a `*textfield.Text(cap)`), showing `hint` while empty; what the input did to the text is `state.result`.
 
 ## `lcgf.widgets_label` (src/widgets/label.zig)
@@ -4188,14 +4155,13 @@ Button: a caption on a face that reports a click.
 - `fn buttonFill(th: *const Theme, r: Response) Color`: The face's colour: the theme's control fills, picked by table index from hover and held.
 - `fn activated(clicked: bool, focused: bool, in: *const Input) bool`: Whether the button fires this frame: clicked, or focused and Enter went down or Space came up (the WAI-ARIA APG button pattern; Space on release, as native buttons do, so holding it does not repeat).
 - `fn button(f: *Frame, th: *const Theme, id: Id, str: []const u8) Response`: A button named `id` showing `str`; `clicked` is set the frame it fires (`activated`): the left button goes up over it after going down on it, or, while it has focus, Enter or Space.
-- `fn buttonStyled(f: *Frame, th: *const Theme, id: Id, str: []const u8, ts: TextStyle) Response`: `button` with its caption drawn in `ts` instead of the theme's label text.
-- `fn buttonFace(f: *Frame, th: *const Theme, id: Id, str: []const u8, ts: TextStyle, face: Style) Response`: `buttonStyled` with its face laid out by `face` instead of `buttonStyle(th)`, as `spec.styled` restyles `ct.button` (CSS on a `<button>`); the fill still follows hover and held.
+- `fn buttonFace(f: *Frame, th: *const Theme, id: Id, str: []const u8, face: Style, text: TextStyle) Response`: `button` with its face laid out by `face` instead of `buttonStyle(th)` and its caption drawn in `text` instead of the theme's label text, as `spec.styled` and `spec.textStyled` restyle `ct.button` (CSS on a `<button>`); the fill still follows hover and held.
 - `fn Comptime(comptime name: [:0]const u8) type`: The comptime button named `name` (`Spec.widget`): it builds the same rows as `button`, with the comptime front end's hover and held, and turns Enter and Space on it while focused into its event, as `button` sets `clicked`.
 
 ### `ct` (struct)
 
 - `fn button(comptime th: Theme, comptime id: @EnumLiteral(), comptime text: anytype) Spec`: A button named `id` showing the string field `text`; its click is its event: `ct.button(th, .reset, .reset_text)`.
-- `fn buttonStyled(comptime th: Theme, comptime id: @EnumLiteral(), comptime text: anytype, comptime text_style: TextStyle) Spec`: `button` with its caption drawn in `text_style` instead of the page theme's (CSS `color` and `font-size` on a `<button>`): `ct.buttonStyled(th, .go, "Go", .{ .px = 18 })`.
+- `fn buttonFace(comptime th: Theme, comptime id: @EnumLiteral(), comptime text: anytype, comptime face: Style, comptime text_style: TextStyle) Spec`: `button` with its face laid out by `face` and its caption drawn in `text_style` (CSS on a `<button>`): `ct.buttonFace(th, .go, "Go", face, .{ .px = 18 })`.
 
 ### `Comptime(..)` (generic struct)
 The comptime button named `name` (`Spec.widget`): it builds the same rows as `button`, with the comptime front end's hover and held, and turns Enter and Space on it while focused into its event, as `button` sets `clicked`.
@@ -4226,9 +4192,9 @@ Link: inline text in the accent colour that reports activation, as a page link d
 
 ### Top level
 
-- `linkFill = breadcrumb.linkFill`: The target's fill by state: none at rest, control-hot under the pointer, held pressed.
-- `linkText = breadcrumb.linkText`: The text: the theme's size in the accent colour.
 - `fn linkStyle(th: *const Theme) Style`: The target: a breadcrumb link's padded, rounded row, role link.
+- `fn linkFill(th: *const Theme, r: types.Response) types.Color`: The target's fill by state (`base.stateIndex`): none at rest, control-hot under the pointer, control-held while pressed.
+- `fn linkText(th: *const Theme) TextStyle`: The text: the theme's size in the accent colour, as links are.
 - `fn activated(clicked: bool, focused: bool, in: *const Input) bool`: Whether the link fires this frame: clicked, or focused and Enter went down (the WAI-ARIA APG link pattern: links take Enter, not Space).
 - `fn link(f: *Frame, th: *const Theme, id: Id, str: []const u8) Response`: A link named `id` showing `str`; `clicked` is set the frame it fires (`activated`).
 - `fn linkFace(f: *Frame, th: *const Theme, id: Id, str: []const u8, face: Style) Response`: `link` with its target laid out by `face` instead of `linkStyle(th)`, as `spec.styled` restyles `ct.link` (CSS on an `<a href>`); the fill still follows hover and held.
@@ -4541,7 +4507,7 @@ The comptime range slider named `name` over field `bind`, running `r` (`Spec.wid
 The range slider's example page: a frequency band (20..200) under its label on a panel, in both front ends.
 
 - `State = struct { band_text: []const u8 = "Frequency", band: [2]f32 = .{ 60, 140 } }`
-- `spec = spec_zig.col(panel, .{ base.ct.label(th, .band_text), ct.range(th, .band, .band, .{ .lo = 20, .hi = 200 }) })`
+- `spec = spec_zig.col(panel, .{ label_zig.ct.label(th, .band_text), ct.range(th, .band, .band, .{ .lo = 20, .hi = 200 }) })`
 - `Ui = base.ComptimeUi(State, spec, th)`
 - `Run = base.Harness(App, Ui, .{ .nodes = 16, .texts = 4, .customs = 1, .strings = 256, .depth = 8 })`
 - `replay = @embedFile("testdata/range.replay")`
@@ -4612,7 +4578,7 @@ List box (tier 2): a column of options, one of them selected, in both front ends
 - `fn optionStyle(th: *const Theme) Style`
 - `fn optionFills(th: *const Theme) base.StateColors`: An option's fill by state, indexed by `hot | selected << 1`: rest, under the pointer, selected, selected and under the pointer.
 - `fn optionFill(th: *const Theme, hot: bool, selected: bool) Color`
-- `fn rowAt(th: *const Theme, top: f32, y: f32, count: u32) u32`: The option row at height `y`, for a list whose last rect starts at `top`: clamped into the `count` rows, so the border and padding pick the nearest row.
+- `fn rowAt(top: f32, pitch: f32, y: f32, count: u32) u32`: The option row at height `y`, for rows of height `pitch` the first of which starts at `top` (the list's top edge plus its top padding): clamped into the `count` rows, so the border and padding pick the nearest row; `none` for no rows.
 - `fn step(sel: u32, count: u32, code: u8, km: *const Keymap) u32`: The selection after one navigation key (WAI-ARIA listbox: selection follows focus).
 - `fn typeAhead(items: []const []const u8, sel: u32, ch: u8) u32`: Type-ahead: the next option after `sel`, wrapping, whose text starts with `ch` (ASCII case ignored); `sel` when none does.
 - `fn keys(sel: u32, items: []const []const u8, in: *const Input, km: *const Keymap) u32`
@@ -4627,7 +4593,7 @@ List box (tier 2): a column of options, one of them selected, in both front ends
 - `fn ctClicked(ui: anytype, comptime row: u32, event: anytype) bool`: Whether this frame's event is a click on the widget at spec row `row`.
 - `fn ctRect(ui: anytype, comptime row: u32) types.Rect`: Last frame's rect of the widget at spec row `row`.
 - `fn widgetRow(comptime Ui: type, comptime id: []const u8) u32`: The spec row of the widget named `id` on page `Ui`: its `Widget` tag's value.
-- `fn pushLabel(tb: anytype, parent: u32, style: *const Style, str: []const u8, ts: *const types.TextStyle) void`: A text leaf as `base.label` makes it: `style` (a label's), the string, its text style `ts` (`base.labelText` for the theme's).
+- `fn pushLabel(tb: anytype, parent: u32, style: *const Style, str: []const u8, ts: *const types.TextStyle) void`: A text leaf as `label_zig.label` makes it: `style` (a label's), the string, its text style `ts` (`label_zig.labelText` for the theme's).
 - `fn labelCount(comptime n: Spec) u32`: Spec nodes in `n`'s subtree that show text.
 - `fn nodeAt(comptime n: Spec, comptime row: comptime_int) Spec`: The spec node at depth-first row `row` of `n`.
 - `fn Example(comptime th: Theme) type`: The example page: a caption and a list of five fruits on a panel, in both front ends, in theme `th`.
@@ -4674,6 +4640,7 @@ Virtual list (tier 2): a list box over any number of options that builds only th
 - `fn capacity(visible: u32) u32`: Rows built for a list showing `visible` rows: one more, for the row half scrolled in at the bottom while another is half scrolled out at the top.
 - `fn window(th: *const Theme, count: u32, visible: u32, scroll: f32) Window`
 - `fn vlistStyle(th: *const Theme, visible: u32, scroll: f32) Style`: The list box's look (`list.listStyle`), `visible` rows tall, clipped, scrolled by the part of `scroll` that the first built row does not take up.
+- `fn windowed(th: *const Theme, face: Style, visible: u32, scroll: f32) Style`: `face` made `visible` rows tall, clipped and scrolled as `vlistStyle` does.
 - `fn rowAt(th: *const Theme, top: f32, y: f32, scroll: f32, count: u32) u32`: The option row at height `y`, for a list whose last rect starts at `top` scrolled by `scroll`; clamped into the `count` rows.
 - `fn maxScroll(th: *const Theme, count: u32, visible: u32) f32`: The largest scroll offset: the last row at the bottom edge.
 - `fn wheel(th: *const Theme, scroll: f32, delta: f32, count: u32, visible: u32) f32`: The scroll offset after a wheel or touchpad movement of `delta` pixels, clamped.
@@ -4933,6 +4900,7 @@ Spinner (tier 2): an indeterminate progress indicator, a ring of dots whose brig
 - `fn setRole(t: *Tree, node: u32) void`: The spinner is a progress bar (`a11y.Role.progress_bar`, past `types.Role`).
 - `fn setName(s: *a11y.Semantics, node: u32, label: u32) void`: Names the spinner after the text of `label` (a caption's row), as `aria-labelledby`.
 - `fn spinner(f: *Frame, th: *const Theme, id: Id, busy: bool) Node`: A spinner, turning while `busy`.
+- `fn spinnerFace(f: *Frame, th: *const Theme, id: Id, busy: bool, face: Style) Node`: `spinner` with its row laid out by `face` instead of `spinnerStyle(th)`; the dots are the theme's.
 - `fn Example(comptime th: Theme) type`: The example page: a busy spinner beside its caption on a panel, in both front ends, in theme `th`.
 
 ### `ct` (struct)
@@ -4993,6 +4961,7 @@ Colour picker (tier 2): a saturation and value area dragged in two dimensions, a
 - `fn groupValue(c: Hsva) f32`
 - `fn setName(s: *a11y.Semantics, group: u32, label: u32) void`: Names the picker after the text of `label` (a caption's row), as `aria-labelledby`.
 - `fn colorpicker(f: *Frame, th: *const Theme, id: Id, color: *Hsva) Response`: A colour picker for `color`.
+- `fn colorpickerFace(f: *Frame, th: *const Theme, id: Id, color: *Hsva, face: Style) Response`: `colorpicker` with the group laid out by `face` instead of `pickerStyle(th)`; the area and the tracks keep the theme's.
 - `fn Example(comptime th: Theme) type`: The example page: a caption and a colour picker on a panel, in both front ends, in theme `th`.
 
 ### `Hsva` (struct)
@@ -5043,6 +5012,7 @@ Card and group box (tier 2): a container that frames the widgets inside it under
 - `Variant = enum(u1) { card, group_box }`: Which frame the container draws.
 - `replay = @embedFile("testdata/card.replay")`: Input for `Page(.default)` at 320 x 200, one commented line per frame.
 - `fn open(f: *Frame, th: *const Theme, variant: Variant, title: []const u8) Node`: Starts a card or group box titled `title` and returns its node.
+- `fn close(f: *Frame) void`: Ends the card or group box that `open` started, with everything built since inside it.
 - `fn style(th: *const Theme, variant: Variant) Style`: The node of a card or group box: a column, padded, its children spaced by the theme's gap.
 - `fn name(s: *a11y.Semantics, row: u32) void`: Names the container at tree row `row` by its title, the row after it (`aria-labelledby`), in the caller's semantic columns: a `group` does not take its name from its content.
 - `fn Page(comptime th: Theme) type`: The example page: a card titled "Render" holding a button and a group box "Options" with a checkbox, in both front ends, in theme `th`.
@@ -5191,26 +5161,6 @@ Fields: `values`, `generation`
 - `fn set(t: *Self, comptime token: Token, value: @FieldType(Tokens, @tagName(token))) void`: Sets one token and bumps the generation.
 - `fn changedSince(t: *const Self, seen: u32) bool`: Whether the table changed since a reader saw generation `seen`.
 
-## `lcgf.theme_tests` (src/theme/tests.zig)
-
-Theme tests across the widget set: every stock theme and density applied to every widget page that takes a theme, through both front ends.
-
-## `lcgf.widgets_check` (src/widgets/check.zig)
-
-Checks shared by the widget tests: that rows take no input, and what assistive technology reads of a row.
-
-### Top level
-
-- `fn expectInert(t: *const Tree, inert: []const u32) !void`: Checks that rows `inert` take no input in laid-out tree `t`: they sense nothing, a hit test at each one's centre finds something else (or nothing), and walking the tab order from nothing (`focus.seek`, what Tab does) never stops on one.
-- `fn nameOf(sem: *const a11y.Semantics, tx: *const Texts, strings: []const u8, row: u32) []const u8`: The accessible name of row `row` as the bridge reads it: the bytes of its name run.
-
-### `SemBuf` (struct)
-Semantic columns for a test tree of up to 32 rows.
-
-Fields: `buf`
-
-- `fn init(b: *SemBuf) a11y.Semantics`
-
 ## `lcgf.widgets_spacer` (src/widgets/spacer.zig)
 
 Spacer (tier 2): empty space that pushes its siblings apart, as a flexible gap in a row or column: `[Open] [Save] <spacer> [Close]` puts Close at the far end.
@@ -5261,7 +5211,7 @@ Accordion (tier 2): sections stacked in a column, each a header that shows or hi
 - `fn headerStyle(th: *const Theme) Style`: The header: a row across the section holding the indicator and the title, padded and rounded as a button.
 - `fn indicatorStyle(th: *const Theme, expanded: bool) Style`: The mark before the title: the accent colour while the section is open, the control colour while it is closed (`Theme.marks`, by table index).
 - `fn panelStyle(th: *const Theme, expanded: bool) Style`: The panel: as tall as its children when expanded, 0 px and clipping when collapsed, picked by table index.
-- `fn expand(expanded: bool, clicked: bool, focused: bool, in: *const Input) bool`: The section's next expanded state: a click on its header toggles it, and so does each Enter or Space while the header has focus (WAI-ARIA APG accordion pattern).
+- `fn expand(expanded: bool, clicked: bool, focused: bool, in: *const Input) bool`: The section's next expanded state: a click on its header toggles it, and so does each Enter, or Space on release, while the header has focus (WAI-ARIA APG accordion pattern).
 - `fn semantics(t: *const Tree, s: *a11y.Semantics, row: u32) void`: Fills the caller's semantic columns for the section at tree row `row`, from the tree: the header is expandable, and expanded while its value is 1; the panel and the section are labelled by the header.
 - `fn Page(comptime th: Theme) type`: The example page: two sections, "General" (open) holding a checkbox and "Advanced" (closed) holding a slider, in both front ends, in theme `th`.
 
@@ -5342,7 +5292,7 @@ Fields: `selected`, `general_text`, `view_text`, `about_text`, `wire`, `wire_tex
 
 ## `lcgf.widgets_keys` (src/widgets/keys.zig)
 
-Keys the widgets share: the scancodes that activate a focused widget and move inside a composite one, and how many activations a frame's key events hold.
+Keys the widgets share: the scancodes that activate a focused widget and move inside a composite one, and how many activations a frame's key events hold (`buttonPresses`, `linkPresses`).
 
 ### Top level
 
@@ -5358,7 +5308,8 @@ Keys the widgets share: the scancodes that activate a focused widget and move in
 - `home = map.home`
 - `end = map.end`
 - `fn keyCount(in: *const Input, code: u8, kind: Input.Event.Kind) u32`: How many of this frame's key events are `kind` (`.press` counts auto-repeat too) for key `code` with no modifier held.
-- `fn activations(in: *const Input) u32`: Presses of Enter or Space in this frame's key events (auto-repeat does not count).
+- `fn buttonPresses(in: *const Input) u32`: Enter presses (repeats included) and Space releases with no modifier held, this frame: the WAI-ARIA APG button pattern (Space on release, as native buttons do, so holding it does not repeat).
+- `fn linkPresses(in: *const Input) u32`: Enter presses (repeats included) with no modifier held, this frame: the APG link pattern (links take Enter, not Space).
 
 ## `lcgf.widgets_splitter` (src/widgets/splitter.zig)
 
@@ -5394,7 +5345,7 @@ The splitter as a spec node.
 ### `Page(..)` (generic struct)
 The example page: a side-by-side splitter at 30%, a label on the left and a checkbox on the right, in both front ends, in theme `th`.
 
-- `spec = spec_zig.col(area, .{ct.splitter(th, .split_handle, .x, .split, .{base.ct.label(th, .files)}, .{base.ct.checkbox(th, .wire, .wire, .wire_text)})})`
+- `spec = spec_zig.col(area, .{ct.splitter(th, .split_handle, .x, .split, .{label_zig.ct.label(th, .files)}, .{checkbox_zig.ct.checkbox(th, .wire, .wire, .wire_…`
 - `Ui = base.ComptimeUi(State, spec, th)`
 - `Run = base.Harness(App, Ui, .{ .nodes = 32, .texts = 8, .customs = 1, .strings = 256, .depth = 8 })`
 
@@ -5509,14 +5460,19 @@ Scroll area (tier 2): a viewport that clips its content and shows the part at a 
 
 ### Top level
 
+- `Handle = union(enum) { bar: BarHandle, area: AreaHandle }`: What `open` or `openArea` returns, for `close`: the one-axis scroll area themed by `th` (`bar`, measured from last frame) or the two-axis one over a given extent (`area`).
+- `BarHandle = struct { th: *const Theme, id: Id, offset: f32 }`: A one-axis scroll area's handle: its theme, name and offset.
 - `bar_px: f32 = 8`: How wide the scroll bar is, logical pixels.
 - `line_px: f32 = 40`: How far one wheel notch or one arrow key scrolls, logical pixels.
 - `role: u8 = @backingInt(a11y.Role.scroll_bar)`: What assistive technology sees.
 - `view_role: u8 = @backingInt(a11y.Role.scroll_view)`: The viewport's role byte.
+- `State = struct { offset: [2]f32 = @splat(0) }`
+- `outer_style: Style = .{ .role = .group }`: The outer box's look: a group, no fill.
+- `Moved = struct { remainder: [2]f32 = @splat(0), overshoot: [2]f32 = @splat(0) }`: What a scroll area's step left to its ancestors.
 - `replay = @embedFile("testdata/scroll.replay")`: Input for `Page(.default)` at 320 x 200, one commented line per frame.
 - `fn clamp(offset: f32, g: Geometry) f32`: `offset` kept inside 0..`g.limit()`.
-- `fn open(f: *Frame, th: *const Theme, id: Id, offset: *f32) void`: Starts a scroll area named `id` showing its content from `offset.*` down, and opens the content.
-- `fn close(f: *Frame, th: *const Theme, id: Id, offset: f32) void`: Ends the scroll area `open` started.
+- `fn open(f: *Frame, th: *const Theme, id: Id, offset: *f32) Handle`: Starts a scroll area named `id` showing its content from `offset.*` down, and opens the content.
+- `fn close(f: *Frame, handle: Handle) void`: Ends the scroll area `open` or `openArea` started: the content, then the scroll bar or bars.
 - `fn areaStyle(th: *const Theme) Style`: The area: fills its parent; the viewport, then (C0597) the scroll bar beside it.
 - `fn viewportStyle(th: *const Theme, offset: f32) Style`: The viewport: fills the area, clips, and shifts its content up by `offset`.
 - `fn contentStyle(th: *const Theme) Style`: The content: as wide as the viewport, as tall as what it holds.
@@ -5526,6 +5482,11 @@ Scroll area (tier 2): a viewport that clips its content and shows the part at a 
 - `fn scrolled(offset: f32, g: Geometry, over: bool, held: bool, dy: f32, focused: bool, in: *const Input) f32`: The next offset, clamped to `g`.
 - `fn scrollerOf(t: *const @import("../core/tree.zig").Tree, row: u32) u32`: The viewport of the nearest scroll area at or above tree row `row`, or the root (0): the scroller a sticky node (`scroll.Sticky`, `spec.sticky`) sticks in.
 - `fn position(offset: f32, g: Geometry) f32`: How far through the content `offset` is, 0 to 1; 0 when the content fits.
+- `fn openArea(f: *Frame, id: Id, state: *State, bounds: Rect, extent: [2]f32, appearance: Appearance, behavior: Behavior) policy.Error!Handle`: Opens a two-axis scroll area over content of `extent`, then its content box.
+- `fn openAreaFace(f: *Frame, id: Id, state: *State, bounds: Rect, extent: [2]f32, appearance: Appearance, behavior: Behavior, face: Style) policy.Error!Handle`: `openArea` with the outer box laid out by `face` instead of `outer_style`; it is still placed at `bounds`.
+- `fn hitsFrom(prev: anytype, id: Id, r: Responses, pointer: [2]f32, delta: [2]f32) Hits`: The hits of scroll area `id` from its parts' responses `r`, against last frame's tree `prev` (the parts are `id.with(k)` in both front ends), the pointer and its movement since last frame.
+- `fn advance(state: *State, bounds: Rect, extent: [2]f32, behavior: Behavior, hits: Hits, in: *const Input) policy.Error!Moved`: One frame of a scroll area at `bounds` over content of `extent`: the wheel and pixel scroll while over it, thumb drags, track and arrow clicks, and while focused the arrows, Page Up and Down, Home and End move `state.offset`, then overscroll and snapping apply.
+- `fn areaThumbStyle(appearance: Appearance, comptime axis: usize, r: types.Response) Style`: A thumb's look by its response: held, hovered, at rest.
 - `fn Page(comptime th: Theme) type`: The example page: a 200 x 100 scroll area over a column of six labels and a checkbox, in both front ends, in theme `th`.
 
 ### `Geometry` (struct)
@@ -5539,12 +5500,40 @@ Fields: `view`, `content`
 ### `ct` (struct)
 The scroll area as a spec node.
 
+- `fn scrollArea(comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime bounds: Rect, comptime extent: [2]f32, comptime appearance: Appearance,…`: Scroll area `name` at `bounds` over content of `extent`, bound to the `State` field `field`, holding `children` (any spec nodes) in its content box; `spec.styled` restyles its outer box as `openAreaFace` does.
 - `fn scroll(comptime th: Theme, comptime id: @EnumLiteral(), comptime offset: @EnumLiteral(), comptime children: anytype) Spec`: A scroll area whose viewport is the widget `id`, scrolled by the f32 field `offset`, holding `children` (a tuple of specs).
+
+### `Appearance` (struct)
+
+Fields: `viewport`, `tracks`, `thumbs`, `hovered_thumbs`, `held_thumbs`, `arrows`, `arrow_text`, `corner`
+
+
+### `Behavior` (struct)
+
+Fields: `geometry`, `overscroll`, `line`, `snaps`, `snap_mode`, `snap_distance`
+
+
+### `AreaHandle` (struct)
+
+Fields: `id`, `metrics`, `appearance`, `remainder`, `overshoot`, `outer`, `viewport`
+
+
+### `Responses` (struct)
+The responses of a scroll area's parts this frame.
+
+Fields: `view`, `thumbs`, `tracks`, `arrows`
+
+
+### `Hits` (struct)
+What the pointer and the parts did to a scroll area this frame.
+
+Fields: `over`, `focus`, `drag`, `back`, `forward`, `page`
+
 
 ### `Page(..)` (generic struct)
 The example page: a 200 x 100 scroll area over a column of six labels and a checkbox, in both front ends, in theme `th`.
 
-- `Ui = base.ComptimeUi(State, spec, th)`
+- `Ui = base.ComptimeUi(PageState, spec, th)`
 - `Run = base.Harness(App, Ui, .{ .nodes = 32, .texts = 12, .customs = 1, .strings = 256, .depth = 10 })`
 
 ### `Page(..).App` (struct)
@@ -5553,7 +5542,7 @@ Fields: `offset`, `wire`
 
 - `fn build(app: *App, f: *Frame) void`
 
-### `Page(..).State` (struct)
+### `Page(..).PageState` (struct)
 
 Fields: `offset`, `one`, `two`, `three`, `four`, `five`, `six`, `wire`, `wire_text`
 
@@ -5570,7 +5559,7 @@ Toolbar (tier 2): a row of buttons that is one stop in the tab order.
 - `fn bar(f: *Frame, th: *const Theme, ids: []const Id, titles: []const []const u8, current: *u32) u32`: A toolbar of one button per title: button `k` has the identity `ids[k]` and shows `titles[k]`.
 - `fn barFace(f: *Frame, th: *const Theme, ids: []const Id, titles: []const []const u8, current: *u32, face: Style, text: types.TextStyle) u32`: `bar` laid out by `face` instead of `barStyle(th)`, its buttons' titles drawn in `text`; the buttons' fill still follows their state.
 - `fn barStyle(th: *const Theme) Style`: The bar: its buttons side by side on the panel colour, padded and spaced by the theme, as the reference page's toolbar.
-- `fn itemStyle(th: *const Theme) Style`: One button, as `base.buttonStyle`; filled as a button by interaction state (`base.buttonFill`).
+- `fn itemStyle(th: *const Theme) Style`: One button, as `button_zig.buttonStyle`; filled as a button by interaction state (`button_zig.buttonFill`).
 - `fn sense(is_current: bool) types.Sense`: Only the current button senses focus, so the toolbar is one stop in the tab order (and in `focus.seek`); the others still sense the pointer.
 - `fn rove(current: u32, count: u32, clicked: u32, focused: u32, in: *const Input) Move`: The next state of a toolbar of `count` buttons (WAI-ARIA APG toolbar pattern, roving tab stop).
 - `fn Page(comptime th: Theme) type`: The example page: a toolbar of Bold, Italic and Underline above a checkbox, in both front ends, in theme `th`.
@@ -5641,11 +5630,10 @@ Breadcrumb (tier 2): the trail of pages from the top down to the current one, ea
 
 - `replay = @embedFile("testdata/breadcrumb.replay")`: Input for `Page(.default)` at 320 x 200, one commented line per frame.
 - `fn trail(f: *Frame, th: *const Theme, ids: []const Id, titles: []const []const u8) u32`: A trail of links `titles[0..n-1]` (link `k` has the identity `ids[k]`), each followed by a divider, then the current page `titles[n-1]`.
+- `fn trailFace(f: *Frame, th: *const Theme, ids: []const Id, titles: []const []const u8, face: Style, text: TextStyle) u32`: `trail` with the row laid out by `face` instead of `navStyle(th)` and the current page's title drawn in `text` instead of `currentText(th)`; the links keep `linkStyle` and `link_zig.linkText`.
 - `fn navStyle(th: *const Theme) Style`: The trail: its links and dividers in a row, spaced by the theme's gap.
 - `fn linkStyle(th: *const Theme) Style`: A link: its title, slightly padded and rounded so its hover fill reads as a target.
-- `fn linkFill(th: *const Theme, r: types.Response) types.Color`: A link's fill by interaction state (`base.stateIndex`): none at rest, control-hot under the pointer, control-held while pressed.
 - `fn textStyle() Style`: A title's text node, as `Frame.text` makes it.
-- `fn linkText(th: *const Theme) TextStyle`: A link's title: the accent colour, as links are.
 - `fn currentText(th: *const Theme) TextStyle`: The current page's title.
 - `fn dividerStyle(th: *const Theme) Style`: The mark between two titles: a small dot in the outline colour.
 - `fn semantics(t: *const Tree, s: *a11y.Semantics, first_link: Id) void`: Marks the current page (the trail's last item) `current` for assistive technology, in the trail whose first link is `first_link` in `t`.
@@ -5731,53 +5719,33 @@ Popover (tier 2): a button that opens a floating panel next to it, the WAI-ARIA 
 
 ### Top level
 
-- `Open = bool`: The application state a popover binds: whether it is open.
+- `Part = enum(u32) { trigger = 1, scrim, panel, backdrop, list, sub, input, button, grid, prev, next, title, bar, dialog, _ }`: The parts an overlay names under its id: `id.with(@intFromEnum(part))`, and an item k `id.with(item_base + k)`.
+- `item_base: u32 = 0x100`: Where an overlay's items start under its id, clear of every `Part`.
 - `toggle = base.toggle`: Clicking the trigger toggles the popover.
 - `overlay_sense: types.Sense = .{ .hover = true, .click = true }`: How the scrim and the panel take the pointer: they are hit, so what is under them is not.
 - `role: a11y.Role = .dialog`: The panel's role: a non-modal dialog (WAI-ARIA APG dialog pattern).
 - `replay = @embedFile("testdata/popover.replay")`: Input for `Example(.default)` at 800 x 600, one commented line per frame.
-- `fn partName(comptime name: []const u8, comptime part: []const u8) [:0]const u8`: Ids of a popover's parts, from its name: the trigger is `name`, the scrim `name_scrim`, the panel `name_panel`.
-- `fn checkOpen(comptime State: type, comptime name: []const u8, comptime open: []const u8) ?[]const u8`: `null` if `State` can hold a popover named `name` bound to `open`, else the compile error: `open` must be a bool field.
-- `fn checkLabels(comptime State: type, comptime spec: Spec) ?[]const u8`: `null` if every label of `spec` shows a string field of `State`, else the compile error.
-- `fn Popover(comptime th: Theme, comptime name: @EnumLiteral(), comptime open: @EnumLiteral()) type`: The popover named `name` bound to the bool field `open`, in theme `th`: its spec builders and the hooks `ComptimePage` calls.
+- `fn partId(id: Id, p: Part) Id`: The id of part `p` of the overlay `id`.
+- `fn ctPress(ui: anytype, comptime row: u32, event: anytype, in: *const Input) Response`: `base.ctResponse` with `pressed` set to `held`: `ComptimeUi` reports a press as held, and the behaviour functions read `pressed` where the runtime's `Interaction` sets it.
+- `fn itemId(id: Id, k: u32) Id`: The id of item `k` (by position) of the overlay `id`.
+- `fn partName(comptime name: []const u8, comptime part: []const u8) [:0]const u8`: The name of a part in the comptime form's `Events.Widget` (`Spec.id`): `name_part`.
 - `fn scrimStyle(viewport: [2]f32) Style`: The scrim: a transparent float over the whole viewport.
 - `fn panelStyle(th: *const Theme, at: Rect) Style`: The panel, floating `th.gap` below the trigger's rect `at` (last frame's), left edges aligned: a panel-coloured column with the control outline, padded like a button.
 - `fn anchored(face: Style, placed: Style) Style`: `face` floating where `placed` (this file's `panelStyle`, or a menu's or a tooltip's style below its anchor) puts it: the `…Face` variants of the overlays restyle the look, not the placement.
-- `fn plainPart(comptime th: Theme, comptime n: Spec, r: Response) Part`: The style of a row no overlay hook claims: a label as specified, a container with an id (a button) filled by its state, anything else as specified.
 - `fn keyPressed(in: *const Input, code: u8) bool`: Key `code` went down (or repeated) in this frame's events.
 - `fn keyCount(in: *const Input, code: u8, mods: Input.Mods, exact: bool) u32`: Times key `code` went down this frame, auto-repeat included; with `exact`, only with exactly `mods` held.
 - `fn dismiss(open: bool, outside: bool, escape: bool) bool`: An open popover stays open unless the pointer went down outside it (on the scrim) or Escape was pressed.
 - `fn isWidget(w: anytype, comptime name: []const u8) bool`: Whether optional event or widget `w` (a `?Events.Event` or `?Events.Widget`) is the widget named `name`.
-- `fn trigger(f: *Frame, th: *const Theme, comptime name: []const u8, open: *bool, text: []const u8) Response`: The trigger: a button named `name` showing `text`.
-- `fn begin(f: *Frame, th: *const Theme, comptime name: []const u8, open: *bool) bool`: Opens the scrim and the panel of popover `name` if it is open, and returns whether it did; the caller then adds the content and calls `end`.
-- `fn beginFace(f: *Frame, th: *const Theme, comptime name: []const u8, open: *bool, face: Style) bool`: `begin` with the panel laid out by `face` instead of `panelStyle`; it still floats below the trigger (`anchored`).
+- `fn trigger(f: *Frame, th: *const Theme, id: Id, open: *bool, text: []const u8) Response`: The trigger: a button `id` showing `text`.
+- `fn begin(f: *Frame, th: *const Theme, id: Id, open: *bool) bool`: Opens the scrim and the panel of popover `id` if it is open, and returns whether it did; the caller then adds the content and calls `end`.
+- `fn beginFace(f: *Frame, th: *const Theme, id: Id, open: *bool, face: Style) bool`: `begin` with the panel laid out by `face` instead of `panelStyle`; it still floats below the trigger (`anchored`).
 - `fn end(f: *Frame) void`: Closes the panel and the scrim `begin` opened.
-- `fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8) void`: The semantics of popover `name` the tree's columns cannot hold, written into `s` after `Semantics.clear` and before `a11y.names` and `a11y.states`: the trigger is expandable, and expanded while the panel is in `t` (`aria-expanded`); the panel is named by the trigger (`aria-labelledby`), so the dialog reads as "Details".
+- `fn semantics(t: *const Tree, s: *a11y.Semantics, id: Id) void`: The semantics of popover `id` the tree's columns cannot hold, written into `s` after `Semantics.clear` and before `a11y.names` and `a11y.states`: the trigger is expandable, and expanded while the panel is in `t` (`aria-expanded`); the panel is named by the trigger (`aria-labelledby`), so the dialog reads as "Details".
 - `fn Semantic(comptime cap: u32) type`: Room for the accessibility export of a tree of up to `cap` rows: `a11y.Semantics` and an `a11y.Export` in one buffer, for a widget's tests and for applications that check one.
 - `fn sameSemantics(a: *const a11y.Export, b: *const a11y.Export) bool`: Whether two exports say the same to assistive technology: rows, roles, states, values, ranges and names (by hash, as the front ends keep their bytes in different buffers).
-- `fn ComptimePage(comptime State: type, comptime spec: Spec, comptime th: Theme, comptime H: type) type`: The comptime front end of a page with an overlay widget.
-- `fn rowOf(comptime n: Spec, comptime name: []const u8) u32`: Depth-first row of the spec node with id `name`; a compile error if there is none.
 - `fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime open: []const u8) type`: The custom widgets (`Spec.widget`) of `ct.button` and `ct.popover`: the button's `step` toggles on its click and closes on a press on the scrim or Escape, as `trigger` and `begin` do at run time, and keeps the button's rect for the panel's `push`.
-- `fn Example(comptime th: Theme) type`: The example page: a toolbar with the trigger and a label, and the popover's panel with two labels, in both front ends, in theme `th`.
+- `fn Example(comptime th: Theme) type`: The example page: a toolbar with the trigger and a label, and the popover's panel with two labels, in both front ends (`ct.button`, `ct.popover` in `base.ComptimeUi`), in theme `th`.
 - `fn exportRow(e: *const a11y.Export, node: u32) u32`: The export row of tree row `node`; `none` if it is not exported.
-
-### `Part` (struct)
-What `ComptimePage` pushes for one spec row: its style, and a role from the accessibility roles (`a11y.Role`) where `types.Role` has none, written to the `role` column after `push`.
-
-Fields: `style`, `role`, `text`, `content`
-
-
-### `Popover(..)` (generic struct)
-The popover named `name` bound to the bool field `open`, in theme `th`: its spec builders and the hooks `ComptimePage` calls.
-
-- `trigger_name = id`
-- `scrim_name = scrim`
-- `panel_name = panel`
-- `fn button(comptime text: anytype) Spec`: The button that opens and closes the popover, showing the string field `text`.
-- `fn layer(comptime children: anytype) Spec`: The scrim and the panel holding `children`, shown while the popover is open.
-- `fn check(comptime State: type) ?[]const u8`
-- `fn step(sig: anytype, v: anytype) void`: The trigger's click toggles; a press on the scrim or Escape closes.
-- `fn part(comptime n: Spec, st: anytype, v: anytype) ?Part`
 
 ### `keys` (struct)
 Scancodes of the keys the overlay widgets read, as USB HID usage ids (as `focus.Keymap`; what SDL and the web's `KeyboardEvent.code` map to).
@@ -5803,29 +5771,6 @@ Fields: `buf`, `s`, `out`
 - `fn begin(x: *Self) *a11y.Semantics`: Carves the columns and clears the inputs; write widget semantics into the result.
 - `fn finish(x: *Self, t: *const Tree, tx: *const Texts, strings: []const u8) *const a11y.Export`: Names, states and the flat export of `t`, whose text runs are `tx` over `strings`.
 
-### `ComptimePage(..)` (generic struct)
-The comptime front end of a page with an overlay widget.
-
-Fields: `buf`, `tables`, `signals`, `pointer`, `rects`, `last`, `tree_row`, `font`
-
-- `Events = E`
-- `Signals = S`
-- `Output = struct { draw: *const DrawList, tree: *const Tree, event: ?E.Event }`
-- `fn frame(ui: *Self, in: *const Input) Output`: Steps input against last frame's rects, runs the widget's behaviour on the state, then builds, lays out and paints the frame.
-
-### `ComptimePage(..).Last` (struct)
-Last frame's layout rect of every spec row; zero for a row that was not shown.
-
-Fields: `rect`
-
-- `fn of(l: *const Last, comptime name: []const u8) Rect`: The rect of the spec row with id `name`.
-
-### `ComptimePage(..).View` (struct)
-
-Fields: `in`, `last`, `event`, `pressed`, `response`, `page`
-
-- `fn responseOf(v: *const View, comptime name: []const u8) Response`: The response of the widget named `name` this frame, as `part` sees its own.
-
 ### `ct` (struct)
 
 - `fn button(comptime th: Theme, comptime name: @EnumLiteral(), comptime open: @EnumLiteral(), comptime text: anytype) Spec`: The button that opens and closes popover `name`, bound to the bool field `open`, showing `text` (a literal or a string field).
@@ -5838,6 +5783,7 @@ The custom widgets (`Spec.widget`) of `ct.button` and `ct.popover`: the button's
 
 ### `Comptime(..).Trigger` (struct)
 
+- `focusable = true`
 - `fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8`
 - `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void`
 - `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
@@ -5848,11 +5794,11 @@ The custom widgets (`Spec.widget`) of `ct.button` and `ct.popover`: the button's
 - `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
 
 ### `Example(..)` (generic struct)
-The example page: a toolbar with the trigger and a label, and the popover's panel with two labels, in both front ends, in theme `th`.
+The example page: a toolbar with the trigger and a label, and the popover's panel with two labels, in both front ends (`ct.button`, `ct.popover` in `base.ComptimeUi`), in theme `th`.
 
 - `toolbar_style: Style = .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center, .fill = th.panel }`
-- `P = Popover(th, .details, .open)`
-- `Ui = ComptimePage(State, spec, th, P)`
+- `State = struct { open: bool = false }`
+- `Ui = base.ComptimeUi(State, spec, th)`
 - `limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 }`
 - `Run = base.Harness(App, Ui, limits)`
 
@@ -5861,11 +5807,6 @@ The example page: a toolbar with the trigger and a label, and the popover's pane
 Fields: `open`
 
 - `fn build(app: *App, f: *Frame) void`
-
-### `Example(..).State` (struct)
-
-Fields: `open`, `layer`, `exposure`
-
 
 ### `golden` (struct)
 What tools/golden/ dumps: the page's harness over `replay`.
@@ -5882,16 +5823,16 @@ Tooltip (tier 2): a short text that appears next to a widget once the pointer ha
 
 - `delay: f32 = 0.5`: Seconds the pointer rests on the target before the tooltip shows: `Interaction.hover_delay`.
 - `role: a11y.Role = .tooltip`: The bubble's role.
+- `steps_hidden = true`
 - `replay = @embedFile("testdata/tooltip.replay")`: Input for `Example(.default)` at 800 x 600, one commented line per frame.
-- `fn checkTip(comptime State: type, comptime tip: []const u8) ?[]const u8`: `null` if `State` can hold a tooltip bound to `tip`, else the compile error: `tip` must be a `Tip` field.
-- `fn Tooltip(comptime th: Theme, comptime target: @EnumLiteral(), comptime tip: @EnumLiteral()) type`: The tooltip of the widget named `target`, bound to the `Tip` field `tip`, in theme `th`: its spec builder and the hooks `popover.ComptimePage` calls.
 - `fn bubbleStyle(th: *const Theme, at: Rect) Style`: The bubble, floating `th.gap` below the target's rect `at` (last frame's), left edges aligned: a small dark plate (the held-control colour) with the control outline.
 - `fn advance(tip: Tip, hovered: bool, dt: f32, escape: bool) Tip`: One frame of a tooltip: while the target is hovered the timer runs, and the tooltip shows once it reaches `delay`; leaving the target resets it.
 - `fn update(f: *const Frame, tip: *Tip, r: Response) void`: Steps `tip` by one frame from the target's response `r`.
-- `fn show(f: *Frame, th: *const Theme, comptime target: []const u8, tip: *const Tip, text: []const u8) void`: Builds the bubble of the tooltip of `target` showing `text`, if it is shown.
-- `fn showFace(f: *Frame, th: *const Theme, comptime target: []const u8, tip: *const Tip, text: []const u8, face: Style, ts: types.TextStyle) void`: `show` with the bubble laid out by `face` instead of `bubbleStyle` and its text drawn in `ts`; it still floats below the target (`popover.anchored`).
-- `fn Bubble(comptime th: Theme, comptime target: []const u8, comptime tip: []const u8, comptime text: []const u8) type`: The custom widget (`Spec.widget`) of `ct.tooltip`: its `step` runs while the bubble is hidden too (`steps_hidden`), advancing the tip from the target's hover, and keeps the target's rect for `push`.
-- `fn Example(comptime th: Theme) type`: The example page: a toolbar with a button and a label, and the button's tooltip, in both front ends, in theme `th`.
+- `fn show(f: *Frame, th: *const Theme, target: Id, tip: *const Tip, text: []const u8) void`: Builds the bubble of the tooltip of the widget `target` showing `text`, if it is shown.
+- `fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8`
+- `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void`
+- `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
+- `fn Example(comptime th: Theme) type`: The example page: a toolbar with a button and a label, and the button's tooltip, in both front ends (`ct.tooltip` in `base.ComptimeUi`), in theme `th`.
 
 ### `Tip` (struct)
 A tooltip's state, owned by the application.
@@ -5900,32 +5841,12 @@ Fields: `rested`, `dismissed`, `shown`
 
 - `fn visible(t: Tip) bool`: Whether the bubble is shown: what `spec.when` over this field selects by (`ct.tooltip`).
 
-### `Tooltip(..)` (generic struct)
-The tooltip of the widget named `target`, bound to the `Tip` field `tip`, in theme `th`: its spec builder and the hooks `popover.ComptimePage` calls.
-
-- `fn bubble(comptime text: anytype) Spec`: The bubble showing the string field `text`.
-- `fn check(comptime State: type) ?[]const u8`
-- `fn step(sig: anytype, v: anytype) void`: Rests or resets the timer from the target's hover; Escape hides.
-- `fn part(comptime n: Spec, st: anytype, v: anytype) ?Part`
-
-### `ct` (struct)
-
-- `fn tooltip(comptime th: Theme, comptime target: @EnumLiteral(), comptime tip: @EnumLiteral(), comptime text: []const u8) Spec`: The tooltip of the widget named `target` (elsewhere on the page), bound to the `Tip` field `tip`, showing `text`.
-
-### `Bubble(..)` (generic struct)
-The custom widget (`Spec.widget`) of `ct.tooltip`: its `step` runs while the bubble is hidden too (`steps_hidden`), advancing the tip from the target's hover, and keeps the target's rect for `push`.
-
-- `steps_hidden = true`
-- `fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8`
-- `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void`
-- `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
-
 ### `Example(..)` (generic struct)
-The example page: a toolbar with a button and a label, and the button's tooltip, in both front ends, in theme `th`.
+The example page: a toolbar with a button and a label, and the button's tooltip, in both front ends (`ct.tooltip` in `base.ComptimeUi`), in theme `th`.
 
 - `toolbar_style: Style = .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center, .fill = th.panel }`
-- `T = Tooltip(th, .save, .tip)`
-- `Ui = popover.ComptimePage(State, spec, th, T)`
+- `State = struct { tip: Tip = .{} }`
+- `Ui = base.ComptimeUi(State, spec, th)`
 - `limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 }`
 - `Run = base.Harness(App, Ui, limits)`
 
@@ -5934,11 +5855,6 @@ The example page: a toolbar with a button and a label, and the button's tooltip,
 Fields: `tip`
 
 - `fn build(app: *App, f: *Frame) void`
-
-### `Example(..).State` (struct)
-
-Fields: `tip`, `save_text`, `scene`, `save_tip`
-
 
 ### `golden` (struct)
 What tools/golden/ dumps: the page's harness over `replay`.
@@ -5958,19 +5874,19 @@ Menu (tier 2): a button that opens a list of actions, one of which may open a su
 - `file_texts = [_][]const u8{ "New", "Open", "Recent", "Quit", "Scene 1", "Scene 2" }`
 - `replay = @embedFile("testdata/menu.replay")`: Input for `Example(.default)` at 800 x 600, one commented line per frame.
 - `fn checkMenu(comptime State: type, comptime def: Def, comptime menu: []const u8) ?[]const u8`: `null` if `State` can hold menu `def` bound to `menu`, else the compile error: `menu` must be a `MenuState`, and every item needs a string field of its name.
-- `fn Menu(comptime th: Theme, comptime name: @EnumLiteral(), comptime menu: @EnumLiteral(), comptime def: Def) type`: Menu `name`, with items `def`, bound to the `MenuState` field `menu`, in theme `th`: its spec builders and the hooks `popover.ComptimePage` calls.
 - `fn highlighted(comptime def: Def, st: MenuState, k: u8) bool`: Whether item `k` (in the one sequence) is highlighted: the active item of its list.
+- `fn seqId(id: Id, n_top: usize, k: u8) Id`: The id of item `k` (in the one sequence) of the menu `id` with `n_top` items in its top list: by position, the submenu's under the submenu's id.
 - `fn listStyle(th: *const Theme, at: Rect) Style`: The list, floating `th.gap` below the trigger's rect `at` (last frame's), left edges aligned: the popover's panel (panel fill, control outline), with half a gap of padding and the items touching.
 - `fn subStyle(th: *const Theme, at: Rect) Style`: The submenu: the list's look, to the right of the rect `at` of the item that opens it, its first item level with that item.
 - `fn itemStyle(th: *const Theme, active: bool) Style`: An item row, as wide as the list: padded like a button, filled when highlighted.
 - `fn itemFills(th: *const Theme) base.OnOff`: An item's fill by highlight, indexed by it: none, then the hot control colour.
 - `fn advance(comptime def: Def, st: MenuState, hits: Hits, evs: []const Input.Event) MenuState`: One frame of a menu (APG menu button and menu).
-- `fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8, comptime def: Def, st: MenuState) void`: The semantics of menu `name` the tree's columns cannot hold, written into `s` after `Semantics.clear` and before `a11y.names` and `a11y.states`.
-- `fn trigger(f: *Frame, th: *const Theme, comptime name: []const u8, text: []const u8) Response`: The trigger: a button named `name` showing `text`.
-- `fn show(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: Def, st: *MenuState, texts: []const []const u8) u8`: Builds menu `name` (items `def`, labels `texts` in the one sequence) if it is open.
-- `fn showFace(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: Def, st: *MenuState, texts: []const []const u8, face: Style, text: types.Te…`: `show` with the list and the submenu laid out by `face` instead of `listStyle` and the items' text drawn in `text`; they still float where `listStyle` and `subStyle` place them (`popover.anchored`), and the items' fill still follows the highlight.
-- `fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime menu: []const u8, comptime def: Def) type`: The custom widgets (`Spec.widget`) of `ct.button` and `ct.list`: the button's `step` reads its own, the scrim's and the items' responses and the keys through `advance`, as `show` does at run time, and keeps its rect for the list's `push`.
-- `fn Example(comptime th: Theme) type`: The example page: a toolbar with the File button and a label, and its menu, in both front ends, in theme `th`.
+- `fn semantics(t: *const Tree, s: *a11y.Semantics, id: Id, comptime def: Def, st: MenuState) void`: The semantics of menu `id` the tree's columns cannot hold, written into `s` after `Semantics.clear` and before `a11y.names` and `a11y.states`.
+- `fn trigger(f: *Frame, th: *const Theme, id: Id, text: []const u8) Response`: The trigger: a button `id` showing `text`.
+- `fn show(f: *Frame, th: *const Theme, id: Id, comptime def: Def, st: *MenuState, texts: []const []const u8) u8`: Builds menu `id` (items `def`, labels `texts` in the one sequence) if it is open.
+- `fn showFace(f: *Frame, th: *const Theme, id: Id, comptime def: Def, st: *MenuState, texts: []const []const u8, face: Style, text: types.TextStyle) u8`: `show` with the list and the submenu laid out by `face` instead of `listStyle` and the items' text drawn in `text`; they still float where `listStyle` and `subStyle` place them (`popover.anchored`), and the items' fill still follows the highlight.
+- `fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime menu: []const u8, comptime def: Def) type`
+- `fn Example(comptime th: Theme) type`: The example page: a toolbar with the File button and a label, and its menu, in both front ends (`ct.button`, `ct.list` in `base.ComptimeUi`), in theme `th`.
 
 ### `Def` (struct)
 A menu's items, fixed when compiling.
@@ -5987,15 +5903,6 @@ Fields: `open`, `active`, `sub`, `sub_active`, `hover`, `chosen`
 
 - `fn visible(s: MenuState) bool`: Whether the menu is shown: what `spec.when` over this field selects by (`ct.list`).
 
-### `Menu(..)` (generic struct)
-Menu `name`, with items `def`, bound to the `MenuState` field `menu`, in theme `th`: its spec builders and the hooks `popover.ComptimePage` calls.
-
-- `fn button(comptime text: anytype) Spec`: The button that opens and closes the menu, showing the string field `text`.
-- `fn layer() Spec`: The scrim, the list and the submenu, shown while the menu is open.
-- `fn check(comptime State: type) ?[]const u8`
-- `fn step(sig: anytype, v: anytype) void`: The trigger, the scrim and the items' responses, then the keys, through `advance`.
-- `fn part(comptime n: Spec, st: anytype, v: anytype) ?Part`
-
 ### `Hits` (struct)
 What the pointer did to a menu this frame, from its widgets' responses.
 
@@ -6006,15 +5913,16 @@ Fields: `toggle`, `outside`, `clicked`, `hovered`
 ### `ct` (struct)
 
 - `fn button(comptime th: Theme, comptime name: @EnumLiteral(), comptime menu: @EnumLiteral(), comptime def: Def, comptime text: anytype) Spec`: The button that opens menu `name`, bound to the `MenuState` field `menu`, showing `text` (a literal or a string field).
-- `fn list(comptime th: Theme, comptime name: @EnumLiteral(), comptime menu: @EnumLiteral(), comptime def: Def, comptime texts: []const []const u8) Spec`: The scrim and the list of menu `name` (items `def`, without a submenu, captioned by `texts`), live while it is open (`spec.when`, `MenuState.visible`); put it last in the page's root.
-- `fn listFace(comptime th: Theme, comptime name: @EnumLiteral(), comptime menu: @EnumLiteral(), comptime def: Def, comptime texts: []const []const u8, comptime…`: `list` with the list laid out by `face` instead of `listStyle` and the items' text in `text`; it still floats below the button (`popover.anchored`).
+- `fn list(comptime th: Theme, comptime name: @EnumLiteral(), comptime menu: @EnumLiteral(), comptime def: Def, comptime texts: []const []const u8) Spec`: The scrim and the list of menu `name` (items `def`, captioned by `texts`, one per item of the one sequence), live while it is open (`spec.when`, `MenuState.visible`); put it last in the page's root.
+- `fn listFace(comptime th: Theme, comptime name: @EnumLiteral(), comptime menu: @EnumLiteral(), comptime def: Def, comptime texts: []const []const u8, comptime…`: `list` with the list and the submenu laid out by `face` instead of `listStyle` and the items' text in `text`; they still float where `listStyle` and `subStyle` put them (`popover.anchored`).
 
 ### `Comptime(..)` (generic struct)
-The custom widgets (`Spec.widget`) of `ct.button` and `ct.list`: the button's `step` reads its own, the scrim's and the items' responses and the keys through `advance`, as `show` does at run time, and keeps its rect for the list's `push`.
 
+- `sub_field = menu ++ "_sub"`: The bool state field a submenu's rows are live by.
 
 ### `Comptime(..).Trigger` (struct)
 
+- `focusable = true`
 - `fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8`
 - `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void`
 - `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
@@ -6024,11 +5932,11 @@ The custom widgets (`Spec.widget`) of `ct.button` and `ct.list`: the button's `s
 - `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
 
 ### `Example(..)` (generic struct)
-The example page: a toolbar with the File button and a label, and its menu, in both front ends, in theme `th`.
+The example page: a toolbar with the File button and a label, and its menu, in both front ends (`ct.button`, `ct.list` in `base.ComptimeUi`), in theme `th`.
 
 - `toolbar_style: Style = .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center, .fill = th.panel }`
-- `M = Menu(th, .file, .menu, file_menu)`
-- `Ui = popover.ComptimePage(State, spec, th, M)`
+- `State = struct { menu: MenuState = .{}, menu_sub: bool = false }`
+- `Ui = base.ComptimeUi(State, spec, th)`
 - `limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 }`
 - `Run = base.Harness(App, Ui, limits)`
 
@@ -6037,11 +5945,6 @@ The example page: a toolbar with the File button and a label, and its menu, in b
 Fields: `menu`, `chosen`
 
 - `fn build(app: *App, f: *Frame) void`
-
-### `Example(..).State` (struct)
-
-Fields: `menu`, `file_text`, `doc`, `new`, `open`, `recent`, `quit`, `scene1`, `scene2`
-
 
 ### `golden` (struct)
 What tools/golden/ dumps: the page's harness over `replay`.
@@ -6056,27 +5959,27 @@ Menu bar (tier 2): a row of buttons, each opening a menu, the WAI-ARIA APG menub
 
 ### Top level
 
-- `edit_menu: menu.Def = .{ .items = &.{ "undo", "redo" } }`: The example's bar: File (menu.zig's example menu) and Edit (Undo, Redo).
-- `bar_def: BarDef = .{ .names = &.{ "file", "edit" }, .menus = &.{ menu.file_menu, edit_menu } }`
+- `file_menu = menu.file_menu`: The example's bar: File (New, Open, Recent with a submenu of two scenes, Quit) and Edit (Undo, Redo).
+- `edit_menu: menu.Def = .{ .items = &.{ "undo", "redo" } }`
+- `bar_def: BarDef = .{ .names = &.{ "file", "edit" }, .menus = &.{ file_menu, edit_menu } }`
 - `bar_texts = [_][]const u8{ "File", "Edit" }`
 - `item_texts = [_][]const []const u8{ &menu.file_texts, &.{ "Undo", "Redo" } }`
 - `replay = @embedFile("testdata/menubar.replay")`: Input for `Example(.default)` at 800 x 600, one commented line per frame.
 - `fn checkBar(comptime State: type, comptime def: BarDef, comptime field: []const u8) ?[]const u8`: `null` if `State` can hold menu bar `def` bound to `field`, else the compile error.
-- `fn MenuBar(comptime th: Theme, comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime def: BarDef) type`: Menu bar `name` with menus `def`, bound to the `BarState` field `field`, in theme `th`: its spec builders and the hooks `popover.ComptimePage` calls.
 - `fn barStyle(th: *const Theme) Style`: The bar: a panel-coloured strip across the page, half a gap of padding around its buttons.
 - `fn buttonStyle(th: *const Theme, open: bool, hovered: bool) Style`: A button of the bar: padded like a menu item, filled while its menu is open or the pointer is on it (`menu.itemFills`, indexed by either).
 - `fn layerStyle() Style`: The layer the lists float in: out of flow, at the page's origin.
 - `fn advance(comptime def: BarDef, st: BarState, hits: BarHits, in: *const Input) BarState`: One frame of a menu bar (APG menubar).
-- `fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8, comptime def: BarDef, st: BarState) void`: The semantics of menu bar `name` the tree's columns cannot hold, written into `s` after `Semantics.clear` and before `a11y.names` and `a11y.states`.
-- `fn bar(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: BarDef, st: *BarState, texts: []const []const u8) void`: The bar named `name`, in the page's flow, showing `texts` (one per button).
-- `fn barFace(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: BarDef, st: *BarState, texts: []const []const u8, face: Style, text: types.T…`: `bar` laid out by `face` instead of `barStyle(th)`, its buttons' text drawn in `text`; the buttons' fill still follows the open menu and the pointer.
-- `fn menus(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: BarDef, st: *const BarState, texts: []const []const []const u8) void`: The open menu's list (and submenu) of bar `name`, `texts` holding each menu's labels in menu.zig's one sequence.
-- `fn menusFace(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: BarDef, st: *const BarState, texts: []const []const []const u8, face: Styl…`: `menus` with the lists laid out by `face` instead of `menu.listStyle` and the items' text drawn in `text`, as `menu.showFace`; the lists still float below their buttons.
-- `fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime field: []const u8, comptime def: BarDef) type`: The custom widgets (`Spec.widget`) of `ct.bar` and `ct.menus`: the bar's `step` reads its own, its buttons', the lists' and the items' responses and the keys through `advance`, as `bar` does at run time, and keeps the open menu's button rect for the lists' `push`.
-- `fn Example(comptime th: Theme) type`: The example page: the bar above a status label, and its menus, in both front ends, in theme `th`.
+- `fn semantics(t: *const Tree, s: *a11y.Semantics, id: Id, comptime def: BarDef, st: BarState) void`: The semantics of menu bar `id` the tree's columns cannot hold, written into `s` after `Semantics.clear` and before `a11y.names` and `a11y.states`.
+- `fn bar(f: *Frame, th: *const Theme, id: Id, comptime def: BarDef, st: *BarState, texts: []const []const u8) void`: The bar `id`, in the page's flow, showing `texts` (one per button).
+- `fn barFace(f: *Frame, th: *const Theme, id: Id, comptime def: BarDef, st: *BarState, texts: []const []const u8, face: Style, text: types.TextStyle) void`: `bar` laid out by `face` instead of `barStyle(th)`, its buttons' text drawn in `text`; the buttons' fill still follows the open menu and the pointer.
+- `fn menus(f: *Frame, th: *const Theme, id: Id, comptime def: BarDef, st: *const BarState, texts: []const []const []const u8) void`: The open menu's list (and submenu) of bar `id`, `texts` holding each menu's labels in menu.zig's one sequence.
+- `fn menusFace(f: *Frame, th: *const Theme, id: Id, comptime def: BarDef, st: *const BarState, texts: []const []const []const u8, face: Style, text: types.Text…`: `menus` with the lists laid out by `face` instead of `menu.listStyle` and the items' text drawn in `text`, as `menu.showFace`; the lists still float below their buttons.
+- `fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime field: []const u8, comptime def: BarDef) type`
+- `fn Example(comptime th: Theme) type`: The example page: the bar above a status label, and its menus, in both front ends (`ct.bar`, `ct.menus` in `base.ComptimeUi`), in theme `th`.
 
 ### `BarDef` (struct)
-A menu bar's menus, fixed when compiling: one name per button (its id is `bar_name`; in the comptime front end its label shows the string field of that name) and one `menu.Def` per button, whose ids are `bar_name_item` and so on, as menu.zig names them with `bar_name` as the menu's name.
+A menu bar's menus, fixed when compiling: one name per button (the names only name the widgets of the comptime form; a button's id is `popover.itemId(id, i)` by position) and one `menu.Def` per button, whose ids are as menu.zig makes them with the button as the menu's id.
 
 Fields: `names`, `menus`
 
@@ -6087,15 +5990,6 @@ A menu bar's state, owned by the application.
 Fields: `open`, `menu`, `hover`, `down`, `from`
 
 - `fn alternative(s: BarState) u32`: Which menu's list is shown, past the last when none: what `spec.choice` over this field selects by (`ct.menus`).
-
-### `MenuBar(..)` (generic struct)
-Menu bar `name` with menus `def`, bound to the `BarState` field `field`, in theme `th`: its spec builders and the hooks `popover.ComptimePage` calls.
-
-- `fn row() Spec`: The bar: a row of buttons, in the page's flow.
-- `fn layer() Spec`: The menus' lists, of which the open one is shown.
-- `fn check(comptime State: type) ?[]const u8`
-- `fn step(sig: anytype, v: anytype) void`: Every widget's response, then the keys, through `advance`.
-- `fn part(comptime n: Spec, st: anytype, v: anytype) ?Part`
 
 ### `BarHits` (struct)
 What the pointer did to a menu bar this frame, from its widgets' responses.
@@ -6108,12 +6002,12 @@ Fields: `clicked`, `hovered`, `inside`, `menu`
 ### `ct` (struct)
 
 - `fn bar(comptime th: Theme, comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime def: BarDef, comptime texts: []const []const u8) Spec`: The bar of menu bar `name` (menus `def`, buttons captioned by `texts`), bound to the `BarState` field `field`, in the page's flow; `spec.styled` and `spec.textStyled` restyle it as `barFace` does.
-- `fn menus(comptime th: Theme, comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime def: BarDef, comptime items: []const []const []const u8)…`: The open menu's list of menu bar `name`, its items captioned by `items` (one slice per menu), floating below its button; put it last in the page's root.
+- `fn menus(comptime th: Theme, comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime def: BarDef, comptime items: []const []const []const u8)…`: The open menu's list of menu bar `name`, its items captioned by `items` (one slice per menu, in menu.zig's one sequence), floating below its button; put it last in the page's root.
 - `fn menusFace(comptime th: Theme, comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime def: BarDef, comptime items: []const []const []const…`: `menus` with the lists laid out by `face` instead of `menu.listStyle` and the items' text in `text`, as `menusFace` does.
 
 ### `Comptime(..)` (generic struct)
-The custom widgets (`Spec.widget`) of `ct.bar` and `ct.menus`: the bar's `step` reads its own, its buttons', the lists' and the items' responses and the keys through `advance`, as `bar` does at run time, and keeps the open menu's button rect for the lists' `push`.
 
+- `sub_field = field ++ "_sub"`: The bool state field a submenu's rows are live by (`<field>_sub`).
 
 ### `Comptime(..).Bar` (struct)
 
@@ -6126,11 +6020,10 @@ The custom widgets (`Spec.widget`) of `ct.bar` and `ct.menus`: the bar's `step` 
 - `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
 
 ### `Example(..)` (generic struct)
-The example page: the bar above a status label, and its menus, in both front ends, in theme `th`.
+The example page: the bar above a status label, and its menus, in both front ends (`ct.bar`, `ct.menus` in `base.ComptimeUi`), in theme `th`.
 
-- `B = MenuBar(th, .main, .bar, bar_def)`
-- `spec = spec_zig.col(page_style, .{ B.row(), base.ct.label(th, .status), B.layer() })`
-- `Ui = popover.ComptimePage(State, spec, th, B)`
+- `State = struct { bar: BarState = .{}, bar_sub: bool = false }`
+- `Ui = base.ComptimeUi(State, spec, th)`
 - `limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 }`
 - `Run = base.Harness(App, Ui, limits)`
 
@@ -6139,11 +6032,6 @@ The example page: the bar above a status label, and its menus, in both front end
 Fields: `bar`
 
 - `fn build(app: *App, f: *Frame) void`
-
-### `Example(..).State` (struct)
-
-Fields: `bar`, `file`, `edit`, `status`, `new`, `open`, `recent`, `quit`, `scene1`, `scene2`, `undo`, `redo`
-
 
 ### `golden` (struct)
 What tools/golden/ dumps: the page's harness over `replay`.
@@ -6158,36 +6046,29 @@ Context menu (tier 2): a menu that opens where the secondary button is pressed o
 
 ### Top level
 
+- `sub_field = field ++ "_sub"`: The bool state field a submenu's rows are live by.
+- `steps_hidden = true`
 - `edit_menu: menu.Def = .{ .items = &.{ "cut", "copy", "paste", "arrange" }, .sub_at = 3, .sub = &.{ "front", "back" } }`: The example's menu: Cut, Copy, Paste and Arrange (a submenu: To front, To back).
 - `edit_texts = [_][]const u8{ "Cut", "Copy", "Paste", "Arrange", "To front", "To back" }`
 - `replay = @embedFile("testdata/contextmenu.replay")`: Input for `Example(.default)` at 800 x 600, one commented line per frame.
-- `fn checkContext(comptime State: type, comptime def: menu.Def, comptime field: []const u8) ?[]const u8`: `null` if `State` can hold context menu `def` bound to `field`, else the compile error: `field` must be a `ContextState`, and the items as `menu.checkMenu` wants them.
-- `fn ContextMenu(comptime th: Theme, comptime name: @EnumLiteral(), comptime target: @EnumLiteral(), comptime field: @EnumLiteral(), comptime def: menu.Def) type`: Context menu `name` of the widget `target`, with items `def`, bound to the `ContextState` field `field`, in theme `th`: its spec builder and the hooks `popover.ComptimePage` calls.
 - `fn listStyle(th: *const Theme, at: [2]f32) Style`: The list, its top-left corner at `at`: menu.zig's list (panel fill, control outline, half a gap of padding), placed at a point instead of below a button.
-- `fn advance(comptime def: menu.Def, st: ContextState, target: Rect, hits: menu.Hits, in: *const Input) ContextState`: One frame of a context menu.
-- `fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8, comptime target: []const u8, comptime def: menu.Def, st: ContextState) void`: The semantics of context menu `name` of widget `target` the tree's columns cannot hold, written into `s` after `Semantics.clear` and before `a11y.names` and `a11y.states`.
-- `fn show(f: *Frame, th: *const Theme, comptime name: []const u8, comptime target: []const u8, comptime def: menu.Def, st: *ContextState, texts: []const []cons…`: Builds context menu `name` of widget `target` (items `def`, labels `texts` in menu.zig's one sequence) if it is open.
-- `fn Example(comptime th: Theme) type`: The example page: a caption, the canvas the menu belongs to, and the menu, in both front ends, in theme `th`.
+- `fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8`
+- `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void`
+- `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
+- `fn Example(comptime th: Theme) type`: The example page: a caption, the canvas the menu belongs to, and the menu, in both front ends (`ct.contextmenu` in `base.ComptimeUi`), in theme `th`.
 
 ### `ContextState` (struct)
 A context menu's state, owned by the application.
 
 Fields: `menu`, `at`, `right`
 
-
-### `ContextMenu(..)` (generic struct)
-Context menu `name` of the widget `target`, with items `def`, bound to the `ContextState` field `field`, in theme `th`: its spec builder and the hooks `popover.ComptimePage` calls.
-
-- `fn layer() Spec`: The scrim, the list and the submenu, shown while the menu is open, as menu.zig builds them.
-- `fn check(comptime State: type) ?[]const u8`
-- `fn step(sig: anytype, v: anytype) void`: The target's rect, the scrim's and the items' responses and the keys, through `advance`.
-- `fn part(comptime n: Spec, st: anytype, v: anytype) ?Part`
+- `fn visible(s: ContextState) bool`: Whether the menu is shown: what `spec.when` over this field selects by (`ct.contextmenu`).
 
 ### `Example(..)` (generic struct)
-The example page: a caption, the canvas the menu belongs to, and the menu, in both front ends, in theme `th`.
+The example page: a caption, the canvas the menu belongs to, and the menu, in both front ends (`ct.contextmenu` in `base.ComptimeUi`), in theme `th`.
 
-- `C = ContextMenu(th, .ctx, .canvas, .ctx, edit_menu)`
-- `Ui = popover.ComptimePage(State, spec, th, C)`
+- `State = struct { ctx: ContextState = .{}, ctx_sub: bool = false }`
+- `Ui = base.ComptimeUi(State, spec, th)`
 - `limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 }`
 - `Run = base.Harness(App, Ui, limits)`
 
@@ -6196,11 +6077,6 @@ The example page: a caption, the canvas the menu belongs to, and the menu, in bo
 Fields: `ctx`, `chosen`
 
 - `fn build(app: *App, f: *Frame) void`
-
-### `Example(..).State` (struct)
-
-Fields: `ctx`, `hint`, `canvas_text`, `cut`, `copy`, `paste`, `arrange`, `front`, `back`
-
 
 ### `golden` (struct)
 What tools/golden/ dumps: the page's harness over `replay`.
@@ -6219,27 +6095,25 @@ Dialog (tier 2): a modal window over the page, with a title, a message and butto
 - `ring_width = [2]f32{ 0, 2 }`: The focus ring's width and colour, indexed by focus: none, then 2 px of the accent.
 - `no_button: u8 = 0xff`: No button.
 - `role: a11y.Role = .dialog`: The panel's role (APG modal dialog); its value is 0.
+- `holds_content = true`
 - `confirm: Def = .{ .buttons = &.{ "cancel", "ok" } }`: The example's dialog: Cancel and Delete.
 - `confirm_texts = [_][]const u8{ "Cancel", "Delete" }`
 - `replay = @embedFile("testdata/dialog.replay")`: Input for `Example(.default)` at 800 x 600, one commented line per frame.
-- `fn checkDialog(comptime State: type, comptime def: Def, comptime field: []const u8) ?[]const u8`: `null` if `State` can hold dialog `def` bound to `field`, else the compile error.
-- `fn Dialog(comptime th: Theme, comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime def: Def) type`: Dialog `name` with buttons `def`, bound to the `DialogState` field `field`, in theme `th`: its spec builders and the hooks `popover.ComptimePage` calls.
 - `fn backdropStyle(th: *const Theme, viewport: [2]f32) Style`: The backdrop: over the whole viewport, dimming the page, centring the dialog.
 - `fn panelStyle(th: *const Theme) Style`: The dialog's panel: panel-coloured with the control outline, twice a button's padding and corner radius, its parts a double gap apart, at least 260 wide.
 - `fn rowStyle(th: *const Theme) Style`: The row of buttons: across the dialog, the buttons at its end.
 - `fn buttonStyle(th: *const Theme, r: Response, focused: bool) Style`: A button of the dialog: a theme button, filled by its response; the focused one has the focus ring, a 2 px accent border (by table index, `ring`).
 - `fn ring(th: *const Theme) base.OnOff`
-- `fn advance(comptime def: Def, st: DialogState, hits: Hits, evs: []const Input.Event) DialogState`: One frame of a modal dialog (APG modal dialog).
-- `fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8) void`: The semantics of dialog `name` the tree's columns cannot hold, written into `s` after `Semantics.clear` and before `a11y.names` and `a11y.states`: the dialog is named by its title, the panel's first child (`aria-labelledby`).
-- `fn trapFocus(t: *const Tree, sc: *focus.Scopes, comptime name: []const u8) void`: Marks dialog `name`'s panel as a modal layer in `sc` (`focus.Scopes.trap`), for an application that runs `focus.Focus` over the tree: Tab then stays inside it, and focus goes back to what had it when the dialog closes.
-- `fn trigger(f: *Frame, th: *const Theme, comptime name: []const u8, text: []const u8) Response`: The button that opens dialog `name`, showing `text`.
-- `fn show(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: Def, st: *DialogState, title: []const u8, message: []const u8, texts: []const […`: Builds dialog `name` (buttons `def`, labelled `texts`) showing `title` and `message`, if it is open.
-- `fn begin(f: *Frame, th: *const Theme, comptime name: []const u8, open: *bool) bool`: Opens the backdrop and the panel of dialog `name` if `open.*`, and returns whether it did; the caller then adds the content and calls `end`.
-- `fn beginFace(f: *Frame, th: *const Theme, comptime name: []const u8, open: *bool, face: Style, backdrop: Color) bool`: `begin` with the panel laid out by `face` instead of `panelStyle(th)` and the backdrop filled with `backdrop` instead of `dim`, as `ct.dialogFace` lays out the comptime one (CSS on a `<dialog>` and its `::backdrop`).
+- `fn semantics(t: *const Tree, s: *a11y.Semantics, id: Id) void`: The semantics of dialog `id` the tree's columns cannot hold, written into `s` after `Semantics.clear` and before `a11y.names` and `a11y.states`: the dialog is named by its title, the panel's first child (`aria-labelledby`).
+- `fn trapFocus(t: *const Tree, sc: *focus.Scopes, id: Id) void`: Marks dialog `id`'s panel as a modal layer in `sc` (`focus.Scopes.trap`), for an application that runs `focus.Focus` over the tree: Tab then stays inside it, and focus goes back to what had it when the dialog closes.
+- `fn trigger(f: *Frame, th: *const Theme, id: Id, text: []const u8) Response`: The button that opens dialog `id`, showing `text`.
+- `fn begin(f: *Frame, th: *const Theme, id: Id, open: *bool) bool`: Opens the backdrop and the panel of dialog `id` if `open.*`, and returns whether it did; the caller then adds the content and calls `end`.
 - `fn end(f: *Frame) void`: Closes the panel and the backdrop `begin` opened.
-- `fn Modal(comptime th: Theme, comptime name: [:0]const u8, comptime open: []const u8, comptime rows: u32) type`: The custom widget (`Spec.widget`) of `ct.dialog`'s backdrop: it pushes the backdrop and the panel as `begin` does, then the content; its `step` closes on Escape and keeps focus inside (focus outside the dialog, by a Tab past an end or a dialog just opened, goes to its first widget in Tab order, or its last after Shift+Tab).
-- `fn ModalFill(comptime th: Theme, comptime name: [:0]const u8, comptime open: []const u8, comptime rows: u32, comptime backdrop: Color) type`: `Modal` with its backdrop filled with `backdrop` (`ct.dialogFace`).
-- `fn Example(comptime th: Theme) type`: The example page: a toolbar with the button that opens the dialog and a label, and the dialog, in both front ends, in theme `th`.
+- `fn Layer(comptime words: Words) type`: The backdrop, panel, title, message and buttons, pushed as `show` builds them.
+- `fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8`
+- `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void`
+- `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
+- `fn Example(comptime th: Theme) type`: The example page: a toolbar with the button that opens the dialog and a label, and the dialog (`ct.opener`, `ct.confirm`), in both front ends, in theme `th`.
 
 ### `Def` (struct)
 A dialog's buttons, fixed when compiling, in focus order.
@@ -6250,17 +6124,9 @@ Fields: `buttons`
 ### `DialogState` (struct)
 A dialog's state, owned by the application.
 
-Fields: `open`, `focus`, `result`
+Fields: `open`, `focus`, `result`, `restore`
 
-
-### `Dialog(..)` (generic struct)
-Dialog `name` with buttons `def`, bound to the `DialogState` field `field`, in theme `th`: its spec builders and the hooks `popover.ComptimePage` calls.
-
-- `fn button(comptime text: anytype) Spec`: The button that opens the dialog, showing the string field `text`.
-- `fn layer(comptime title: anytype, comptime message: anytype) Spec`: The backdrop and the dialog showing the string fields `title` and `message`, then its buttons.
-- `fn check(comptime State: type) ?[]const u8`
-- `fn step(sig: anytype, v: anytype) void`: The opener's and the buttons' responses, then the keys, through `advance`.
-- `fn part(comptime n: Spec, st: anytype, v: anytype) ?Part`
+- `fn visible(s: DialogState) bool`: Whether the dialog is shown: what `spec.when` over this field selects by (`ct.confirm`).
 
 ### `Hits` (struct)
 What the pointer did to a dialog this frame, from its widgets' responses.
@@ -6269,30 +6135,33 @@ Fields: `open`, `pressed`, `clicked`
 
 - `fn add(h: *Hits, k: u8, r: Response) void`: Notes button `k`'s response.
 
-### `ct` (struct)
+### `Words` (struct)
+What a button dialog says in the comptime form: its title, its message and one caption per button (`show`'s `title`, `message` and `texts`).
 
-- `fn dialog(comptime th: Theme, comptime id: @EnumLiteral(), comptime open: @EnumLiteral(), comptime children: anytype) Spec`: Dialog `id`, shown while the bool field `open` is true, holding `children` (any spec nodes, as `spec.col` takes them).
-- `fn dialogFace(comptime th: Theme, comptime id: @EnumLiteral(), comptime open: @EnumLiteral(), comptime face: Style, comptime backdrop: Color, comptime childr…`: `dialog` with its panel laid out by `face` instead of `panelStyle(th)` and its backdrop filled with `backdrop` instead of `dim` (CSS on a `<dialog>` and its `::backdrop`); the runtime twin is `beginFace`.
-
-### `Modal(..)` (generic struct)
-The custom widget (`Spec.widget`) of `ct.dialog`'s backdrop: it pushes the backdrop and the panel as `begin` does, then the content; its `step` closes on Escape and keeps focus inside (focus outside the dialog, by a Tab past an end or a dialog just opened, goes to its first widget in Tab order, or its last after Shift+Tab).
+Fields: `title`, `message`, `buttons`
 
 
-### `ModalFill(..)` (generic struct)
-`Modal` with its backdrop filled with `backdrop` (`ct.dialogFace`).
+### `Opener` (struct)
 
-- `holds_content = true`
+Fields: `ui`, `parent`, `next`, `in`
+
+- `focusable = true`
 - `fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8`
 - `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void`
-- `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
+
+### `Layer(..)` (generic struct)
+The backdrop, panel, title, message and buttons, pushed as `show` builds them.
+
+Fields: `ui`, `parent`, `next`, `in`
+
 
 ### `Example(..)` (generic struct)
-The example page: a toolbar with the button that opens the dialog and a label, and the dialog, in both front ends, in theme `th`.
+The example page: a toolbar with the button that opens the dialog and a label, and the dialog (`ct.opener`, `ct.confirm`), in both front ends, in theme `th`.
 
 - `toolbar_style: Style = .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center, .fill = th.panel }`
 - `page_style: Style = .{ .size = .{ .fill, .fill } }`
-- `D = Dialog(th, .delete, .dialog, confirm)`
-- `Ui = popover.ComptimePage(State, spec, th, D)`
+- `State = struct { dialog: DialogState = .{} }`
+- `Ui = base.ComptimeUi(State, spec, th)`
 - `limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 }`
 - `Run = base.Harness(App, Ui, limits)`
 
@@ -6301,11 +6170,6 @@ The example page: a toolbar with the button that opens the dialog and a label, a
 Fields: `dialog`, `result`
 
 - `fn build(app: *App, f: *Frame) void`
-
-### `Example(..).State` (struct)
-
-Fields: `dialog`, `delete_text`, `scene`, `title`, `message`, `cancel`, `ok`
-
 
 ### `golden` (struct)
 What tools/golden/ dumps: the page's harness over `replay`.
@@ -6324,34 +6188,27 @@ Toast (tier 2): a short message that appears at the bottom of the window for a f
 - `fade: f32 = 0.3`: Seconds over which a toast fades out at the end of its time.
 - `role: a11y.Role = .alert`: The toast's role: an alert, which assistive technology announces when it appears without moving focus (APG alert).
 - `replay = @embedFile("testdata/toast.replay")`: Input for `Example(.default)` at 800 x 600, one commented line per frame.
-- `fn checkToast(comptime State: type, comptime field: []const u8) ?[]const u8`: `null` if `State` can hold a toast bound to `field`, else the compile error.
-- `fn Toast(comptime th: Theme, comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime trigger: @EnumLiteral()) type`: Toast `name`, bound to the `ToastState` field `field` and shown when the widget `trigger` is clicked, in theme `th`: its spec builder and the hooks `popover.ComptimePage` calls.
 - `fn layerStyle(th: *const Theme, viewport: [2]f32) Style`: The layer: over the whole viewport, the toast at its bottom centre, twice a button's padding from the edge.
 - `fn toastStyle(th: *const Theme, t: ToastState) Style`: The toast: a control-coloured plate with the control outline, padded like a wide button, fading out over its last `fade` seconds.
 - `fn advance(t: ToastState, trigger: bool, hovered: bool, dt: f32) ToastState`: One frame of a toast: `trigger` shows it for `duration` seconds (again from the start if it is shown); time runs by `dt` except while the pointer rests on it (`hovered`), so a reader keeps it; it goes when its time is up.
-- `fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8) void`: The semantics of toast `name` the tree's columns cannot hold, written into `s` after `Semantics.clear` and before `a11y.names`: the alert is named by its message, its only child (alert does not take its name from content).
-- `fn show(f: *Frame, th: *const Theme, comptime name: []const u8, t: *ToastState, trigger: bool, text: []const u8) void`: Builds the layer of toast `name` and, while it is shown, the toast showing `text`.
-- `fn Example(comptime th: Theme) type`: The example page: a toolbar with a Save button and a label, and the toast Save shows, in both front ends, in theme `th`.
+- `fn semantics(t: *const Tree, s: *a11y.Semantics, id: Id) void`: The semantics of toast `id` the tree's columns cannot hold, written into `s` after `Semantics.clear` and before `a11y.names`: the alert is named by its message, its only child (alert does not take its name from content).
+- `fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8`
+- `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void`
+- `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
+- `fn Example(comptime th: Theme) type`: The example page: a toolbar with a Save button and a label, and the toast Save shows, in both front ends (`ct.toast` in `base.ComptimeUi`), in theme `th`.
 
 ### `ToastState` (struct)
 A toast's state, owned by the application.
 
 Fields: `shown`, `left`
 
-
-### `Toast(..)` (generic struct)
-Toast `name`, bound to the `ToastState` field `field` and shown when the widget `trigger` is clicked, in theme `th`: its spec builder and the hooks `popover.ComptimePage` calls.
-
-- `fn layer(comptime text: anytype) Spec`: The layer and the toast showing the string field `text`.
-- `fn check(comptime State: type) ?[]const u8`
-- `fn step(sig: anytype, v: anytype) void`: The trigger's click and the toast's hover, through `advance`.
-- `fn part(comptime n: Spec, st: anytype, v: anytype) ?Part`
+- `fn visible(s: ToastState) bool`: Whether the toast is shown: what `spec.when` over this field selects by (`ct.toast`).
 
 ### `Example(..)` (generic struct)
-The example page: a toolbar with a Save button and a label, and the toast Save shows, in both front ends, in theme `th`.
+The example page: a toolbar with a Save button and a label, and the toast Save shows, in both front ends (`ct.toast` in `base.ComptimeUi`), in theme `th`.
 
-- `T = Toast(th, .saved, .toast, .save)`
-- `Ui = popover.ComptimePage(State, spec, th, T)`
+- `State = struct { toast: ToastState = .{} }`
+- `Ui = base.ComptimeUi(State, spec, th)`
 - `limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 }`
 - `Run = base.Harness(App, Ui, limits)`
 
@@ -6360,11 +6217,6 @@ The example page: a toolbar with a Save button and a label, and the toast Save s
 Fields: `toast`
 
 - `fn build(app: *App, f: *Frame) void`
-
-### `Example(..).State` (struct)
-
-Fields: `toast`, `save_text`, `scene`, `saved_text`
-
 
 ### `golden` (struct)
 What tools/golden/ dumps: the page's harness over `replay`.
@@ -6383,9 +6235,8 @@ Select (tier 2): a button showing the chosen option of a fixed list, which opens
 - `shapes: menu.Def = .{ .items = &.{ "circle", "square", "triangle" } }`: The example's options.
 - `shape_texts = [_][]const u8{ "Circle", "Square", "Triangle" }`
 - `replay = @embedFile("testdata/select.replay")`: Input for `Example(.default)` at 800 x 600, one commented line per frame.
-- `fn positional(comptime n: usize) menu.Def`: The `menu.Def` of `n` options named by position: "0", "1", ..., so option k's id is `name_k`.
+- `fn positional(comptime n: usize) menu.Def`: The `menu.Def` of `n` options named by position: "0", "1", ..., so option k's widget is `name_k` in the comptime form.
 - `fn checkSelect(comptime State: type, comptime def: menu.Def, comptime field: []const u8, comptime text: []const u8) ?[]const u8`: `null` if `State` can hold select `def` bound to `field`, its button showing `text`, else the compile error: `field` must be a `SelectState`, `text` and every option's field strings, and the options a flat list (no submenu).
-- `fn Select(comptime th: Theme, comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime text: @EnumLiteral(), comptime def: menu.Def) type`: Select `name` with options `def`, bound to the `SelectState` field `field`, its button showing the string field `text`, in theme `th`: its spec builders and the hooks `popover.ComptimePage` calls.
 - `fn buttonStyle(th: *const Theme, r: Response) Style`: The button: a theme button filled by its response, at least 120 wide, its text at the start.
 - `fn faced(th: *const Theme, face: Style, r: Response) Style`: The button's `face` (its style, or as CSS restyles it) filled by its response, as a button's is.
 - `fn listStyle(th: *const Theme, at: Rect) Style`: The list: menu.zig's list below the button's rect `at` (last frame's), at least as wide as the button.
@@ -6396,15 +6247,15 @@ Select (tier 2): a button showing the chosen option of a fixed list, which opens
 - `fn optionFills(th: *const Theme) base.StateColors`: An option's fill, indexed by `active << 1 | selected`: none, the control colour for the chosen one, the hot control colour for the highlighted one, chosen or not.
 - `fn advance(comptime def: menu.Def, st: SelectState, hits: menu.Hits, evs: []const Input.Event) SelectState`: One frame of a select (APG select-only combobox): the list works as `menu.advance` works a menu (the button's click toggles it, a press outside closes it, the pointer and Up, Down, Home and End move the highlight, Enter, Space or a click choose and close, Escape closes), but it opens with the chosen option highlighted, and a choice becomes the value.
 - `fn valued(s: Style, st: SelectState) Style`: The button's style with the value column set: the chosen option's position.
-- `fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8, comptime def: menu.Def, st: SelectState, label: u32) void`: The semantics of select `name` the tree's columns cannot hold, written into `s` after `Semantics.clear` and before `a11y.names` and `a11y.states`.
-- `fn button(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: menu.Def, st: *SelectState, texts: []const []const u8) Response`: The button of select `name` (options `def`, labelled `texts`), in the page's flow, showing the chosen option.
-- `fn buttonFace(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: menu.Def, st: *SelectState, texts: []const []const u8, face: Style) Respo…`: `button` laid out by `face` instead of `buttonStyle`, as `spec.styled` restyles `ct.select` (CSS on a `<select>`); the fill still follows hover and held.
-- `fn list(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: menu.Def, st: *const SelectState, texts: []const []const u8) void`: The list of select `name`, if it is open.
-- `fn listGrouped(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: menu.Def, st: *const SelectState, texts: []const []const u8, comptime gr…`: `list`, with group headers (`Options.groups`) among the options.
-- `fn listFace(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: menu.Def, st: *const SelectState, texts: []const []const u8, comptime group…`: `listGrouped` with every option row laid out by `face` (`optionFaced`) and its text in `text`, as `Options.option` and `Options.option_text` restyle `ct.list` (CSS on `<option>`).
+- `fn semantics(t: *const Tree, s: *a11y.Semantics, id: Id, comptime def: menu.Def, st: SelectState, label: u32) void`: The semantics of select `id` the tree's columns cannot hold, written into `s` after `Semantics.clear` and before `a11y.names` and `a11y.states`.
+- `fn button(f: *Frame, th: *const Theme, id: Id, comptime def: menu.Def, st: *SelectState, texts: []const []const u8) Response`: The button of select `id` (options `def`, labelled `texts`), in the page's flow, showing the chosen option.
+- `fn buttonFace(f: *Frame, th: *const Theme, id: Id, comptime def: menu.Def, st: *SelectState, texts: []const []const u8, face: Style) Response`: `button` laid out by `face` instead of `buttonStyle`, as `spec.styled` restyles `ct.select` (CSS on a `<select>`); the fill still follows hover and held.
+- `fn list(f: *Frame, th: *const Theme, id: Id, comptime def: menu.Def, st: *const SelectState, texts: []const []const u8) void`: The list of select `id`, if it is open.
+- `fn listGrouped(f: *Frame, th: *const Theme, id: Id, comptime def: menu.Def, st: *const SelectState, texts: []const []const u8, comptime groups: []const Group…`: `list`, with group headers (`Options.groups`) among the options.
+- `fn listFace(f: *Frame, th: *const Theme, id: Id, comptime def: menu.Def, st: *const SelectState, texts: []const []const u8, comptime groups: []const Group, f…`: `listGrouped` with every option row laid out by `face` (`optionFaced`) and its text in `text`, as `Options.option` and `Options.option_text` restyle `ct.list` (CSS on `<option>`).
 - `fn Comptime(comptime th: Theme, comptime id: [:0]const u8, comptime field: []const u8, comptime opts: Options) type`: The custom widgets (`Spec.widget`) of `ct.select` and `ct.list`: the button's `step` reads every part's response and the keys through `advance`, as `button` does at run time, and keeps the button's rect for the list's `push`.
 - `fn ComptimeWith(comptime th: Theme, comptime id: [:0]const u8, comptime field: []const u8, comptime opts: Options, comptime Face: ?type) type`: `Comptime` whose button `Face.push` builds instead (a recipe's look, `recipes.ct.select`); the list, the keys and the pointer stay this select's.
-- `fn Example(comptime th: Theme) type`: The example page: a toolbar with a caption and the select, and the select's list, in both front ends, in theme `th`.
+- `fn Example(comptime th: Theme) type`: The example page: a toolbar with a caption and the select, and the select's list, in both front ends (`ct.select`, `ct.list` in `base.ComptimeUi`), in theme `th`.
 
 ### `SelectState` (struct)
 A select's state, owned by the application.
@@ -6418,15 +6269,6 @@ The options of a select known by their captions only (`ct.select`, HTML `<option
 
 Fields: `texts`, `groups`, `option`, `option_text`
 
-
-### `Select(..)` (generic struct)
-Select `name` with options `def`, bound to the `SelectState` field `field`, its button showing the string field `text`, in theme `th`: its spec builders and the hooks `popover.ComptimePage` calls.
-
-- `fn button() Spec`: The button, showing the chosen option (the string field `text`).
-- `fn layer() Spec`: The scrim and the list, shown while it is open, as menu.zig builds a menu's.
-- `fn check(comptime State: type) ?[]const u8`
-- `fn step(sig: anytype, v: anytype) void`: The button's, the scrim's and the options' responses and the keys, through `advance`; then the button's text follows the value.
-- `fn part(comptime n: Spec, st: anytype, v: anytype) ?Part`
 
 ### `ct` (struct)
 The select as spec nodes of `base.ComptimeUi`: the button in the page's flow, and its list, last in the page's root (so it is drawn above the rest), live while the list is open (`spec.when` over the field, `SelectState.visible`).
@@ -6446,6 +6288,7 @@ The custom widgets (`Spec.widget`) of `ct.select` and `ct.list`: the button's `s
 
 ### `ComptimeWith(..).Button` (struct)
 
+- `focusable = true`
 - `wakeAfter = if (Face) |F| (if (@hasDecl(F, "wakeAfter")) F.wakeAfter else {}) else {}`: A Face that eases its look asks for frames while it moves.
 - `fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8`
 - `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void`
@@ -6456,12 +6299,13 @@ The custom widgets (`Spec.widget`) of `ct.select` and `ct.list`: the button's `s
 - `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
 
 ### `Example(..)` (generic struct)
-The example page: a toolbar with a caption and the select, and the select's list, in both front ends, in theme `th`.
+The example page: a toolbar with a caption and the select, and the select's list, in both front ends (`ct.select`, `ct.list` in `base.ComptimeUi`), in theme `th`.
 
 - `toolbar_style: Style = .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center, .fill = th.panel }`
 - `page_style: Style = .{ .size = .{ .fill, .fill } }`
-- `S = Select(th, .shape, .shape, .shape_text, shapes)`
-- `Ui = popover.ComptimePage(State, spec, th, S)`
+- `State = struct { shape: SelectState = .{} }`
+- `opts: Options = .{ .texts = &shape_texts }`
+- `Ui = base.ComptimeUi(State, spec, th)`
 - `limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 }`
 - `Run = base.Harness(App, Ui, limits)`
 
@@ -6470,11 +6314,6 @@ The example page: a toolbar with a caption and the select, and the select's list
 Fields: `shape`
 
 - `fn build(app: *App, f: *Frame) void`
-
-### `Example(..).State` (struct)
-
-Fields: `shape`, `caption`, `shape_text`, `circle`, `square`, `triangle`
-
 
 ### `golden` (struct)
 What tools/golden/ dumps: the page's harness over `replay`.
@@ -6490,42 +6329,33 @@ Combo box (tier 2): a one-line text box with a list of options below it, the WAI
 ### Top level
 
 - `capacity = 24`: Bytes the box holds.
-- `fruits: menu.Def = .{ .items = &.{ "apple", "apricot", "banana", "cherry" } }`: The example's options.
-- `fruit_texts = [_][]const u8{ "Apple", "Apricot", "Banana", "Cherry" }`
+- `Options = struct { texts: []const []const u8 }`: The options of a combo box, by their captions, in order (at most 64: the filter is one bit per option).
+- `fruit_texts = [_][]const u8{ "Apple", "Apricot", "Banana", "Cherry" }`: The example's options.
+- `fruit_options: Options = .{ .texts = &fruit_texts }`
 - `replay = @embedFile("testdata/combobox.replay")`: Input for `Example(.default)` at 800 x 600, one commented line per frame.
-- `fn checkCombobox(comptime State: type, comptime def: menu.Def, comptime field: []const u8, comptime text: []const u8) ?[]const u8`: `null` if `State` can hold combo box `def` bound to `field`, its box showing `text`, else the compile error: `field` must be a `ComboState`, `text` and every option's field strings, and the options a flat list of at most 64 (the filter is one bit per option).
-- `fn Combobox(comptime th: Theme, comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime text: @EnumLiteral(), comptime def: menu.Def) type`: Combo box `name` with options `def`, bound to the `ComboState` field `field`, its box showing the string field `text`, in theme `th`: its spec builders and the hooks `popover.ComptimePage` calls.
 - `fn inputStyle(th: *const Theme, focused: bool, r: Response) Style`: The box: a theme button filled by its response, at least 160 wide, its text at the start, outlined in the accent colour while it has the keyboard (`focusBorders`).
+- `fn inputBase(th: *const Theme) Style`: The box's layout before its response and focus colour its fill and outline: a theme button, at least 160 wide, its text at the start, outlined.
+- `fn inputFaced(th: *const Theme, face: Style, focused: bool, r: Response) Style`: `face` with the box's fill and outline following `r` and `focused`.
 - `fn focusBorders(th: *const Theme) base.OnOff`: The box's outline, indexed by focus: the hot control colour, then the accent.
 - `fn listStyle(th: *const Theme, at: Rect) Style`: The list: menu.zig's list below the box's rect `at` (last frame's), at least as wide as the box.
 - `fn optionStyle(th: *const Theme, active: bool, selected: bool) Style`: An option row: menu.zig's item, filled from `optionFills` by highlight and choice.
+- `fn optionFaced(th: *const Theme, face: Style, active: bool, selected: bool) Style`: An option row laid out by `face`, its fill by highlight and choice (`optionFills`, the face's own fill for none).
 - `fn optionFills(th: *const Theme) base.StateColors`: An option's fill, indexed by `active << 1 | selected`: none, the control colour for the chosen one, the hot control colour for the highlighted one, chosen or not.
 - `fn within(r: Rect, p: [2]f32) bool`: Whether `p` is inside `r` (an empty rect holds nothing).
 - `fn filter(texts: []const []const u8, typed: []const u8) u64`: The options shown for `typed`: those whose text starts with it, ASCII case folded, one bit per option (all of them for no text).
 - `fn nextShown(shown: u64, n: u8, from: u8, back: bool) u8`: The next shown option after `from` (before it when `back`), wrapping, among `n`; from `menu.no_item` the first (last) shown one; `menu.no_item` when none is shown.
 - `fn advance(texts: []const []const u8, st: ComboState, hits: Hits, in: *const Input) ComboState`: One frame of a combo box (APG editable combobox with list autocomplete, manual selection).
 - `fn valued(s: Style, st: ComboState) Style`: The box's style with the value column set: the chosen option's position, -1 for none (the text itself is the box's content, its label).
-- `fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8, comptime def: menu.Def, st: ComboState, label: u32) void`: The semantics of combo box `name` the tree's columns cannot hold, written into `s` after `Semantics.clear` and before `a11y.names` and `a11y.states`.
-- `fn input(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: menu.Def, st: *ComboState, texts: []const []const u8) Response`: The box of combo box `name` (options `def`, labelled `texts`), in the page's flow, showing its text.
-- `fn list(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: menu.Def, st: *const ComboState, texts: []const []const u8) void`: The list of combo box `name`, if it is open.
-- `fn Example(comptime th: Theme) type`: The example page: a toolbar with a caption and the combo box, and the combo box's list, in both front ends, in theme `th`.
+- `fn Example(comptime th: Theme) type`: The example page: a toolbar with a caption and the combo box, and the combo box's list, in both front ends (`ct.input`, `ct.list` in `base.ComptimeUi`), in theme `th`.
 
 ### `ComboState` (struct)
 A combo box's state, owned by the application: plain data, copied by value, so both front ends keep their own and the tests compare them.
 
 Fields: `buf`, `len`, `caret`, `anchor`, `selected`, `open`, `active`, `hover`, `focused`, `down`
 
+- `fn visible(st: ComboState) bool`: Whether the list is shown: what `spec.when` over this field selects by (`ct.list`).
 - `fn text(st: *const ComboState) []const u8`: The box's text.
 - `fn setText(st: *ComboState, s: []const u8) void`: Replaces the text with `s` (cut to `capacity` bytes), the caret at its end.
-
-### `Combobox(..)` (generic struct)
-Combo box `name` with options `def`, bound to the `ComboState` field `field`, its box showing the string field `text`, in theme `th`: its spec builders and the hooks `popover.ComptimePage` calls.
-
-- `fn input() Spec`: The box, showing the string field `text`.
-- `fn layer() Spec`: The scrim and the list, shown while it is open, as menu.zig builds a menu's.
-- `fn check(comptime State: type) ?[]const u8`
-- `fn step(sig: anytype, v: anytype) void`: The box's, the scrim's and the options' responses, the rects of last frame and the keys, through `advance`; then the box's text field points at the state's text.
-- `fn part(comptime n: Spec, st: anytype, v: anytype) ?Part`
 
 ### `Hits` (struct)
 What the pointer did to a combo box this frame, from its parts' responses and last frame's rects.
@@ -6534,11 +6364,28 @@ Fields: `toggle`, `outside`, `clicked`, `hovered`, `down`, `inside`
 
 - `fn add(h: *Hits, k: u8, r: Response) void`: Notes option `k`'s response.
 
-### `Example(..)` (generic struct)
-The example page: a toolbar with a caption and the combo box, and the combo box's list, in both front ends, in theme `th`.
+### `ct` (struct)
+The box and the list of combo box `name` bound to the `ComboState` field `field`, for `base.ComptimeUi`; their runtime twins are `input` and `list`.
 
-- `C = Combobox(th, .fruit, .fruit, .fruit_text, fruits)`
-- `Ui = popover.ComptimePage(State, spec, th, C)`
+
+### `Box` (struct)
+
+Fields: `ui`, `parent`, `next`, `in`
+
+- `focusable = true`
+- `fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8`
+- `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void`
+
+### `List` (struct)
+
+Fields: `ui`, `parent`, `next`, `in`
+
+
+### `Example(..)` (generic struct)
+The example page: a toolbar with a caption and the combo box, and the combo box's list, in both front ends (`ct.input`, `ct.list` in `base.ComptimeUi`), in theme `th`.
+
+- `State = struct { fruit: ComboState = .{} }`
+- `Ui = base.ComptimeUi(State, spec, th)`
 - `limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 }`
 - `Run = base.Harness(App, Ui, limits)`
 
@@ -6547,11 +6394,6 @@ The example page: a toolbar with a caption and the combo box, and the combo box'
 Fields: `fruit`
 
 - `fn build(app: *App, f: *Frame) void`
-
-### `Example(..).State` (struct)
-
-Fields: `fruit`, `caption`, `fruit_text`, `apple`, `apricot`, `banana`, `cherry`
-
 
 ### `golden` (struct)
 What tools/golden/ dumps: the page's harness over `replay`.
@@ -6568,13 +6410,12 @@ Date picker (tier 2): a button showing the chosen date, which opens a dialog bel
 
 - `no_target: u8 = 0xff`: Nothing of the dialog.
 - `cells = 42`: Cells in the grid: six weeks of seven days.
+- `Look = struct { dialog: Style, text: TextStyle }`: How the dialog looks: its panel's style (placed below the button, `dialogStyle`) and the text style of its labels.
 - `dialog_rows = 1 + (1 + 6) + (1 + 1 + 14) + 6 * (1 + 14)`: Rows `buildDialog` makes, and how many of them are text: the comptime front end's capacity.
 - `dialog_texts = 3 + 7 + cells`
 - `CellState = struct { hovered: bool = false, focused: bool = false, chosen: bool = false }`: What a cell shows besides its day.
 - `today: i32 = 20773`: The example's first value: 2026-11-16, a Monday.
 - `replay = @embedFile("testdata/datepicker.replay")`: Input for `Example(.default)` at 800 x 600, one commented line per frame.
-- `fn checkDatepicker(comptime State: type, comptime field: []const u8) ?[]const u8`: `null` if `State` can hold a date picker bound to `field`, else the compile error.
-- `fn partName(comptime name: []const u8, comptime part: []const u8) [:0]const u8`: Ids of the dialog's parts, from the picker's name: `name_dialog`, `name_prev`, `name_next`, `name_grid` and the cells `name_d0` to `name_d41`.
 - `fn daysFromCivil(y: i32, m: u8, d: u8) i32`: The day number of `y`-`m`-`d` (Howard Hinnant's `days_from_civil`, the inverse of `date.Date.fromDays`).
 - `fn civil(day: i32) date.Date`
 - `fn weekday(day: i32) u8`: 0 for Sunday to 6 for Saturday (1970-01-01 was a Thursday).
@@ -6583,15 +6424,17 @@ Date picker (tier 2): a button showing the chosen date, which opens a dialog bel
 - `fn gridStart(day: i32) i32`: The day in the grid's first cell for the month of `day`: the Sunday on or before the 1st.
 - `fn title(out: []u8, day: i32) []const u8`: "November 2026": the month the grid shows, in `out`.
 - `fn valueText(out: []u8, day: i32) []const u8`: "November 16, 2026": the chosen date in the CLDR long pattern, in `out`.
-- `fn buildButton(b: anytype, th: *const Theme, comptime name: []const u8, st: DateState, r: Response) u32`: The button's rows: the button (filled by its response `r`) and its label, the chosen date.
-- `fn buildDialog(b: anytype, th: *const Theme, comptime name: []const u8, st: DateState, at: Rect) void`: The dialog's rows, below the button's rect `at` (last frame's): a header (previous month, the month's title, next month), the weekdays, and six weeks of days.
-- `fn targetAt(t: *const Tree, comptime name: []const u8, p: [2]f32) u8`: What the pointer at `p` is over in `t` (last frame's tree): a `Target`, or `no_target`.
+- `fn buildButton(b: anytype, th: *const Theme, id: Id, st: DateState, r: Response) u32`: The button's rows: the button (filled by its response `r`) and its label, the chosen date.
+- `fn buildDialog(b: anytype, th: *const Theme, id: Id, st: DateState, look: Look) void`: The dialog's rows, looking as `look` says: a header (previous month, the month's title, next month), the weekdays, and six weeks of days.
+- `fn targetAt(t: *const Tree, id: Id, p: [2]f32) u8`: What the pointer at `p` is over in `t` (last frame's tree): a `Target`, or `no_target`.
 - `fn within(r: Rect, p: [2]f32) bool`: Whether `p` is inside `r` (an empty rect holds nothing).
 - `fn advance(st: DateState, hits: Hits, evs: []const Input.Event) DateState`: One frame of a date picker (APG date picker dialog).
 - `fn valued(s: Style, st: DateState) Style`: The button's style with the value column set: the chosen date, days since 1970-01-01 (exact in an f32 for any date a calendar shows).
-- `fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8, st: DateState) void`: The semantics of date picker `name` the tree's columns cannot hold, written into `s` after `Semantics.clear` and before `a11y.names` and `a11y.states`.
-- `fn Datepicker(comptime name: @EnumLiteral(), comptime field: @EnumLiteral()) type`: Date picker `name` bound to the `DateState` field `field`: its spec builders, custom widgets of `base.ComptimeUi` (`Spec.widget`).
+- `fn semantics(t: *const Tree, s: *a11y.Semantics, id: Id, st: DateState) void`: The semantics of date picker `id` the tree's columns cannot hold, written into `s` after `Semantics.clear` and before `a11y.names` and `a11y.states`.
+- `fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime field: []const u8) type`: The custom widgets of `ct.button` and `ct.layer`.
 - `fn buttonStyle(th: *const Theme, r: Response) Style`: The button: a theme button filled by its response, at least 160 wide, its text at the start.
+- `fn buttonBase(th: *const Theme) Style`: The button's layout before its response fills it: a theme button at least 160 wide, its text at the start.
+- `fn buttonFaced(th: *const Theme, face: Style, r: Response) Style`: `face` filled by the response `r`.
 - `fn dialogStyle(th: *const Theme, at: Rect) Style`: The dialog: popover.zig's panel, floating `th.gap` below the button's rect `at`, left edges aligned.
 - `fn headerStyle(th: *const Theme) Style`: The header: previous month, the title, next month, across the dialog.
 - `fn navStyle(th: *const Theme, hovered: bool) Style`: The previous and next month buttons, filled from `navFills` by hover.
@@ -6603,9 +6446,11 @@ Date picker (tier 2): a button showing the chosen date, which opens a dialog bel
 - `fn cellFills(th: *const Theme) base.StateColors`: A cell's fill, indexed by `chosen << 1 | hovered`: none, the hot control colour under the pointer, the accent for the chosen day, hovered or not.
 - `fn focusBorders(th: *const Theme) base.OnOff`: A cell's outline, indexed by focus: none, then the text colour.
 - `fn dayText(th: *const Theme, in_month: bool) TextStyle`: A day's number, by whether it is in the month shown (`dayColors`).
+- `fn dayFace(th: *const Theme, text: TextStyle, in_month: bool) TextStyle`: `text` coloured as a day's number is (`dayColors`).
 - `fn dayColors(th: *const Theme) base.OnOff`: A day's colour, indexed by whether it is in the month shown: the hot control colour (dim), then the text colour.
-- `fn button(f: *Frame, th: *const Theme, comptime name: []const u8, st: *DateState) Response`: The button of date picker `name`, in the page's flow, showing the chosen date.
-- `fn dialog(f: *Frame, th: *const Theme, comptime name: []const u8, st: *const DateState) void`: The dialog of date picker `name`, if it is open.
+- `fn button(f: *Frame, th: *const Theme, id: Id, st: *DateState) Response`: The button of date picker `id`, in the page's flow, showing the chosen date.
+- `fn buttonFace(f: *Frame, th: *const Theme, id: Id, st: *DateState, face: Style) Response`: `button` laid out by `face` instead of `buttonBase`; its fill still follows hover and held.
+- `fn dialog(f: *Frame, th: *const Theme, id: Id, st: *const DateState) void`: The dialog of date picker `id`, if it is open.
 - `fn Example(comptime th: Theme) type`: The example page: a toolbar with a caption and the date picker, and the date picker's dialog, in both front ends, in theme `th`.
 
 ### `DateState` (struct)
@@ -6649,18 +6494,20 @@ What the pointer did to a date picker this frame.
 Fields: `toggle`, `down`, `target`
 
 
-### `Datepicker(..)` (generic struct)
-Date picker `name` bound to the `DateState` field `field`: its spec builders, custom widgets of `base.ComptimeUi` (`Spec.widget`).
+### `ct` (struct)
+The button and the dialog of date picker `name` bound to the `DateState` field `field`, as spec nodes of `base.ComptimeUi` (custom widgets, `Spec.widget`); their runtime twins are `button` and `dialog`.
 
-- `fn button() Spec`: The button, showing the chosen date.
-- `fn layer() Spec`: The dialog, shown while it is open: one node whose subtree holds as many rows and texts as `buildDialog` makes.
 
-### `Datepicker(..).Button` (struct)
+### `Comptime(..)` (generic struct)
+The custom widgets of `ct.button` and `ct.layer`.
+
+
+### `Comptime(..).Button` (struct)
 
 - `fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8`
 - `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
 
-### `Datepicker(..).Layer` (struct)
+### `Comptime(..).Layer` (struct)
 
 - `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void`: The button's click, the pointer over last frame's tree and the keys, through `advance`; and the button's rect, kept for `push`.
 - `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
@@ -6668,7 +6515,7 @@ Date picker `name` bound to the `DateState` field `field`: its spec builders, cu
 ### `Example(..)` (generic struct)
 The example page: a toolbar with a caption and the date picker, and the date picker's dialog, in both front ends, in theme `th`.
 
-- `D = Datepicker(.due, .due)`
+- `State = struct { due: DateState = .on(today) }`
 - `Ui = base.ComptimeUi(State, spec, th)`
 - `limits: context.Limits = .{ .nodes = 160, .texts = 64, .customs = 1, .strings = 1024, .depth = 10 }`
 - `Run = base.Harness(App, Ui, limits)`
@@ -6678,11 +6525,6 @@ The example page: a toolbar with a caption and the date picker, and the date pic
 Fields: `due`
 
 - `fn build(app: *App, f: *Frame) void`
-
-### `Example(..).State` (struct)
-
-Fields: `due`, `caption`
-
 
 ### `golden` (struct)
 What tools/golden/ dumps: the page's harness over `replay`.
@@ -6950,7 +6792,7 @@ Number field: a number typed as text or stepped by keys and the wheel (WAI-ARIA 
 ### `Number` (struct)
 A number field's state.
 
-Fields: `value`, `text`
+Fields: `value`, `text`, `was_focused`
 
 
 ### `ct` (struct)
@@ -7365,10 +7207,6 @@ Mipmap chains for images a back end samples with a mipmapped sampler (trilinear 
 - `fn chainBytes(w: u32, h: u32) usize`: Bytes of the whole chain: about 4/3 of level 0.
 - `fn generate(w: u32, h: u32, chain: []u8) void`: Fills levels 1 and down of `chain` (`chainBytes(w, h)`), whose first `w * h * 4` bytes hold level 0.
 
-## `lcgf.image_tests` (src/assets/image_tests.zig)
-
-Image tests over the files in testdata/: every colour type and bit depth PNG defines, plain and Adam7, with tRNS, in files compressed by Python's zlib (testdata/make.py).
-
 ## `lcgf.render_wgpu` (src/render/wgpu/wgpu.zig)
 
 The wgpu back end: draws a `DrawList` with wgpu.
@@ -7564,10 +7402,6 @@ Fields: `c`, `bytes`, `len`, `top`, `next_group`
 Fields: `kind`, `at`, `len`, `from`, `group`, `caret`, `anchor`
 
 
-## `lcgf.text_edit_tests` (src/text/edit/tests.zig)
-
-Editing tests across the lane's files: a recorded session replayed from a file, and invariants of the editor over many frames of random replayed input (caret and anchor on grapheme boundaries, the text valid UTF-8 and equal to a copy taken around the gap, undo back to the start and redo forward again).
-
 ## `lcgf.fallback` (src/text/fallback/fallback.zig)
 
 Font fallback: which of the caller's faces draws each part of a text.
@@ -7603,10 +7437,6 @@ Columns for a few test runs.
 Fields: `end`, `face`, `script`
 
 - `fn runs(t: *TestRuns) Runs`
-
-## `lcgf.fallback_tests` (src/text/fallback/tests.zig)
-
-Fallback chain tests beyond the mixed-script sample of fallback.zig: each rule of `resolve` on its own, over the lane's test fonts.
 
 ## `lcgf.shell_materials` (src/shell/materials.zig)
 
@@ -7828,15 +7658,17 @@ Layout animation (tier 0): a node whose laid-out position changes between frames
 ### `Flips` (struct)
 The nodes asked to animate their layout this frame.
 
-Fields: `len`, `cap`, `c`, `overflow`
+Fields: `len`, `cap`, `c`, `overflow`, `last`, `last_len`
 
 - `fn init(carver: *mem.Carver, cap: u32) Flips`
 - `fn reserve(fl: *Flips, node: u32, id: Id, spring: Spring) error{NoSpace}!void`: Checked registration.
+- `fn remember(fl: *Flips) void`: Keeps this frame's registered rows as the previous frame's, before `begin` empties the table.
+- `fn lastIn(fl: *const Flips, a: u32, count: u32) bool`: SIMD.
 - `fn add(fl: *Flips, node: u32, id: Id, spring: Spring) void`: Compatibility operation; failed registration is ignored and observable in overflow.
 
 ### `Flips.Columns` (struct)
 
-Fields: `node`, `id`, `stiffness`, `damping`, `delta`
+Fields: `node`, `id`, `stiffness`, `damping`, `delta`, `shift`
 
 
 ## `lcgf.anim_values` (src/anim/values.zig)
@@ -9107,53 +8939,6 @@ Fields: `axes`, `bars`, `gutter`, `vertical_side`, `horizontal_side`, `thickness
 
 Fields: `outer`, `viewport`, `maximum`, `offset`, `tracks`, `thumbs`, `shown`, `start_buttons`, `end_buttons`, `corner`
 
-
-## `lcgf.scroll_area` (src/widgets/scroll_area.zig)
-
-Styled two-axis viewport for known content extents (technical canvases and virtual lists).
-
-### Top level
-
-- `State = struct { offset: [2]f32 = @splat(0) }`
-- `outer_style: Style = .{ .role = .group }`: The outer box's look: a group, no fill.
-- `Moved = struct { remainder: [2]f32 = @splat(0), overshoot: [2]f32 = @splat(0) }`: What a scroll area's step left to its ancestors.
-- `fn open(f: *Frame, id: Id, state: *State, bounds: Rect, extent: [2]f32, appearance: Appearance, behavior: Behavior) policy.Error!Handle`: Opens the content box.
-- `fn openFace(f: *Frame, id: Id, state: *State, bounds: Rect, extent: [2]f32, appearance: Appearance, behavior: Behavior, face: Style) policy.Error!Handle`: `open` with the outer box laid out by `face` instead of `outer_style`; it is still placed at `bounds`.
-- `fn hitsFrom(prev: anytype, id: Id, r: Responses, pointer: [2]f32, delta: [2]f32) Hits`: The hits of scroll area `id` from its parts' responses `r`, against last frame's tree `prev` (the parts are `id.with(k)` in both front ends), the pointer and its movement since last frame.
-- `fn advance(state: *State, bounds: Rect, extent: [2]f32, behavior: Behavior, hits: Hits, in: *const Input) policy.Error!Moved`: One frame of a scroll area at `bounds` over content of `extent`: the wheel and pixel scroll while over it, thumb drags, track and arrow clicks, and while focused the arrows, Page Up and Down, Home and End move `state.offset`, then overscroll and snapping apply.
-- `fn close(f: *Frame, handle: Handle) void`: Emit scrollbar parts after content so overlay bars remain above it.
-- `fn thumbStyle(appearance: Appearance, comptime axis: usize, r: types.Response) Style`: A thumb's look by its response: held, hovered, at rest.
-
-### `Appearance` (struct)
-
-Fields: `viewport`, `tracks`, `thumbs`, `hovered_thumbs`, `held_thumbs`, `arrows`, `arrow_text`, `corner`
-
-
-### `Behavior` (struct)
-
-Fields: `geometry`, `overscroll`, `line`, `snaps`, `snap_mode`, `snap_distance`
-
-
-### `Handle` (struct)
-
-Fields: `id`, `metrics`, `appearance`, `remainder`, `overshoot`, `outer`, `viewport`
-
-
-### `Responses` (struct)
-The responses of a scroll area's parts this frame.
-
-Fields: `view`, `thumbs`, `tracks`, `arrows`
-
-
-### `Hits` (struct)
-What the pointer and the parts did to a scroll area this frame.
-
-Fields: `over`, `focus`, `drag`, `back`, `forward`, `page`
-
-
-### `ct` (struct)
-
-- `fn scrollArea(comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime bounds: Rect, comptime extent: [2]f32, comptime appearance: Appearance,…`: Scroll area `name` at `bounds` over content of `extent`, bound to the `State` field `field`, holding `children` (any spec nodes) in its content box; `spec.styled` restyles its outer box as `openFace` does.
 
 ## `lcgf.special_layout` (src/layout/special.zig)
 
