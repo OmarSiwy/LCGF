@@ -1,7 +1,9 @@
 //! simd: vector width, column access and branch-free scalar selects. Tier 0.
 //!
 //! The lane count follows the target (8 with AVX2, 4 with SSE2 or NEON) unless the build forces
-//! it with `-Dlanes=N`; std's width query never returns 16, so that is how 16 lanes get tested.
+//! it with `-Dlanes=N`. At most 8: Zig 0.18's width query gives 16 for an AVX-512 target (znver4),
+//! where 16 lanes ran springs 5.1 us (21%) slower, a 25-wide row being one vector and nine scalar
+//! rows instead of three vectors and one. `-Dlanes=16` still tests that width.
 //!
 //! The padding contract, for every owner of a column (Tree, Texts, Customs, Anims and any new
 //! table):
@@ -22,7 +24,8 @@ const none = @import("types.zig").none;
 /// f32/u32 lanes per vector.
 const builtin = @import("builtin");
 const small_mcu = builtin.os.tag == .freestanding and (builtin.cpu.arch == .thumb or builtin.cpu.arch == .riscv32);
-pub const lanes: comptime_int = build_options.lanes orelse (std.simd.suggestVectorLength(f32) orelse if (small_mcu) 1 else 4);
+const suggested = std.simd.suggestVectorLength(f32) orelse if (small_mcu) 1 else 4;
+pub const lanes: comptime_int = build_options.lanes orelse @min(8, suggested);
 comptime {
     // `padded` rounds with alignForward, which needs a power of two.
     if (!std.math.isPowerOfTwo(lanes)) @compileError("-Dlanes must be a power of two");
