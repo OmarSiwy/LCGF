@@ -15,7 +15,7 @@ nix develop -c ci/run.sh cross
 |---|---|
 | `debug`, `release-safe`, `release-fast` | `zig build test` on the production package in each mode |
 | `lanes-4`, `lanes-8` | the production tests at the lane count suggested by each CPU: `-Dcpu=x86_64` (SSE2, 4) and `-Dcpu=x86_64_v3` (AVX2, 8) |
-| `lanes-2`, `lanes-16` | the root package's tests at a lane count no x86-64 CPU query gives, forced with `-Dlanes=N` |
+| `lanes-1`, `lanes-2`, `lanes-16` | the root package's tests at a lane count no x86-64 CPU query gives (`lanes-1`: the microcontroller targets' one lane), forced with `-Dlanes=N` |
 | `cross` | `zig build test-build` for aarch64-linux, aarch64-macos, x86_64-windows, wasm32-wasi and riscv64-linux |
 | `windows`, `macos` | what only that OS can show, on a GitHub runner of it (header `# runner: windows` or `# runner: macos`; outside `all`) |
 | `app` | `lcgf_app`'s tests on Xvfb (the GPU window on lavapipe); examples/app for a second on Xvfb and on a headless Weston; examples/surface on Vulkan over Xvfb, failing when no ring was drawn; a `-Drender=sw` build that must not link libc, must stay within 1,211,034 bytes (ReleaseSmall, x86_64_v3: no text service in a program that cannot use it) and passes `lcgf_app`'s tests; examples/app compiled for x86_64-windows and aarch64-macos. Golden shell, outside `all`. examples/app runs with `DISPLAY` on the Xvfb, `WAYLAND_DISPLAY` empty (so a software window does not open on a compositor) and `LCGF_APP_SECONDS=1`; docs/guide/runtime.md says which window `run` picks |

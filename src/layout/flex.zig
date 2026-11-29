@@ -72,10 +72,13 @@ pub const Flex = struct {
         grow_extra: []f32,
 
         // ---- wrapping (wrap.zig). A line is a row of these columns, indexed by line number,
-        //      not by node: a frame has at most `len` lines, so the same row count holds them.
+        //      not by node: a frame has at most `2 * len - 1` lines (a wrapping row opens one, and
+        //      so does a child of a wrapping row that breaks), so they get
+        //      `simd.rows(2 * cap)` rows.
         //      Every node gets a line: the in-flow children of a wrapping row the line `wrap`
         //      put them on, every other node `sink`, a spare row past `cap` that collects the
-        //      writes of nodes outside any wrapping row so no pass has to branch on "wraps?".
+        //      writes of nodes outside any wrapping row so no pass has to branch on "wraps?"
+        //      (the last row of the line columns, past every line).
         /// Line of the node in its parent; `sink` when the parent does not wrap.
         line: []u32,
         /// 1.0 when the node is the first of its line.
@@ -118,7 +121,7 @@ pub const Flex = struct {
     /// The row that collects the line writes of nodes outside any wrapping row: one past the
     /// last line a tree of `cap` nodes can have, inside the padding `simd.rows` adds.
     pub fn sink(fx: *const Flex) u32 {
-        return @intCast(fx.c.line.len - 1);
+        return @intCast(fx.c.line_main.len - 1);
     }
 
     /// What `set` writes for one node. The defaults change nothing.
@@ -202,9 +205,32 @@ pub const Flex = struct {
         const per_n = [4]f32{ 1, -1, 0, 1 };
     };
 
-    /// Carves the columns from `carver` for a tree of `cap` nodes, every row `Style{}`.
+    /// The columns indexed by line number, not by node.
+    fn isLineColumn(comptime name: []const u8) bool {
+        const names = [_][]const u8{
+            "line_main",   "line_count", "line_cross", "line_off",
+            "line_cursor", "line_base",  "line_below",
+        };
+        inline for (names) |n| if (std.mem.eql(u8, n, name)) return true;
+        return false;
+    }
+
+    /// Carves the columns from `carver` for a tree of `cap` nodes, every row `Style{}`. Node
+    /// columns get `simd.rows(cap)` rows, line columns `simd.rows(2 * cap)`.
     pub fn init(carver: *mem.Carver, cap: u32) Flex {
-        var fx: Flex = .{ .c = carver.columns(Columns, simd.rows(cap)) };
+        var fx: Flex = .{ .c = undefined };
+        const info = @typeInfo(Columns).@"struct";
+        inline for (info.field_names, info.field_types) |name, FT| {
+            // The same carving as `Carver.columns`, with more rows for the line columns.
+            const n = if (comptime isLineColumn(name)) simd.rows(2 * cap) else simd.rows(cap);
+            switch (@typeInfo(FT)) {
+                .pointer => |p| @field(fx.c, name) = carver.slice(p.child, n),
+                .array => |a| inline for (0..a.len) |k| {
+                    @field(fx.c, name)[k] = carver.slice(@typeInfo(a.child).pointer.child, n);
+                },
+                else => @compileError("column sets hold only []T and [k][]T fields"),
+            }
+        }
         for (0..fx.c.aspect.len) |i| fx.set(@intCast(i), &.{});
         return fx;
     }
@@ -245,7 +271,7 @@ pub const Flex = struct {
         const S = LineSpace;
         const k = f.line_space[i];
         const lines_gap = f.wrap[i] * c.main[0][i] * @max(f.nlines[i] - 1, 0) * c.gap[i];
-        const spare = @max(c.size[1][i] - c.pad_lo[1][i] - c.pad_hi[1][i] - c.fit[1][i] - lines_gap, 0);
+        const spare = @max(c.size[1][i] - (c.pad_lo[1][i] + c.pad_hi[1][i]) - c.fit[1][i] - lines_gap, 0);
         const per = spare / @max(f.nlines[i] + S.per_n[k], 1);
         f.line_lead[i] = spare * f.align_lines[i] * S.lines_k[k] + S.lead_k[k] * per;
         f.line_step[i] = S.step_k[k] * per;
@@ -258,7 +284,7 @@ pub const Flex = struct {
     /// row, and costs nothing for the prototype's one round.
     pub inline fn secondRound(fx: *const Flex, t: *const Tree, a: u1, p: usize) void {
         const c = &t.c;
-        const inner = @max(c.size[a][p] - c.pad_lo[a][p] - c.pad_hi[a][p], 0);
+        const inner = @max(c.size[a][p] - (c.pad_lo[a][p] + c.pad_hi[a][p]), 0);
         const free = @max(inner - c.fit[a][p] - c.gap_total[p], 0);
         const per_weight = free * c.grow_inv[a][p];
         const opted = fx.c.regrow[p] * c.main[a][p];

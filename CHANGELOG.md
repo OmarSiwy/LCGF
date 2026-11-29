@@ -13,6 +13,11 @@
 
 ### Changed
 
+- Flex line tables hold every line a tree can make (`2 * nodes - 1`); nested wrapping rows no longer write past them. `Flex` takes 28 more bytes per node of capacity (seven line columns).
+- Grids: an auto item spanning more columns than a repeat grid has marks only the cells it takes; an item placed after the tree filled up is left out; a subgrid declared when the grid tables are full is an overflow, not a panic; flex shrink and baselines after a grid are those of the same page without it.
+- `levels` carves one more row at one lane; CI tests one lane (`lanes-1`).
+- `Limits.depth` below 2 is raised to 2.
+- The row-by-row resolve computes inner sizes as the level resolve does, bit for bit.
 - `Frame.end` takes named options and replaces 28 ways to end a frame:
   `f.end(.{ .text = font, .flex = &fx, .grids = &gs, .anchors = &an, .sticky = &st, .layers = &ly,
   .directions = &rtl, .rounding = grid })`,

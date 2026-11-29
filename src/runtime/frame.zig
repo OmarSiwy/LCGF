@@ -646,7 +646,10 @@ pub const Frame = struct {
         const viewport = f.in.viewport[@backingInt(axis)];
         if (gs) |g| {
             std.debug.assert(g.len <= g.cap.grids);
-            if (axis == .x) grid.autoPlace(g);
+            if (axis == .x) {
+                grid.forgetPast(g, t.len);
+                grid.autoPlace(g);
+            }
             if (fx) |x| {
                 grid.fitWithOpts(t, g, x, axis, opts);
                 grid.resolveWith(t, g, x, axis, viewport);

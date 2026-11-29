@@ -50,7 +50,7 @@ pub fn wrapOpts(t: *const Tree, fx: *const Flex, comptime opts: FlexOptions) voi
         const w = f.wrap[p] * c.main[0][p] * c.flow[i];
         const l = f.open[p];
         const extent = c.size[0][i] + f.margin_lo[0][i] + f.margin_hi[0][i];
-        const inner = c.size[0][p] - c.pad_lo[0][p] - c.pad_hi[0][p];
+        const inner = c.size[0][p] - (c.pad_lo[0][p] + c.pad_hi[0][p]);
         const empty = b01(f.line_count[l] == 0);
         const past = b01(f.line_main[l] + c.gap[p] + extent > inner);
         const brk = w * (1 - empty) * past;
@@ -75,7 +75,7 @@ pub fn wrapOpts(t: *const Tree, fx: *const Flex, comptime opts: FlexOptions) voi
 /// A wrapping row opens its first line; every other node points its children at the sink.
 inline fn openLines(c: *const Tree.Columns, f: *const Flex.Columns, i: usize, lines: *u32, comptime opts: FlexOptions) void {
     const opens: u32 = @intFromFloat(f.wrap[i] * c.main[0][i]);
-    const sink: u32 = @intCast(f.line.len - 1);
+    const sink: u32 = @intCast(f.line_main.len - 1);
     f.open[i] = sink +% opens *% (lines.* -% sink);
     f.nlines[i] = @floatFromInt(opens);
     clearLine(f, lines.*, opts);
@@ -213,9 +213,9 @@ test "line columns: one row per node, a sink row past cap, and set writes the wr
     var carver: mem.Carver = .{ .buf = &raw };
     var fx = Flex.init(&carver, 10);
     try testing.expectEqual(simd.rows(10), fx.c.line.len);
-    try testing.expectEqual(simd.rows(10), fx.c.line_cross.len);
-    // Lines are numbered below len <= cap, so the sink never collides with a real line.
-    try testing.expect(fx.sink() >= 10);
+    try testing.expectEqual(simd.rows(20), fx.c.line_cross.len);
+    // Lines are numbered below 2 * cap - 1, so the sink never collides with a real line.
+    try testing.expect(fx.sink() >= 20);
     try testing.expectEqual(0, fx.c.wrap[3]);
     fx.set(3, &.{ .wrap = true, .lines = .end });
     try testing.expectEqual(1, fx.c.wrap[3]);
@@ -529,4 +529,32 @@ test "baseline on a wrapping row: each line lines its children up on its own bas
     try testing.expectEqual(30, t.c.pos[1][kids[2]]);
     try testing.expectEqual(34, t.c.pos[1][kids[3]]);
     try testing.expectEqual(40, t.c.size[1][r]);
+}
+
+test "nested wrapping rows make up to 2 * len - 1 lines, which the line table holds" {
+    // A wrapping row of wrapping rows, each broken onto its own line, makes two lines per
+    // child: the break in the parent and the child's own first line.
+    const cap = 64;
+    var raw: [512 * 1024]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &raw };
+    var t = Tree.init(&carver, cap);
+    var tx = Texts.init(&carver, 1);
+    var fx = Flex.init(&carver, cap);
+    const root = t.push(0, .none, &.{ .dir = .x, .size = .{ .px(100), .fit } });
+    fx.set(root, &.{ .wrap = true });
+    while (t.len < t.cap) {
+        const r = t.push(root, .none, &.{ .dir = .x, .size = .{ .px(80), .px(10) } });
+        fx.set(r, &.{ .wrap = true });
+    }
+    t.seal(root);
+    try testing.expect(!t.overflow);
+    @memset(fx.c.line_base, 7);
+    layout.runFlex(&t, &fx, &tx, .{ 200, 2000 });
+    var last_line: u32 = 0;
+    for (0..t.len) |i| last_line = @max(last_line, fx.c.open[i]);
+    // The lines reach past `rows(cap)`, below the sink, and a frame without
+    // `FlexOptions.line_baseline` leaves `line_base` as it was.
+    try testing.expect(last_line >= simd.rows(cap));
+    try testing.expect(last_line < fx.sink());
+    for (fx.c.line_base) |v| try testing.expectEqual(@as(f32, 7), v);
 }

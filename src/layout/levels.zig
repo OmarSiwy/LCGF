@@ -49,10 +49,11 @@ pub const Levels = struct {
         depth: []u32,
     };
 
-    /// Carves every column for `cap` nodes, `simd.rows(cap)` rows each. With a counting carver
-    /// this sizes the buffer instead.
+    /// Carves every column for `cap` nodes, `@max(simd.rows(cap), cap + 2)` rows each (`build`
+    /// needs `start[0 .. cap + 2]`, and `simd.rows(cap)` is `cap + 1` at one lane). With a
+    /// counting carver this sizes the buffer instead.
     pub fn init(carver: *mem.Carver, cap: u32) Levels {
-        return .{ .cap = cap, .c = carver.columns(Columns, simd.rows(cap)) };
+        return .{ .cap = cap, .c = carver.columns(Columns, @max(simd.rows(cap), cap + 2)) };
     }
 };
 
@@ -82,7 +83,7 @@ pub fn build(t: *const Tree, lv: *Levels) void {
     const start = lv.c.start;
     // Counting sort with the counts one slot up, so the scatter's cursors end as the starts:
     // count of depth d at start[d + 2], prefix sums, then start[d + 1] advances from the first
-    // rank of level d to the first of level d + 1. rows(cap) >= n + 2 for every lane count.
+    // rank of level d to the first of level d + 1. `init` carves at least n + 2 rows.
     @memset(start[0 .. n + 2], 0);
     depth[0] = 0;
     start[2] = 1;
@@ -410,4 +411,56 @@ test "intrinsic and fixed rows match the general resolve, including non-finite p
         try testing.expectEqualSlices(u32, @ptrCast(&sizes), @ptrCast(t.c.size[0][0..n]));
         try testing.expectEqualSlices(u32, @ptrCast(&used), @ptrCast(t.c.used[0][0..n]));
     }
+}
+
+test "build on a full tree at any lane count" {
+    // rows(cap) is cap + 1 at one lane (thumb and riscv32 freestanding), and build clears
+    // start[0 .. n + 2].
+    var raw: [64 * 1024]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &raw };
+    var t = Tree.init(&carver, 15);
+    var lv = Levels.init(&carver, 15);
+    const root = t.push(0, .none, &.{});
+    while (t.len < t.cap) _ = t.push(root, .none, &.{});
+    t.seal(root);
+    try testing.expect(!t.overflow);
+    build(&t, &lv);
+}
+
+test "resolve: sizes equal the row-by-row resolve with paddings that are not whole pixels" {
+    var raw: [1024 * 1024]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &raw };
+    var t = Tree.init(&carver, 1000);
+    var lv = Levels.init(&carver, 1000);
+    var prng: std.Random.DefaultPrng = .init(0xa0d17);
+    var want: [2][1000]f32 = undefined;
+    const axes = [2]Axis{ .x, .y };
+    const viewport = [2]f32{ 1280, 800 };
+    var differing: u32 = 0;
+    for (0..200) |_| {
+        check.randomTree(&t, prng.random(), 1 + prng.random().uintLessThan(u32, t.cap));
+        const n = t.len;
+        // A theme's paddings scaled by 1.1: tenths of a pixel.
+        for (0..n) |i| inline for (0..2) |a| {
+            t.c.pad_lo[a][i] = @as(f32, @floatFromInt(prng.random().uintLessThan(u32, 60))) / 10;
+            t.c.pad_hi[a][i] = @as(f32, @floatFromInt(prng.random().uintLessThan(u32, 60))) / 10;
+        };
+        layout.prepare(&t);
+        for (axes, viewport) |axis, vp| {
+            layout.fit(&t, axis);
+            layout.resolve(&t, axis, vp);
+        }
+        for (0..2) |a| @memcpy(want[a][0..n], t.c.size[a][0..n]);
+        layout.prepare(&t);
+        for (0..2) |a| @memset(t.c.size[a], std.math.nan(f32));
+        build(&t, &lv);
+        for (axes, viewport) |axis, vp| {
+            layout.fit(&t, axis);
+            resolve(&t, &lv, axis, vp);
+        }
+        for (0..2) |a| for (want[a][0..n], t.c.size[a][0..n]) |w, g| {
+            differing += @intFromBool(@as(u32, @bitCast(w)) != @as(u32, @bitCast(g)));
+        };
+    }
+    try testing.expectEqual(@as(u32, 0), differing);
 }

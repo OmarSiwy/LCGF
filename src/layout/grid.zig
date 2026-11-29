@@ -301,7 +301,12 @@ pub const Grids = struct {
         gs.distribute(k, decl.distribution);
         inline for (0..2) |a| gs.g.justify[a][k] = @backingInt(decl.justify[a]);
         // The item placed last is this node, placed before it was pushed (`place`).
-        inline for (0..2) |a| if (decl.subgrid[a]) gs.shareAxis(k, gs.items_len -% 1, @fromBackingInt(@intCast(a))) catch unreachable;
+        inline for (0..2) |a| if (decl.subgrid[a]) {
+            // An overflowed grid has no tracks to share its parent's.
+            gs.shareAxis(k, gs.items_len -% 1, @fromBackingInt(@intCast(a))) catch {
+                gs.overflow = true;
+            };
+        };
         return k;
     }
 
@@ -536,6 +541,14 @@ fn boundedShare(gs: *const Grids, first: u32, n: u32, available: f32) f32 {
 /// A build step, run once after the items are pushed and before `fit`; `run` calls it.
 // ponytail: the free-span test scans the span's cells at each candidate, O(cells * span area)
 // per grid at worst; a per-row run-length of free cells would make it O(cells) if grids get big.
+/// Leaves out the grids and items placed after the tree filled up: their node is `nodes`
+/// (the full tree's `len`), past the tree. They were placed in tree order, so they are the
+/// tail of each table. A build step, before `autoPlace`; `run` and `Frame.end` call it.
+pub fn forgetPast(gs: *Grids, nodes: u32) void {
+    gs.len = simd.rank(gs.g.node, gs.len, nodes);
+    gs.items_len = simd.rank(gs.it.node, gs.items_len, nodes);
+}
+
 pub fn autoPlace(gs: *Grids) void {
     for (0..gs.len) |k| placeGrid(gs, @intCast(k));
 }
@@ -641,11 +654,15 @@ fn trim(gs: *Grids, k: u32) void {
     }
 }
 
+/// Marks the cells item `it` takes, as many of its span as the grid has: `occ` is `cols` wide
+/// and has no cells past its last row.
 fn mark(gs: *const Grids, occ: []u8, cols: u32, it: u32) void {
     const col = gs.it.cell[0][it];
-    for (gs.it.cell[1][it]..gs.it.cell[1][it] + gs.it.span[1][it]) |row| {
-        @memset(occ[row * cols + col ..][0..gs.it.span[0][it]], 1);
-    }
+    const row = gs.it.cell[1][it];
+    const rows: u32 = @intCast(occ.len / cols);
+    const sc = @min(gs.it.span[0][it], cols -| col);
+    const sr = @min(gs.it.span[1][it], rows -| row);
+    for (row..row + sr) |r| @memset(occ[r * cols + col ..][0..sc], 1);
 }
 
 fn free(occ: []const u8, cols: u32, col: u32, row: u32, sc: u32, sr: u32) bool {
@@ -673,6 +690,8 @@ pub fn fitWithOpts(t: *Tree, gs: *Grids, fx: anytype, axis: Axis, comptime opts:
     if (t.len == 0) return;
     const a = @backingInt(axis);
     const nat = t.c.nat[a];
+    // Once, for every piece: a piece must not clear what an earlier one folded into its parent.
+    if (@TypeOf(fx) != void) layout.clearFlexSums(t, fx, axis);
     var to = t.len;
     var k = gs.len;
     while (k > 0) {
@@ -697,7 +716,14 @@ pub fn fitWithOpts(t: *Tree, gs: *Grids, fx: anytype, axis: Axis, comptime opts:
             const sub = child != none;
             const source = simd.selU(sub, gs.g.first[a][simd.selU(sub, child, k)], j);
             const gap = gs.g.gap[a][k];
-            const share = @max(nat[gs.it.node[it]] - gap * @as(f32, @floatFromInt(n - 1)), 0) / @as(f32, @floatFromInt(n));
+            // An item placed after the tree filled up has no row: it asks for nothing.
+            const row = gs.it.node[it];
+            // Select the address, then load (docs/CHECKS.md: a select of a value loaded only
+            // for it compiles to a jump): the row's natural size, or a constant zero.
+            const zero: f32 = 0;
+            const at = [2]*const f32{ &zero, &nat[@min(row, t.cap)] };
+            const natural = at[@intFromBool(row < t.len)].*;
+            const share = @max(natural - gap * @as(f32, @floatFromInt(n - 1)), 0) / @as(f32, @floatFromInt(n));
             const floor = simd.selF(sub, 0, share);
             for (0..n) |offset| gs.tr.content[j + offset] = @max(gs.tr.content[j + offset], @max(gs.tr.content[source + offset], floor));
         }
@@ -746,7 +772,7 @@ pub fn resolveWith(t: *Tree, gs: *Grids, fx: anytype, axis: Axis, viewport: f32)
             const node = gs.g.node[k];
             const parent = gs.g.parent[a][k];
             if (parent == none) {
-                const inner = c.size[a][node] - c.pad_lo[a][node] - c.pad_hi[a][node];
+                const inner = c.size[a][node] - (c.pad_lo[a][node] + c.pad_hi[a][node]);
                 if (a == 0 and gs.g.repeat_count[k] != 0) repeatColumns(t, gs, k, inner);
                 _ = sizeTracks(gs, k, a, inner);
             } else {
@@ -784,6 +810,7 @@ inline fn fitRows(t: *Tree, fx: anytype, axis: Axis, first: u32, last: u32, comp
 
 /// Every pass in order, as `layout.run`, with `fit` and `resolve` taken from this file.
 pub fn run(t: *Tree, tx: *Texts, gs: *Grids, viewport: [2]f32) void {
+    forgetPast(gs, t.len);
     autoPlace(gs);
     layout.prepare(t);
     layout.applyText(t, tx, .x);
@@ -1405,4 +1432,127 @@ test "Decl.repeat with column flow: as many columns as fit, filled in turn, rows
     try testing.expectEqual(rect(60, 0, 110, 10), s.t.rect(nodes[2]));
     try testing.expectEqual(rect(180, 0, 230, 10), s.t.rect(nodes[6]));
     try testing.expectEqual(@as(f32, 20), s.t.rect(box).y1);
+}
+
+test "Decl.repeat: an auto item spanning more columns than the grid has marks only its cells" {
+    var s: Scene = .{};
+    s.init();
+    var raw: [16 * 1024]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &raw };
+    s.gs = Grids.init(&carver, .{ .grids = 2, .tracks = 32, .items = 8, .cells = 64 });
+    const root = s.t.push(0, .none, &.{});
+    const decl: Decl = .{
+        .repeat = .{ .mode = .auto_fill, .track = .minmaxFr(50, 1, std.math.inf(f32)), .max = 8 },
+        .gap = .{ 10, 0 },
+    };
+    const box = s.t.push(root, .none, &.{ .size = .{ .px(230), .fit } });
+    // The spanning item first, so the cells it marked past its row would be inside the grid.
+    const items = [_]Item{ .{ .span = .{ 2, 1 } }, .{}, .{} };
+    const k = s.gs.declare(box, decl, implicitTracks(decl, &items));
+    for (items) |it| {
+        _ = s.gs.place(k, s.t.len, it);
+        s.t.seal(s.t.push(box, .none, &.{ .float = true, .size = .{ .fit, .px(10) } }));
+    }
+    s.t.seal(box);
+    s.t.seal(root);
+    run(&s.t, &s.tx, &s.gs, .{ 400, 300 });
+    // Four columns fit 230 px: the three items take one row of them and nothing ran out.
+    try testing.expectEqual(4, s.gs.g.count[0][k]);
+    try testing.expect(!s.gs.overflow);
+}
+
+test "Decl.repeat: the spanning item last writes inside the occupied cells" {
+    var s: Scene = .{};
+    s.init();
+    var raw: [16 * 1024]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &raw };
+    s.gs = Grids.init(&carver, .{ .grids = 2, .tracks = 32, .items = 8, .cells = 64 });
+    const root = s.t.push(0, .none, &.{});
+    const decl: Decl = .{
+        .repeat = .{ .mode = .auto_fill, .track = .minmaxFr(50, 1, std.math.inf(f32)), .max = 8 },
+        .gap = .{ 10, 0 },
+    };
+    const box = s.t.push(root, .none, &.{ .size = .{ .px(230), .fit } });
+    const items = [_]Item{.{ .span = .{ 2, 1 } }};
+    const k = s.gs.declare(box, decl, implicitTracks(decl, &items));
+    _ = s.gs.place(k, s.t.len, items[0]);
+    s.t.seal(s.t.push(box, .none, &.{ .float = true, .size = .{ .fit, .px(10) } }));
+    s.t.seal(box);
+    s.t.seal(root);
+    run(&s.t, &s.tx, &s.gs, .{ 400, 300 });
+    try testing.expect(!s.gs.overflow);
+}
+
+test "a grid item placed when the tree is full is left out, and the passes run" {
+    var raw: [64 * 1024]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &raw };
+    var t = Tree.init(&carver, 4);
+    var tx = Texts.init(&carver, 1);
+    var gs = Grids.init(&carver, .{ .grids = 2, .tracks = 16, .items = 8, .cells = 16 });
+    const root = t.push(0, .none, &.{});
+    const g = t.push(root, .none, &.{});
+    const decl: Decl = .{ .columns = &.{ .px(30), .px(40) } };
+    const k = gs.declare(g, decl, 3);
+    // As the front ends do (`Frame.Sides.grids`): place at the tree's next row, then push.
+    for (0..3) |_| {
+        _ = gs.place(k, t.len, .{});
+        t.seal(t.push(g, .none, &.{ .float = true, .size = .{ .px(10), .px(10) } }));
+    }
+    t.seal(g);
+    t.seal(root);
+    try testing.expect(t.overflow);
+    // The third item was placed at row 4 of a tree that holds rows 0..3.
+    run(&t, &tx, &gs, .{ 200, 200 });
+    try testing.expect(t.c.size[0][2] >= 10);
+}
+
+test "declare of a subgrid when the track rows have run out is an overflow" {
+    var raw: [64 * 1024]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &raw };
+    var t = Tree.init(&carver, 16);
+    // Room for the table's four tracks and no more.
+    var gs = Grids.init(&carver, .{ .grids = 4, .tracks = 4, .items = 8, .cells = 16 });
+    const cols = [_]Track{ .fit, .fit };
+    const table = t.push(0, .none, &.{});
+    const k = gs.declare(table, .{ .columns = &cols, .rows = &.{ .fit, .fit } }, 0);
+    _ = gs.place(k, t.len, .{ .cell = .{ 0, 0 }, .span = .{ 2, 1 } });
+    const row = t.push(table, .none, &.{ .float = true });
+    try testing.expect(!gs.overflow);
+    _ = gs.declare(row, .{ .columns = &cols, .rows = &.{.fit}, .subgrid = .{ true, false } }, 0);
+    try testing.expect(gs.overflow);
+}
+
+test "with flex rules, a shrinkable node after a grid shrinks as it does after a plain box" {
+    const Flex = @import("flex.zig").Flex;
+    var raw: [256 * 1024]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &raw };
+    var t = Tree.init(&carver, 16);
+    var gs = Grids.init(&carver, .{ .grids = 2, .tracks = 8, .items = 4, .cells = 8 });
+    var fx = Flex.init(&carver, 16);
+    var width: [2]f32 = undefined;
+    var sum: [2]f32 = undefined;
+    for (0..2) |with_grid| {
+        t.reset();
+        gs.reset();
+        // A 100 px row holding a 60 px box and a shrinkable node with 80 px of content.
+        const root = t.push(0, .none, &.{ .dir = .x, .size = .{ .px(100), .px(50) } });
+        const box = t.push(root, .none, &.{ .size = .{ .px(60), .px(20) } });
+        if (with_grid == 1) _ = gs.grid(box, &.{.fit}, &.{.fit});
+        const s = t.push(root, .none, &.{ .shrink = true });
+        t.seal(t.push(s, .none, &.{ .size = .{ .px(80), .px(20) } }));
+        t.seal(s);
+        t.seal(root);
+        // `Frame.layoutSides` for a page with grids and flex rules, on x.
+        autoPlace(&gs);
+        layout.prepare(&t);
+        fitWithOpts(&t, &gs, &fx, .x, .{});
+        resolveWith(&t, &gs, &fx, .x, 100);
+        width[with_grid] = t.c.size[0][s];
+        sum[with_grid] = fx.c.shrink_sum[0][root];
+    }
+    // Without the grid: the row overflows by 40 and the one shrinkable child gives it all up.
+    try testing.expectEqual(@as(f32, 40), width[0]);
+    try testing.expectEqual(@as(f32, 80), sum[0]);
+    try testing.expectEqual(width[0], width[1]);
+    try testing.expectEqual(sum[0], sum[1]);
 }

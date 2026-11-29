@@ -85,7 +85,20 @@ pub fn fitFlex(t: *Tree, fx: *const Flex, axis: Axis) void {
 /// `fitFlex` with the features of `opts` compiled in.
 pub fn fitFlexOpts(t: *Tree, fx: *const Flex, axis: Axis, comptime opts: FlexOptions) void {
     if (t.len == 0) return;
+    clearFlexSums(t, fx, axis);
     fitOf(t, fx, axis, 0, t.len, opts);
+}
+
+/// Clears what `fitOf` folds into the parents' flex sums (`shrink_sum`, `base_kids` and
+/// `below_kids`) over every row of the tree. `fitFlexOpts` does it before its sweep; a caller
+/// that folds the tree in pieces (`fitSpanFlex`, grid.zig) does it once before the first piece,
+/// as a later piece must not wipe what an earlier one folded into its parent.
+pub fn clearFlexSums(t: *const Tree, fx: *const Flex, axis: Axis) void {
+    const a = @backingInt(axis);
+    const n = simd.padded(t.len);
+    @memset(fx.c.shrink_sum[a][0..n], 0);
+    @memset(fx.c.base_kids[0..n], 0);
+    @memset(fx.c.below_kids[0..n], 0);
 }
 
 /// `fit` over rows [first, last), any `first < last <= len`. Rows after `first` fold into their
@@ -105,18 +118,11 @@ pub fn fitSpan(t: anytype, axis: Axis, first: u32, last: u32) void {
     fitOf(t, {}, axis, first, last, .{});
 }
 
-/// `fitSpan` with the extra sizing rules of `fx` (flex.zig), for grids on a flex page.
-/// The rows past `last` that `fitOf` clears with whole vectors were folded by an earlier piece
-/// (grid.zig), so their sums are kept around it. `opts` as `fitFlexOpts`.
-// ponytail: saved and restored rather than an exact clear in fitOf, which moved stack slots in
-// every frame.
+/// `fitSpan` with the extra sizing rules of `fx` (flex.zig), for grids on a flex page. Does not
+/// clear the flex sums: the caller calls `clearFlexSums` once before its first piece. `opts` as
+/// `fitFlexOpts`.
 pub fn fitSpanFlex(t: *Tree, fx: *const Flex, axis: Axis, first: u32, last: u32, comptime opts: FlexOptions) void {
-    const a = @backingInt(axis);
-    const tail = simd.padded(last) - last;
-    var keep: [3][W]f32 = undefined;
-    inline for (.{ fx.c.shrink_sum[a], fx.c.base_kids, fx.c.below_kids }, 0..) |col, k| @memcpy(keep[k][0..tail], col[last..][0..tail]);
     fitOf(t, fx, axis, first, last, opts);
-    inline for (.{ fx.c.shrink_sum[a], fx.c.base_kids, fx.c.below_kids }, 0..) |col, k| @memcpy(col[last..][0..tail], keep[k][0..tail]);
 }
 
 /// One body for every form: with `fx` void every flex term is compiled out, so `fit` keeps the
@@ -125,9 +131,6 @@ inline fn fitOf(t: anytype, fx: anytype, axis: Axis, first: u32, last: u32, comp
     const flexed = @TypeOf(fx) != void;
     const a = @backingInt(axis);
     std.debug.assert(first < last and last <= t.len);
-    if (flexed) @memset(fx.c.shrink_sum[a][first..simd.padded(last)], 0);
-    if (flexed) @memset(fx.c.base_kids[first..simd.padded(last)], 0);
-    if (flexed) @memset(fx.c.below_kids[first..simd.padded(last)], 0);
     // Column slices are read into locals once, so the loop indexes them
     // directly instead of reloading each slice from the struct.
     const parent = t.c.parent;
@@ -274,7 +277,7 @@ inline fn resolveOf(t: anytype, fx: anytype, axis: Axis, first: u32, last: u32) 
         const k0 = nat * keep * (1 - fl * across);
         const k1 = has_pct * pct[i] + keep * fl * across;
         const k2 = keep * fl * main * grow[i] * grow_inv[p];
-        const inner = simd.maxF(size[p] - lo[p] - hi[p], 0);
+        const inner = simd.maxF(size[p] - (lo[p] + hi[p]), 0);
         var s = k0 + k1 * inner + k2 * simd.maxF(inner - taken, 0);
         // Flex only: margins are outside the node, so a stretched node fills `inner` less its
         // own; a grower may get a second-round share; a stretched child of a wrapping row fills
@@ -308,7 +311,7 @@ inline fn resolveOf(t: anytype, fx: anytype, axis: Axis, first: u32, last: u32) 
 pub fn textAvail(t: anytype, tx: *Texts) void {
     const c = &t.c;
     for (tx.c.node[0..tx.len], tx.c.avail[0..tx.len]) |node, *avail| {
-        avail.* = c.size[0][node] - c.pad_lo[0][node] - c.pad_hi[0][node];
+        avail.* = c.size[0][node] - (c.pad_lo[0][node] + c.pad_hi[0][node]);
     }
 }
 
@@ -367,7 +370,7 @@ fn placeOf(t: anytype, fx: anytype, first: u32, last: u32, comptime opts: FlexOp
         // Flex: the parent's lead factor holds its Style.main factor or its space share.
         const lead_k = if (flexed) fx.c.space_lead[p] else align_main[p];
         inline for (0..2) |a| {
-            const inner = size[a][p] - lo[a][p] - hi[a][p];
+            const inner = size[a][p] - (lo[a][p] + hi[a][p]);
             const free = simd.maxF(inner - used[a][p] - gap_total[p], 0);
             const lead = free * lead_k;
             if (flexed) free_main += free * main[a][p];

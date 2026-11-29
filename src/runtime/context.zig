@@ -41,7 +41,8 @@ pub const Limits = struct {
     /// Nodes per frame that animate their layout (`Frame.animateLayout`).
     flips: u32 = 64,
     signals: u32 = 256,
-    /// Deepest nesting of open nodes.
+    /// Deepest nesting of open nodes. At least 2 (the root and one open node); a smaller value is
+    /// raised to 2.
     depth: u32 = 64,
     /// Timers armed by `Frame.timer`.
     timers: u32 = 32,
@@ -192,8 +193,11 @@ pub const Context = struct {
     fn build(carver: *mem.Carver, limits: Limits) Context {
         // The generations are never laid out at once, so they share layout scratch.
         const first = Tree.init(carver, limits.nodes);
+        const depth = @max(limits.depth, 2);
+        var lim = limits;
+        lim.depth = depth;
         return .{
-            .limits = limits,
+            .limits = lim,
             .trees = .{ first, Tree.initSharing(carver, limits.nodes, &first) },
             .texts = .{ Texts.init(carver, limits.texts), Texts.init(carver, limits.texts) },
             .customs = .{ Customs.init(carver, limits.customs), Customs.init(carver, limits.customs) },
@@ -203,7 +207,7 @@ pub const Context = struct {
             .anims = Anims.init(carver, limits.anims),
             .tweens = Tweens.init(carver, limits.tweens),
             .flips = Flips.init(carver, limits.flips),
-            .stack = carver.slice(u32, limits.depth),
+            .stack = carver.slice(u32, depth),
             .timers = scheduler.Timers.init(carver, limits.timers),
             .memos = Memos.init(carver, limits.memos),
             .levels = Levels.init(carver, limits.nodes),
@@ -1232,4 +1236,28 @@ test "trackDamageWhole: the region is recorded and the list is left whole" {
     d = S.frame(&ctx, &in, .rgb(0, 255, 0));
     try testing.expectEqual(@as(u32, 2), d.quad_len);
     try testing.expectEqual(@as(f32, 0), d.damage.pixels());
+}
+
+test "Limits.depth below 2 is raised to 2: open and close under the root" {
+    inline for (.{ 0, 1 }) |depth| {
+        const limits: Limits = .{
+            .nodes = 8,
+            .texts = 1,
+            .customs = 1,
+            .strings = 16,
+            .depth = depth,
+        };
+        const S = struct {
+            var buffer: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+        };
+        var ctx = try Context.init(&S.buffer, limits);
+        try testing.expectEqual(@as(u32, 2), ctx.limits.depth);
+        try testing.expectEqual(@as(usize, 2), ctx.stack.len);
+        const in: Input = .{ .viewport = .{ 100, 100 } };
+        var f = ctx.begin(&in);
+        _ = f.open(.none, .{});
+        f.close();
+        try testing.expectEqual(@as(u32, 0), f.tree().c.parent[1]);
+        _ = f.end(.{});
+    }
 }
