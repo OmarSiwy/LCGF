@@ -20,11 +20,11 @@ fn build(f: *ui.Frame, th: *const ui.Theme) void {
     for (0..count) |r| {
         const id = base.with(@intCast(r));
         _ = f.open(id, .{ .dir = .x, .size = .{ .fill, .fit }, .gap = 6, .pad = @splat(2), .cross = .center });
-        _ = ui.widgets.label(f, th, "Row label");
-        _ = ui.widgets.button(f, th, id.with(1), "Apply");
-        _ = ui.widgets.button(f, th, id.with(2), "Revert");
-        _ = ui.widgets.checkbox(f, th, id.with(3), &checks[r], "Enabled");
-        _ = ui.widgets.slider(f, th, id.with(4), &values[r], 0, 1);
+        _ = ui.widgets_label.label(f, th, "Row label");
+        _ = ui.widgets_button.button(f, th, id.with(1), "Apply");
+        _ = ui.widgets_button.button(f, th, id.with(2), "Revert");
+        _ = ui.widgets_checkbox.checkbox(f, th, id.with(3), &checks[r], "Enabled");
+        _ = ui.widgets_slider.slider(f, th, id.with(4), &values[r], 0, 1);
         _ = f.leaf(.none, .{ .size = .{ .px(12), .px(12) }, .fill = th.accent });
         f.close();
     }

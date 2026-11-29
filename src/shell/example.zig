@@ -8,6 +8,10 @@ const std = @import("std");
 const types = @import("../core/types.zig");
 const Frame = @import("../runtime/frame.zig").Frame;
 const w = @import("../widgets/base.zig");
+const button_zig = @import("../widgets/button.zig");
+const checkbox_zig = @import("../widgets/checkbox.zig");
+const label_zig = @import("../widgets/label.zig");
+const slider_zig = @import("../widgets/slider.zig");
 const Events = @import("iface.zig").Events;
 const Tree = @import("../core/tree.zig").Tree;
 const a11y = @import("../a11y/tree.zig");
@@ -38,19 +42,19 @@ pub const App = struct {
         app.builds += 1;
         const th = &app.theme;
         _ = f.open(.from("toolbar"), .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center, .fill = th.panel });
-        if (w.button(f, th, id_reset, "Reset").clicked) {
+        if (button_zig.button(f, th, id_reset, "Reset").clicked) {
             app.resets += 1;
             app.exposure = 1;
         }
-        _ = w.checkbox(f, th, id_wire, &app.wireframe, "Wireframe");
-        _ = w.slider(f, th, id_exposure, &app.exposure, exposure_lo, exposure_hi);
+        _ = checkbox_zig.checkbox(f, th, id_wire, &app.wireframe, "Wireframe");
+        _ = slider_zig.slider(f, th, id_exposure, &app.exposure, exposure_lo, exposure_hi);
         f.close();
 
         _ = f.open(.from("body"), .{ .dir = .x, .size = .{ .fill, .fill } });
         _ = f.open(id_sidebar, .{ .size = .{ .px(160), .fill }, .pad = @splat(8), .gap = 4, .fill = th.panel });
-        if (w.button(f, th, id_add, "Add layer").clicked) app.layers += 1;
+        if (button_zig.button(f, th, id_add, "Add layer").clicked) app.layers += 1;
         var name: [24]u8 = undefined;
-        for (0..app.layers) |i| _ = w.label(f, th, std.fmt.bufPrint(&name, "Layer {d}", .{i}) catch "?");
+        for (0..app.layers) |i| _ = label_zig.label(f, th, std.fmt.bufPrint(&name, "Layer {d}", .{i}) catch "?");
         f.close();
         // The 3D view. The UI only reserves the rect; the host draws into it.
         _ = f.custom(id_viewport, .{ .size = .{ .fill, .fill } }, 0);

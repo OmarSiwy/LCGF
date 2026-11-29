@@ -26,7 +26,7 @@ pub fn build(f: *ui.Frame, th: *const ui.Theme) void {
     _ = f.open(ui.Id.from("text"), .{ .dir = .x, .size = .{ .fill, .fill }, .gap = 16, .pad = @splat(12), .clip = true });
     _ = f.open(.none, .{ .size = .{ .px(160), .fill }, .gap = 2 });
     var buf: [16]u8 = undefined;
-    for (0..labels) |i| _ = ui.widgets.label(f, th, std.fmt.bufPrint(&buf, "Chapter {d}", .{i + 1}) catch unreachable);
+    for (0..labels) |i| _ = ui.widgets_label.label(f, th, std.fmt.bufPrint(&buf, "Chapter {d}", .{i + 1}) catch unreachable);
     f.close();
     _ = f.open(.none, .{ .size = .{ .grow(1), .fit }, .gap = 8, .shrink = true });
     for (0..sections) |s| {

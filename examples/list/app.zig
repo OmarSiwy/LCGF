@@ -7,6 +7,7 @@ const std = @import("std");
 const lcgf = @import("lcgf");
 const lcgf_app = @import("lcgf_app");
 const w = lcgf.widgets_base;
+const label_zig = lcgf.widgets_label;
 const vlist = lcgf.widgets_vlist;
 const Frame = lcgf.frame.Frame;
 const types = lcgf.types;
@@ -40,7 +41,7 @@ pub const App = struct {
         _ = f.open(.from("page"), .{ .size = .{ .fill, .fill }, .pad = @splat(16), .gap = 8, .fill = th.panel });
         var buf: [48]u8 = undefined;
         const sel = if (app.selected == types.none) "Nothing selected" else std.fmt.bufPrint(&buf, "Selected: {s}", .{names[app.selected]}) catch "?";
-        _ = w.label(f, th, sel);
+        _ = label_zig.label(f, th, sel);
         _ = vlist.vlist(f, th, id_list, &names, visible, &app.selected, &app.scroll);
         f.close();
     }

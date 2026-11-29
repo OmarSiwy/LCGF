@@ -141,6 +141,9 @@ test "components: a function returning a Spec is the same nodes inline" {
 
 // -- frame
 const w = lcgf.widgets_base;
+const button_zig = lcgf.widgets_button;
+const checkbox_zig = lcgf.widgets_checkbox;
+const slider_zig = lcgf.widgets_slider;
 const th: w.Theme = .default;
 
 const Toolbar = struct {
@@ -151,9 +154,9 @@ const Toolbar = struct {
 };
 
 const toolbar = s.row(.{ .gap = 8 }, .{
-    w.ct.button(th, .reset, .reset_text),
-    w.ct.checkbox(th, .wire, .wireframe, .wire_text),
-    w.ct.slider(th, .exposure, .exposure),
+    button_zig.ct.button(th, .reset, .reset_text),
+    checkbox_zig.ct.checkbox(th, .wire, .wireframe, .wire_text),
+    slider_zig.ct.slider(th, .exposure, .exposure, .{ .lo = 0, .hi = 1 }),
 });
 
 const Ui = w.ComptimeUi(Toolbar, toolbar, th);

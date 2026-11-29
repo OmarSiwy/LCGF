@@ -13,6 +13,10 @@ const std = @import("std");
 const types = @import("../core/types.zig");
 const Frame = @import("../runtime/frame.zig").Frame;
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const checkbox_zig = @import("checkbox.zig");
+const label_zig = @import("label.zig");
+const slider_zig = @import("slider.zig");
 const button = @import("button.zig");
 const toggle = @import("toggle.zig");
 const textfield = @import("textfield.zig");
@@ -144,7 +148,7 @@ pub const bar_items = [_][]const []const u8{ &menu.file_texts, &.{ "Undo", "Redo
 /// Each kind's look in theme `th`: the style and text its theme function uses. A table whose
 /// `look` column is the kind's index draws each widget as its theme function does.
 pub fn kindLooks(th: *const Theme) [kind_count]Look {
-    const text = base.labelText(th);
+    const text = label_zig.labelText(th);
     var out: [kind_count]Look = @splat(.{ .text = text });
     const at = struct {
         fn f(o: *[kind_count]Look, k: Kind) *Style {
@@ -154,10 +158,10 @@ pub fn kindLooks(th: *const Theme) [kind_count]Look {
     at(&out, .row).* = .{ .dir = .x, .size = .{ .fill, .fit }, .gap = th.gap, .cross = .center };
     at(&out, .col).* = .{ .size = .{ .fill, .fit }, .gap = th.gap, .pad = @splat(th.gap), .fill = th.panel };
     at(&out, .split).* = splitter.containerStyle(th, .x);
-    at(&out, .menu).* = base.buttonStyle(th);
+    at(&out, .menu).* = button_zig.buttonStyle(th);
     at(&out, .menubar).* = menubar.barStyle(th);
-    at(&out, .button).* = base.buttonStyle(th);
-    at(&out, .toggle).* = base.buttonStyle(th);
+    at(&out, .button).* = button_zig.buttonStyle(th);
+    at(&out, .toggle).* = button_zig.buttonStyle(th);
     at(&out, .field).* = textfield.fieldStyle(th, false, 0);
     at(&out, .list).* = list.listStyle(th);
     at(&out, .tree).* = tree.treeStyle(th);
@@ -169,9 +173,9 @@ pub fn kindLooks(th: *const Theme) [kind_count]Look {
     at(&out, .icon).* = icon.style(th, .{});
     at(&out, .prose).* = .{ .size = .{ .fill, .fit }, .role = .label };
     out[@backingInt(Kind.prose)].text.wrap = true;
-    at(&out, .checkbox).* = base.checkboxStyle(th);
+    at(&out, .checkbox).* = checkbox_zig.checkboxStyle(th);
     at(&out, .switch_).* = switch_zig.switchStyle(th);
-    at(&out, .slider).* = base.sliderTrack(th);
+    at(&out, .slider).* = slider_zig.sliderTrack(th);
     at(&out, .radio).* = radio.groupStyle(th);
     at(&out, .progress).* = progress.trackStyle(th);
     at(&out, .separator).* = separator.style(th, .horizontal);

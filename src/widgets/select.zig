@@ -17,6 +17,8 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const label_zig = @import("label.zig");
 const popover = @import("popover.zig");
 const menu = @import("menu.zig");
 const types = @import("../core/types.zig");
@@ -103,7 +105,7 @@ pub fn Select(comptime th: Theme, comptime name: @EnumLiteral(), comptime field:
     return struct {
         /// The button, showing the chosen option (the string field `text`).
         pub fn button() Spec {
-            return base.ct.button(th, name, text);
+            return button_zig.ct.button(th, name, text);
         }
 
         /// The scrim and the list, shown while it is open, as menu.zig builds a menu's. Put it
@@ -151,7 +153,7 @@ fn named(comptime n: Spec, comptime want: []const u8) bool {
 /// The button: a theme button filled by its response, at least 120 wide, its text at the
 /// start.
 pub fn buttonStyle(th: *const Theme, r: Response) Style {
-    var s = base.buttonStyle(th);
+    var s = button_zig.buttonStyle(th);
     s.min = .{ 120, 0 };
     s.main = .start;
     return faced(th, s, r);
@@ -161,7 +163,7 @@ pub fn buttonStyle(th: *const Theme, r: Response) Style {
 /// button's is.
 pub fn faced(th: *const Theme, face: Style, r: Response) Style {
     var s = face;
-    s.fill = base.buttonFill(th, r);
+    s.fill = button_zig.buttonFill(th, r);
     return s;
 }
 
@@ -197,7 +199,7 @@ pub fn headerStyle(th: *const Theme) Style {
 
 /// A group's header text: the label's, in the hot control colour (dimmer than the options).
 pub fn headerText(th: *const Theme) types.TextStyle {
-    var ts = base.labelText(th);
+    var ts = label_zig.labelText(th);
     ts.color = th.control_hot;
     return ts;
 }
@@ -272,13 +274,16 @@ pub fn buttonFace(f: *Frame, th: *const Theme, comptime name: []const u8, compti
     // final state, as in the comptime front end.
     const inter = &f.ctx.inter;
     const r = inter.response(.from(name));
-    var hits: menu.Hits = .{ .toggle = r.clicked, .outside = inter.response(.from(partName(name, "scrim"))).pressed };
+    // Enter on a focused button opens the list; once open it chooses, so it must not close it.
+    const open = button_zig.activated(r.clicked, r.focused and !st.menu.open, f.in);
+    const scrim = inter.response(.from(partName(name, "scrim")));
+    var hits: menu.Hits = .{ .toggle = open, .outside = scrim.pressed };
     inline for (def.items, 0..) |o, k| hits.add(k, inter.response(.from(partName(name, o))));
     st.* = advance(def, st.*, hits, f.in.events);
     const b = f.open(.from(name), valued(faced(th, face, r), st.*));
     _ = f.interact(b, .button);
     role(f, b, .combobox);
-    _ = base.label(f, th, texts[st.selected]);
+    _ = label_zig.label(f, th, texts[st.selected]);
     f.close();
     return r;
 }
@@ -291,7 +296,8 @@ pub fn list(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def
 
 /// `list`, with group headers (`Options.groups`) among the options.
 pub fn listGrouped(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: menu.Def, st: *const SelectState, texts: []const []const u8, comptime groups: []const Group) void {
-    listFace(f, th, name, def, st, texts, groups, menu.itemStyle(th, false), base.labelText(th));
+    const item = menu.itemStyle(th, false);
+    listFace(f, th, name, def, st, texts, groups, item, label_zig.labelText(th));
 }
 
 /// `listGrouped` with every option row laid out by `face` (`optionFaced`) and its text in
@@ -367,6 +373,8 @@ pub fn ComptimeWith(comptime th: Theme, comptime id: [:0]const u8, comptime fiel
         pub const def = positional(opts.texts.len);
 
         pub const Button = struct {
+            pub const focusable = true;
+
             /// A Face that eases its look asks for frames while it moves.
             pub const wakeAfter = if (Face) |F| (if (@hasDecl(F, "wakeAfter")) F.wakeAfter else {}) else {};
 
@@ -379,8 +387,10 @@ pub fn ComptimeWith(comptime th: Theme, comptime id: [:0]const u8, comptime fiel
                 const at = ui.lastRect(row);
                 ui.keep(Button).* = .{ at.x0, at.y0, at.x1, at.y1 };
                 const scrim = comptime base_widgetRow(U, partName(id, "scrim"));
+                const r0 = base.ctResponse(ui, row, event, in);
+                const closed = !@field(ui.signals.state, field).menu.open;
                 var hits: menu.Hits = .{
-                    .toggle = base.ctResponse(ui, row, event, in).clicked,
+                    .toggle = button_zig.activated(r0.clicked, r0.focused and closed, in),
                     .outside = ui.pointer.pressed == @as(U.Events.Widget, @fromBackingInt(scrim)),
                 };
                 inline for (def.items, 0..) |o, k| hits.add(k, base.ctResponse(ui, comptime base_widgetRow(U, partName(id, o)), event, in));
@@ -393,7 +403,7 @@ pub fn ComptimeWith(comptime th: Theme, comptime id: [:0]const u8, comptime fiel
                 const st: SelectState = @field(ui.signals.state, field);
                 const b = tb.t.push(parent, .hash(id), &valued(faced(&th, n.style, ui.response(next.*, in)), st));
                 tb.t.c.role[b] = @backingInt(a11y.Role.combobox);
-                pushText(tb, b, opts.texts[st.selected], base.labelText(&th));
+                pushText(tb, b, opts.texts[st.selected], label_zig.labelText(&th));
                 tb.t.seal(b);
                 next.* += comptime @import("../comptime/flatten.zig").count(n);
             }
@@ -416,7 +426,8 @@ pub fn ComptimeWith(comptime th: Theme, comptime id: [:0]const u8, comptime fiel
                     };
                     const r = t.push(l, .hash(partName(id, o)), &optionFaced(&th, opts.option orelse menu.itemStyle(&th, false), st.menu.active == k, st.selected == k));
                     t.c.role[r] = @backingInt(a11y.Role.option);
-                    pushText(tb, r, opts.texts[k], opts.option_text orelse base.labelText(&th));
+                    const text = opts.option_text orelse label_zig.labelText(&th);
+                    pushText(tb, r, opts.texts[k], text);
                     t.seal(r);
                 }
                 t.seal(l);
@@ -457,7 +468,7 @@ pub fn Example(comptime th: Theme) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, page_style);
                 _ = f.open(.none, toolbar_style);
-                _ = base.label(f, &th, "Shape");
+                _ = label_zig.label(f, &th, "Shape");
                 _ = button(f, &th, "shape", shapes, &app.shape, &shape_texts);
                 f.close();
                 list(f, &th, "shape", shapes, &app.shape, &shape_texts);
@@ -475,7 +486,7 @@ pub fn Example(comptime th: Theme) type {
         };
         pub const S = Select(th, .shape, .shape, .shape_text, shapes);
         pub const spec = spec_zig.col(page_style, .{
-            spec_zig.row(toolbar_style, .{ base.ct.label(th, .caption), S.button() }),
+            spec_zig.row(toolbar_style, .{ label_zig.ct.label(th, .caption), S.button() }),
             S.layer(),
         });
         pub const Ui = popover.ComptimePage(State, spec, th, S);
@@ -732,7 +743,7 @@ fn CtPage(comptime groups: []const Group) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, E.page_style);
                 _ = f.open(.none, E.toolbar_style);
-                _ = base.label(f, &th, "Shape");
+                _ = label_zig.label(f, &th, "Shape");
                 _ = button(f, &th, "shape", positional(3), &app.shape, &shape_texts);
                 f.close();
                 listGrouped(f, &th, "shape", positional(3), &app.shape, &shape_texts, groups);
@@ -741,7 +752,10 @@ fn CtPage(comptime groups: []const Group) type {
         };
         pub const State = struct { shape: SelectState = .{} };
         pub const spec = spec_zig.col(E.page_style, .{
-            spec_zig.row(E.toolbar_style, .{ base.ct.label(th, "Shape"), ct.select(th, .shape, .shape, opts) }),
+            spec_zig.row(E.toolbar_style, .{
+                label_zig.ct.label(th, "Shape"),
+                ct.select(th, .shape, .shape, opts),
+            }),
             ct.list(th, .shape, .shape, opts),
         });
         pub const Ui = base.ComptimeUi(State, spec, th);

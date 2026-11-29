@@ -631,7 +631,7 @@ const Pressable = struct {
     pub fn build(a: *Pressable, f: *lcgf.frame.Frame, ev: *const Events) void {
         const th: lcgf.widgets_base.Theme = .default;
         _ = f.open(.none, .{ .dir = .y, .size = .{ .fill, .fill } });
-        if (lcgf.widgets_base.button(f, &th, .from("press"), "Press").clicked) a.presses += 1;
+        if (lcgf.widgets_button.button(f, &th, .from("press"), "Press").clicked) a.presses += 1;
         a.inner.build(f, ev);
         f.close();
     }

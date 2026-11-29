@@ -10,6 +10,10 @@
 const std = @import("std");
 const types = @import("../core/types.zig");
 const base = @import("../widgets/base.zig");
+const button_zig = @import("../widgets/button.zig");
+const checkbox_zig = @import("../widgets/checkbox.zig");
+const label_zig = @import("../widgets/label.zig");
+const slider_zig = @import("../widgets/slider.zig");
 const simd = @import("../core/simd.zig");
 const DrawList = @import("../draw/draw_list.zig").DrawList;
 const spec_zig = @import("../comptime/spec.zig");
@@ -485,7 +489,7 @@ test "States: indexed by hovered | held << 1 | focused << 2" {
         try testing.expectEqual(tok.color(.accent), focused.border_color);
         try testing.expectEqual(tok.spaceAt(.xs), focused.border);
     }
-    const s = styled(base.buttonStyle(&th), &t, .{ .held = true, .focused = true });
+    const s = styled(button_zig.buttonStyle(&th), &t, .{ .held = true, .focused = true });
     try testing.expectEqual(th.control_held, s.fill);
     try testing.expectEqual(@as(f32, 2), s.border);
     try testing.expectEqual(th.pad, s.pad[0]);
@@ -565,7 +569,7 @@ test "theme switch: densities change the size of controls, not their behaviour" 
     for (&widths, [3]Density{ .compact, .comfortable, .spacious }) |*w, d| {
         const th = widgets(&dense(dark, d));
         var f = ctx.begin(&in);
-        _ = base.button(&f, &th, .from("b"), "Go");
+        _ = button_zig.button(&f, &th, .from("b"), "Go");
         const out = f.end(.{});
         w.* = out.tree.rect(out.tree.find(.from("b"))).w();
     }
@@ -626,10 +630,10 @@ const SwitchPage = struct {
 
         fn build(app: *App, f: *Frame, th: *const base.Theme) void {
             _ = f.open(.from("toolbar"), .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center, .fill = th.panel });
-            _ = base.button(f, th, .from("reset"), "Reset");
-            _ = base.checkbox(f, th, .from("wire"), &app.wireframe, "Wireframe");
-            _ = base.slider(f, th, .from("exposure"), &app.exposure, 0, 1);
-            _ = base.label(f, th, "Layer 0");
+            _ = button_zig.button(f, th, .from("reset"), "Reset");
+            _ = checkbox_zig.checkbox(f, th, .from("wire"), &app.wireframe, "Wireframe");
+            _ = slider_zig.slider(f, th, .from("exposure"), &app.exposure, 0, 1);
+            _ = label_zig.label(f, th, "Layer 0");
             f.close();
         }
     };
@@ -675,14 +679,14 @@ test "theme switch: text colour and size inherit down the tree" {
         inh.clear(&page);
         var f = ctx.begin(&in);
         _ = f.open(.from("panel"), .{ .gap = 4 });
-        _ = base.label(&f, &th, "plain");
-        _ = base.button(&f, &th, .from("b"), "Go");
+        _ = label_zig.label(&f, &th, "plain");
+        _ = button_zig.button(&f, &th, .from("b"), "Go");
         const header = f.open(.from("header"), .{});
         inh.set(header, big, 20);
-        _ = base.label(&f, &th, "title");
+        _ = label_zig.label(&f, &th, "title");
         const sub = f.open(.from("sub"), .{});
         inh.set(sub, .transparent, 11); // size only: colour still from the header
-        _ = base.label(&f, &th, "note");
+        _ = label_zig.label(&f, &th, "note");
         // A label with its own colour keeps it.
         _ = f.text("own", .{ .px = 13, .color = Color.white });
         f.close();
@@ -716,13 +720,13 @@ fn OverridePage(comptime th: base.Theme, comptime patch: anytype) type {
         pub const App = struct {
             pub fn build(_: *App, f: *Frame) void {
                 _ = f.open(.from("row"), .{ .dir = .x, .gap = 8 });
-                _ = base.button(f, &th, .from("a"), "Same");
-                _ = base.button(f, &odd, .from("b"), "Same");
+                _ = button_zig.button(f, &th, .from("a"), "Same");
+                _ = button_zig.button(f, &odd, .from("b"), "Same");
                 f.close();
             }
         };
         pub const State = struct { a_text: []const u8 = "Same", b_text: []const u8 = "Same" };
-        pub const spec = spec_zig.row(.{ .gap = 8 }, .{ base.ct.button(th, .a, .a_text), base.ct.button(odd, .b, .b_text) });
+        pub const spec = spec_zig.row(.{ .gap = 8 }, .{ button_zig.ct.button(th, .a, .a_text), button_zig.ct.button(odd, .b, .b_text) });
         pub const Run = base.Harness(App, base.ComptimeUi(State, spec, th), .{ .nodes = 16, .texts = 4, .customs = 1, .strings = 64, .depth = 4 });
     };
 }
@@ -751,8 +755,8 @@ test "theme switch: an override restyles one widget, in both front ends" {
     const in: Input = .{ .viewport = .{ 400, 100 } };
     const red = override(Dark.theme, .{ .control = Color.rgb(200, 0, 0), .text = Color.rgb(1, 2, 3) });
     var f = ctx.begin(&in);
-    _ = base.button(&f, &Dark.theme, .from("a"), "A");
-    _ = base.button(&f, &red, .from("b"), "B");
+    _ = button_zig.button(&f, &Dark.theme, .from("a"), "A");
+    _ = button_zig.button(&f, &red, .from("b"), "B");
     const out = f.end(.{});
     const t = out.tree;
     try testing.expectEqual(Dark.theme.control.bitsOf(), t.c.look[t.find(.from("a"))].fill);
@@ -775,7 +779,7 @@ test "theme switch: a custom material keeps its handle and params, its colour fo
     for ([2]base.Theme{ Dark.theme, Light.theme }) |th| {
         var f = ctx.begin(&in);
         _ = f.open(.from("bar"), sheen(.{ .dir = .x, .pad = @splat(th.pad), .fill = th.panel, .radius = th.radius }, m, 0.35));
-        _ = base.button(&f, &th, .from("b"), "Go");
+        _ = button_zig.button(&f, &th, .from("b"), "Go");
         f.close();
         const out = f.end(.{});
         const d = out.draw;

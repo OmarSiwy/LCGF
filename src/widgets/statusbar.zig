@@ -7,6 +7,8 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const label_zig = @import("label.zig");
 const types = @import("../core/types.zig");
 const Frame = @import("../runtime/frame.zig").Frame;
 const spec_zig = @import("../comptime/spec.zig");
@@ -21,7 +23,7 @@ const Input = @import("../core/input.zig").Input;
 
 /// A status bar showing `texts` side by side, the first at the start. Returns its node.
 pub fn bar(f: *Frame, th: *const Theme, texts: []const []const u8) Node {
-    return barFace(f, texts, barStyle(th), base.labelText(th));
+    return barFace(f, texts, barStyle(th), label_zig.labelText(th));
 }
 
 /// `bar` laid out by `face` instead of `barStyle(th)`, its texts drawn in `text`.
@@ -57,7 +59,7 @@ pub const ct = struct {
     pub fn statusbar(comptime th: Theme, comptime texts: anytype) Spec {
         if (texts.len == 0) @compileError("a status bar shows at least one text");
         var kids: [texts.len]Spec = undefined;
-        for (&kids, texts) |*k, t| k.* = base.ct.label(th, t);
+        for (&kids, texts) |*k, t| k.* = label_zig.ct.label(th, t);
         var s = spec_zig.row(barStyle(&th), kids);
         s.widget = Bar;
         return s;
@@ -92,7 +94,7 @@ pub fn Page(comptime th: Theme) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, window);
                 _ = f.open(.none, body);
-                app.saves += @intFromBool(base.button(f, &th, .from("save"), "Save").clicked);
+                app.saves += @intFromBool(button_zig.button(f, &th, .from("save"), "Save").clicked);
                 f.close();
                 _ = bar(f, &th, &.{ app.status, "Ln 4, Col 12" });
                 f.close();
@@ -104,7 +106,7 @@ pub fn Page(comptime th: Theme) type {
             position: []const u8 = "Ln 4, Col 12",
         };
         pub const spec = spec_zig.col(window, .{
-            spec_zig.col(body, .{base.ct.button(th, .save, .save_text)}),
+            spec_zig.col(body, .{button_zig.ct.button(th, .save, .save_text)}),
             ct.statusbar(th, .{ .status, .position }),
         });
         pub const Ui = base.ComptimeUi(State, spec, th);
@@ -135,7 +137,7 @@ test "barFace: the theme's styles draw as bar" {
         const texts = [_][]const u8{ "Ready", "Ln 1" };
         fn build(f: *Frame, k: u1) void {
             const th: *const Theme = &.default;
-            _ = if (k == 0) bar(f, th, &texts) else barFace(f, &texts, barStyle(th), base.labelText(th));
+            _ = if (k == 0) bar(f, th, &texts) else barFace(f, &texts, barStyle(th), label_zig.labelText(th));
         }
     };
     try base.expectSameFace(.{ .nodes = 8, .texts = 4, .customs = 1, .strings = 64, .depth = 8 }, S.build, .{ 10, 10 });
@@ -158,14 +160,14 @@ const restyled = struct {
         pub fn build(_: *App, f: *Frame) void {
             _ = f.open(.none, window);
             _ = f.open(.none, body);
-            _ = base.button(f, &th, .from("save"), "Save");
+            _ = button_zig.button(f, &th, .from("save"), "Save");
             f.close();
             _ = barFace(f, &.{ "Ready", "Ln 4, Col 12" }, face, text);
             f.close();
         }
     };
     const spec = spec_zig.col(window, .{
-        spec_zig.col(body, .{base.ct.button(th, .save, .save_text)}),
+        spec_zig.col(body, .{button_zig.ct.button(th, .save, .save_text)}),
         spec_zig.styled(spec_zig.textStyled(ct.statusbar(th, .{ .status, .position }), text), face),
     });
     var h: base.Harness(App, base.ComptimeUi(P.State, spec, th), .{ .nodes = 32, .texts = 8, .customs = 1, .strings = 256, .depth = 8 }) = .{};

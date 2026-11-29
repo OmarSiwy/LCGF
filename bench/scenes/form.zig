@@ -29,16 +29,16 @@ pub fn build(f: *ui.Frame, th: *const ui.Theme) void {
         _ = f.open(id, .{ .dir = .x, .size = .{ .fill, .fit }, .gap = th.gap, .cross = .center });
         _ = f.textStyled(name, .{ .px = th.text_px, .color = th.text }, .{ .size = .{ .px(90), .fit } });
         _ = f.open(id.with(1), .{ .size = .{ .grow(1), .fit }, .pad = @splat(4), .radius = th.radius, .fill = th.control, .border = 1, .border_color = th.control_hot });
-        _ = ui.widgets.label(f, th, name);
+        _ = ui.widgets_label.label(f, th, name);
         f.close();
-        _ = ui.widgets.checkbox(f, th, id.with(2), check, "On");
-        _ = ui.widgets.slider(f, th, id.with(3), value, 0, 1);
+        _ = ui.widgets_checkbox.checkbox(f, th, id.with(2), check, "On");
+        _ = ui.widgets_slider.slider(f, th, id.with(3), value, 0, 1);
         f.close();
     }
     _ = f.open(base.with(1000), .{ .dir = .x, .gap = th.gap, .main = .end, .size = .{ .fill, .fit } });
-    _ = ui.widgets.button(f, th, base.with(1001), "Cancel");
-    _ = ui.widgets.button(f, th, base.with(1002), "Reset");
-    _ = ui.widgets.button(f, th, base.with(1003), "Save");
+    _ = ui.widgets_button.button(f, th, base.with(1001), "Cancel");
+    _ = ui.widgets_button.button(f, th, base.with(1002), "Reset");
+    _ = ui.widgets_button.button(f, th, base.with(1003), "Save");
     f.close();
     f.close();
 }

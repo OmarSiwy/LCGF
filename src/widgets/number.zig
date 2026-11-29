@@ -11,6 +11,7 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const label_zig = @import("label.zig");
 const tf = @import("textfield.zig");
 const keys = @import("keys.zig");
 const types = @import("../core/types.zig");
@@ -277,9 +278,9 @@ pub const Page = struct {
         scale: Number = .{ .value = 0.5 },
         pub fn build(app: *App, f: *Frame) void {
             _ = f.open(.from("panel"), panel);
-            _ = base.label(f, &th, "Quantity");
+            _ = label_zig.label(f, &th, "Quantity");
             _ = number(f, &th, .from("qty"), &app.qty, quantity);
-            _ = base.label(f, &th, "Scale");
+            _ = label_zig.label(f, &th, "Scale");
             _ = number(f, &th, .from("scale"), &app.scale, scale);
             f.close();
         }
@@ -291,9 +292,9 @@ pub const Page = struct {
         scale: Number = .{ .value = 0.5 },
     };
     pub const spec = spec_zig.col(panel, .{
-        base.ct.label(th, .qty_text),
+        label_zig.ct.label(th, .qty_text),
         ct.number(th, .qty, .qty, quantity),
-        base.ct.label(th, .scale_text),
+        label_zig.ct.label(th, .scale_text),
         ct.number(th, .scale, .scale, scale),
     });
     pub const Ui = base.ComptimeUi(State, spec, th);

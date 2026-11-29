@@ -26,10 +26,12 @@
 //!
 //! ## Two front ends, one widget
 //!
-//! Runtime: `button(f, th, id, "Reset")` builds the widget into a `Frame` every frame and
+//! Runtime: `widgets_button.button(f, th, id, "Reset")` builds the widget into a `Frame` every
+//! frame and
 //! returns its `Response`.
 //!
-//! Comptime: `ct.button(th, .reset, .reset_text)` is a spec node; `ComptimeUi(State, spec, th)`
+//! Comptime: `widgets_button.ct.button(th, .reset, .reset_text)` is a spec node;
+//! `ComptimeUi(State, spec, th)`
 //! carries its state in the comptime front end's own tables (`Events` for the widget enum, hit
 //! rects and pointer events, `Signals` for the state) and builds the same rows with the same
 //! look and behaviour functions. Until the comptime layout and paint lanes (ct-layout, ct-paint)
@@ -90,6 +92,10 @@ const Style = types.Style;
 const TextStyle = types.TextStyle;
 const Response = types.Response;
 const a11y = @import("../a11y/tree.zig");
+const label_zig = @import("label.zig");
+const button_zig = @import("button.zig");
+const checkbox_zig = @import("checkbox.zig");
+const slider_zig = @import("slider.zig");
 
 /// Design tokens: every colour and size a widget uses comes from here, so restyling is one
 /// value. Plain data with defaults, usable at compile time (the `ct` builders take a comptime
@@ -211,33 +217,35 @@ pub const FocusStop = struct {
 
 // ---- look: one function per part, called by both front ends -------------------------------
 
-pub fn labelText(th: *const Theme) TextStyle {
+// ponytail: kept private for ComptimeUi's built-in checkbox and slider kinds; removed
+// with those kinds.
+fn labelText(th: *const Theme) TextStyle {
     return .{ .px = th.text_px, .color = th.text };
 }
 
-pub fn buttonStyle(th: *const Theme) Style {
+fn buttonStyle(th: *const Theme) Style {
     return .{ .dir = .x, .pad = @splat(th.pad), .radius = th.radius, .main = .center, .cross = .center, .role = .button };
 }
 
 /// State selects the colour by table index.
-pub fn buttonFill(th: *const Theme, r: Response) Color {
+fn buttonFill(th: *const Theme, r: Response) Color {
     return th.controlFills()[stateIndex(r)];
 }
 
-pub fn checkboxStyle(th: *const Theme) Style {
+fn checkboxStyle(th: *const Theme) Style {
     return .{ .dir = .x, .gap = th.gap, .cross = .center, .role = .checkbox };
 }
 
-pub fn checkboxBox(th: *const Theme, value: bool) Style {
+fn checkboxBox(th: *const Theme, value: bool) Style {
     return .{ .size = .{ .px(16), .px(16) }, .radius = 3, .fill = th.marks()[@intFromBool(value)], .border = 1, .border_color = th.control_hot };
 }
 
-pub fn sliderTrack(th: *const Theme) Style {
+fn sliderTrack(th: *const Theme) Style {
     return .{ .dir = .x, .size = .{ .fill, .px(8) }, .min = .{ 40, 0 }, .radius = 4, .fill = th.control, .role = .slider };
 }
 
 /// The filled part of the track, `frac` of its width.
-pub fn sliderThumb(th: *const Theme, frac: f32) Style {
+fn sliderThumb(th: *const Theme, frac: f32) Style {
     return .{ .size = .{ .pct(frac), .fill }, .radius = 4, .fill = th.accent };
 }
 
@@ -258,91 +266,6 @@ pub fn slide(value: f32, held: bool, along: f32, lo: f32, hi: f32) f32 {
 pub fn fraction(value: f32, lo: f32, hi: f32) f32 {
     return unit((value - lo) / @max(hi - lo, 1e-6));
 }
-
-// ---- runtime front end ----------------------------------------------------------------------
-
-pub fn label(f: *Frame, th: *const Theme, str: []const u8) Node {
-    return f.text(str, labelText(th));
-}
-
-pub fn button(f: *Frame, th: *const Theme, id: Id, str: []const u8) Response {
-    const node = f.open(id, buttonStyle(th));
-    const r = f.interact(node, .button);
-    f.setFill(node, buttonFill(th, r));
-    f.setCursor(.pointer, r.hovered);
-    _ = label(f, th, str);
-    f.close();
-    return r;
-}
-
-pub fn checkbox(f: *Frame, th: *const Theme, id: Id, value: *bool, str: []const u8) Response {
-    const row = f.open(id, checkboxStyle(th));
-    const r = f.interact(row, .button);
-    value.* = toggle(value.*, r.clicked);
-    _ = f.leaf(.none, checkboxBox(th, value.*));
-    _ = label(f, th, str);
-    f.close();
-    f.tree().c.value[row.ix()] = simd.b2f(value.*);
-    return r;
-}
-
-pub fn slider(f: *Frame, th: *const Theme, id: Id, value: *f32, lo: f32, hi: f32) Response {
-    const track = f.open(id, sliderTrack(th));
-    const r = f.interact(track, .{ .hover = true, .click = true, .drag = true, .focus = true });
-    // `heldRect` is this slider's last rect exactly when `r.held` is set.
-    const rect = f.heldRect();
-    value.* = slide(value.*, r.held, (f.in.pointer[0] - rect.x0) / @max(rect.w(), 1), lo, hi);
-    _ = f.leaf(.none, sliderThumb(th, fraction(value.*, lo, hi)));
-    f.close();
-    f.tree().c.value[track.ix()] = value.*;
-    return r;
-}
-
-// ---- comptime front end ---------------------------------------------------------------------
-
-/// The reference widgets as spec nodes. Ids and bound state fields are enum literals; the
-/// state struct of `ComptimeUi` must have them, with the types noted (a compile error if not).
-/// A comptime slider's value runs 0 to 1, the range of its `Event` payload.
-pub const ct = struct {
-    /// A literal string or the value of a string field.
-    pub fn label(comptime th: Theme, comptime text: anytype) Spec {
-        _ = th;
-        var node = spec_zig.label(text);
-        node.style = .{ .role = .label };
-        return node;
-    }
-
-    /// A button named `id` showing the string field `text`; its click is its event.
-    pub fn button(comptime th: Theme, comptime id: @EnumLiteral(), comptime text: anytype) Spec {
-        var s = spec_zig.row(buttonStyle(&th), .{ct.label(th, text)});
-        s.id = @tagName(id);
-        return s;
-    }
-
-    /// A checkbox named `id` toggling the bool field `bind`, captioned by the string field `text`.
-    pub fn checkbox(comptime th: Theme, comptime id: @EnumLiteral(), comptime bind: @EnumLiteral(), comptime text: anytype) Spec {
-        var s = spec_zig.row(checkboxStyle(&th), .{ Spec{ .kind = .col }, ct.label(th, text) });
-        s.kind = .checkbox;
-        s.id = @tagName(id);
-        s.bind = @tagName(bind);
-        return s;
-    }
-
-    /// A slider named `id` setting the f32 field `bind`, 0 to 1.
-    /// A node named `id` that the host draws itself: its rect comes back as a custom command
-    /// carrying `data`.
-    pub fn custom(comptime id: @EnumLiteral(), comptime style: Style, comptime data: u64) Spec {
-        return .{ .kind = .col, .id = @tagName(id), .style = style, .custom = data };
-    }
-
-    pub fn slider(comptime th: Theme, comptime id: @EnumLiteral(), comptime bind: @EnumLiteral()) Spec {
-        var s = spec_zig.row(sliderTrack(&th), .{Spec{ .kind = .col }});
-        s.kind = .slider;
-        s.id = @tagName(id);
-        s.bind = @tagName(bind);
-        return s;
-    }
-};
 
 /// The comptime front end running the reference widgets of `spec`: state in `Signals`, input
 /// through `Events`, look and behaviour through the functions above. The caller owns the value
@@ -1498,11 +1421,11 @@ pub fn Reference(comptime th: Theme) type {
 
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.from("toolbar"), toolbar_style);
-                app.clicked = button(f, &th, .from("reset"), "Reset").clicked;
+                app.clicked = button_zig.button(f, &th, .from("reset"), "Reset").clicked;
                 app.resets += @intFromBool(app.clicked);
-                _ = checkbox(f, &th, .from("wire"), &app.wireframe, "Wireframe");
-                _ = slider(f, &th, .from("exposure"), &app.exposure, 0, 1);
-                _ = label(f, &th, "Layer 0");
+                _ = checkbox_zig.checkbox(f, &th, .from("wire"), &app.wireframe, "Wireframe");
+                _ = slider_zig.slider(f, &th, .from("exposure"), &app.exposure, 0, 1);
+                _ = label_zig.label(f, &th, "Layer 0");
                 f.close();
             }
         };
@@ -1516,10 +1439,10 @@ pub fn Reference(comptime th: Theme) type {
             layer: []const u8 = "Layer 0",
         };
         pub const spec = spec_zig.row(toolbar_style, .{
-            ct.button(th, .reset, .reset_text),
-            ct.checkbox(th, .wire, .wireframe, .wire_text),
-            ct.slider(th, .exposure, .exposure),
-            ct.label(th, .layer),
+            button_zig.ct.button(th, .reset, .reset_text),
+            checkbox_zig.ct.checkbox(th, .wire, .wireframe, .wire_text),
+            slider_zig.ct.slider(th, .exposure, .exposure, .{ .lo = 0, .hi = 1 }),
+            label_zig.ct.label(th, .layer),
         });
         pub const Ui = ComptimeUi(State, spec, th);
         /// Room for the page in the runtime front end.
@@ -1712,7 +1635,7 @@ test "Theme: other tokens restyle both front ends alike" {
         var th: Theme = .default;
         th.pad = pad;
         var f = ctx.begin(&in);
-        _ = button(&f, &th, .from("b"), "Go");
+        _ = button_zig.button(&f, &th, .from("b"), "Go");
         const out = f.end(.{});
         w.* = out.tree.rect(out.tree.find(.from("b"))).w();
     }
@@ -1864,7 +1787,7 @@ test "label: a text leaf in the theme's size and colour" {
     var ctx = try context.Context.init(&rt_buffer, Default.page_limits);
     const in: Input = .{ .viewport = .{ 400, 100 } };
     var f = ctx.begin(&in);
-    const n = label(&f, &theme, "hi");
+    const n = label_zig.label(&f, &theme, "hi");
     const out = f.end(.{});
     const k = out.tree.c.text[n.ix()];
     try testing.expectEqual(theme.text_px, out.texts.c.px[k]);
@@ -1874,7 +1797,8 @@ test "label: a text leaf in the theme's size and colour" {
 
 test "ct: spec builders give the comptime front end's widget enum, kinds and focus order" {
     try testing.expectEqual(3, Default.Ui.Events.widget_count);
-    try testing.expectEqualSlices(spec_zig.Kind, &.{ .row, .checkbox, .slider }, &Default.Ui.Events.widget_kinds);
+    const kinds = &Default.Ui.Events.widget_kinds;
+    try testing.expectEqualSlices(spec_zig.Kind, &.{ .row, .row, .row }, kinds);
     try testing.expectEqual(void, @FieldType(Default.Ui.Events.Event, "reset"));
     try testing.expectEqual(f32, @FieldType(Default.Ui.Events.Event, "exposure"));
     try testing.expectEqualSlices(Default.Ui.Events.Widget, &.{ .reset, .wire, .exposure }, Default.Ui.Events.focus_order);
@@ -1905,7 +1829,8 @@ const Knob = struct {
 
 test "Spec.widget: a custom widget's focusable, Payload and step event, end to end" {
     const knob: Spec = comptime .{ .kind = .col, .id = "knob", .style = .{ .size = .{ .px(40), .px(20) } }, .widget = Knob };
-    const page = comptime spec_zig.row(.{}, .{ knob, ct.checkbox(theme, .wire, .wire, .wire_text) });
+    const wire = comptime checkbox_zig.ct.checkbox(theme, .wire, .wire, .wire_text);
+    const page = comptime spec_zig.row(.{}, .{ knob, wire });
     const Ui = ComptimeUi(struct { wire: bool = false, wire_text: []const u8 = "Wire" }, page, theme);
     const E = Ui.Events;
     try testing.expectEqual(u32, @FieldType(E.Event, "knob"));
@@ -1941,7 +1866,6 @@ test "Spec.widget: a custom widget's focusable, Payload and step event, end to e
 
 test {
     std.testing.refAllDecls(@This());
-    std.testing.refAllDecls(ct);
 }
 
 test "multiple host draw markers keep their ids, clip and paint order" {
@@ -2073,7 +1997,6 @@ test "ComptimeUiTokens: rows read the token table when pushed; a change lays out
 
 test "dynamic widget pages compact inactive when, list and choice subtrees" {
     const th: Theme = .default;
-    const button_zig = @import("button.zig");
     const spec = comptime spec_zig.col(.{}, .{
         spec_zig.when(.show, button_zig.ct.button(th, .first, "First")),
         spec_zig.list(.count, 3, .{}, spec_zig.label("item")),
@@ -2569,8 +2492,9 @@ const deep_page = struct {
     const th: Theme = .default;
     // tidy: allow(recursion) comptime, `depth` levels deep
     fn nest(comptime depth: u32) spec_zig.Spec {
-        if (depth == 0) return ct.label(th, .a);
-        return spec_zig.col(.{}, .{ ct.label(th, .a), nest(depth - 1), ct.label(th, .a) });
+        if (depth == 0) return label_zig.ct.label(th, .a);
+        const a = label_zig.ct.label(th, .a);
+        return spec_zig.col(.{}, .{ a, nest(depth - 1), a });
     }
     const spec = nest(40);
     const Ui = ComptimeUi(State, spec, th);

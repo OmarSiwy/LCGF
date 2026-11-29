@@ -11,6 +11,10 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const checkbox_zig = @import("checkbox.zig");
+const label_zig = @import("label.zig");
+const slider_zig = @import("slider.zig");
 const types = @import("../core/types.zig");
 const Frame = @import("../runtime/frame.zig").Frame;
 const Input = @import("../core/input.zig").Input;
@@ -42,10 +46,10 @@ pub fn openFace(f: *Frame, th: *const Theme, id: Id, expanded: *bool, title: []c
     const head = f.open(id, header);
     const r = f.interact(head, .button);
     expanded.* = expand(expanded.*, r.clicked, r.focused, f.in);
-    f.setFill(head, base.buttonFill(th, r));
+    f.setFill(head, button_zig.buttonFill(th, r));
     f.setCursor(.pointer, r.hovered);
     _ = f.leaf(.none, indicatorStyle(th, expanded.*));
-    _ = base.label(f, th, title);
+    _ = label_zig.label(f, th, title);
     f.close();
     f.tree().c.value[head.ix()] = simd.b2f(expanded.*);
     const panel = f.open(.none, panelStyle(th, expanded.*));
@@ -66,7 +70,7 @@ pub fn sectionStyle(th: *const Theme) Style {
 }
 
 /// The header: a row across the section holding the indicator and the title, padded and
-/// rounded as a button. Its fill is a button's, by interaction state (`base.buttonFill`).
+/// rounded as a button. Its fill is a button's, by interaction state (`button_zig.buttonFill`).
 pub fn headerStyle(th: *const Theme) Style {
     return .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(th.pad), .gap = th.gap, .radius = th.radius, .cross = .center, .role = .button };
 }
@@ -91,9 +95,9 @@ pub const enter = keys.enter;
 pub const space = keys.space;
 
 /// The section's next expanded state: a click on its header toggles it, and so does each
-/// Enter or Space while the header has focus (WAI-ARIA APG accordion pattern).
+/// Enter, or Space on release, while the header has focus (WAI-ARIA APG accordion pattern).
 pub fn expand(expanded: bool, clicked: bool, focused: bool, in: *const Input) bool {
-    const presses = keys.activations(in) * @intFromBool(focused);
+    const presses = keys.buttonPresses(in) * @intFromBool(focused);
     return base.toggle(expanded, (@intFromBool(clicked) + presses) & 1 == 1);
 }
 
@@ -131,7 +135,7 @@ pub const ct = struct {
     /// a `<details>` and its `<summary>`); the runtime twin is `openFace`.
     pub fn sectionFace(comptime th: Theme, comptime id: @EnumLiteral(), comptime expanded: @EnumLiteral(), comptime title: anytype, comptime section_style: Style, comptime header: Style, comptime children: anytype) Spec {
         if (children.len == 0) @compileError("accordion section '" ++ @tagName(id) ++ "' has an empty panel");
-        var head = spec_zig.row(header, .{ Spec{ .kind = .col }, base.ct.label(th, title) });
+        var head = spec_zig.row(header, .{ Spec{ .kind = .col }, label_zig.ct.label(th, title) });
         head.style.dir = header.dir;
         head.id = @tagName(id);
         var s = spec_zig.col(section_style, .{ head, spec_zig.col(.{}, children) });
@@ -159,7 +163,7 @@ pub const ct = struct {
                 const open_: bool = @field(ui.signals.state, expanded);
                 const sec = t.push(parent, .none, &n.style);
                 var hs = n.children[0].style;
-                hs.fill = base.buttonFill(&th, ui.response(next.* + 1, in));
+                hs.fill = button_zig.buttonFill(&th, ui.response(next.* + 1, in));
                 hs.value = simd.b2f(open_);
                 const head = t.push(sec, .hash(id), &hs);
                 _ = t.push(head, .none, &indicatorStyle(&th, open_));
@@ -194,10 +198,10 @@ pub fn Page(comptime th: Theme) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, column);
                 _ = open(f, &th, .from("general"), &app.general, "General");
-                _ = base.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
+                _ = checkbox_zig.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
                 close(f);
                 _ = open(f, &th, .from("advanced"), &app.advanced, "Advanced");
-                _ = base.slider(f, &th, .from("level"), &app.level, 0, 1);
+                _ = slider_zig.slider(f, &th, .from("level"), &app.level, 0, 1);
                 close(f);
                 f.close();
             }
@@ -212,8 +216,8 @@ pub fn Page(comptime th: Theme) type {
             level: f32 = 0.5,
         };
         pub const spec = spec_zig.col(column, .{
-            ct.section(th, .general, .general, .general_text, .{base.ct.checkbox(th, .wire, .wire, .wire_text)}),
-            ct.section(th, .advanced, .advanced, .advanced_text, .{base.ct.slider(th, .level, .level)}),
+            ct.section(th, .general, .general, .general_text, .{checkbox_zig.ct.checkbox(th, .wire, .wire, .wire_text)}),
+            ct.section(th, .advanced, .advanced, .advanced_text, .{slider_zig.ct.slider(th, .level, .level, .{ .lo = 0, .hi = 1 })}),
         });
         pub const Ui = base.ComptimeUi(State, spec, th);
         pub const Run = base.Harness(App, Ui, .{ .nodes = 32, .texts = 8, .customs = 1, .strings = 256, .depth = 8 });
@@ -240,8 +244,8 @@ test "accordion: both front ends build every section's rows; a collapsed panel i
     const out = try h.frame(&in);
     const t = out.runtime.tree;
     // root, column, then per section: section, header, indicator, title, panel, content (the
-    // checkbox has 2 children, the slider 1)
-    try testing.expectEqual(@as(u32, 2 + 8 + 7), t.len);
+    // checkbox has 3 children (box, dash, caption), the slider 1)
+    try testing.expectEqual(@as(u32, 2 + 8 + 8), t.len);
     const general_panel = t.find(.from("general")) + 3;
     const advanced_panel = t.find(.from("advanced")) + 3;
     try testing.expect(t.rect(general_panel).h() > 0);
@@ -308,7 +312,7 @@ test "accordion: a click or Enter/Space on the focused header toggles it, in bot
     // Advanced has focus now: Enter closes it, Space opens it, a repeat does nothing.
     const presses = [_]struct { code: u8, kind: Input.Event.Kind, open: bool }{
         .{ .code = enter, .kind = .press, .open = false },
-        .{ .code = space, .kind = .press, .open = true },
+        .{ .code = space, .kind = .release, .open = true },
         .{ .code = space, .kind = .repeat, .open = true },
         .{ .code = 0x04, .kind = .press, .open = true }, // 'a'
     };
@@ -322,7 +326,7 @@ test "accordion: a click or Enter/Space on the focused header toggles it, in bot
     // General is not focused: Enter does not touch it.
     try testing.expect(h.app.general);
     // Two activations in one frame cancel out.
-    const two = [2]Input.Event{ .{ .kind = .press, .code = enter }, .{ .kind = .press, .code = space } };
+    const two = [2]Input.Event{ .{ .kind = .press, .code = enter }, .{ .kind = .release, .code = space } };
     in.events = &two;
     _ = try h.frame(&in);
     try testing.expect(h.app.advanced and h.ui.signals.state.advanced);
@@ -341,9 +345,9 @@ test "accordion: a click or Enter/Space on the focused header toggles it, in bot
 }
 
 test "expand: clicks and focused presses toggle; unfocused presses do not" {
-    const ev = [3]Input.Event{ .{ .kind = .press, .code = enter }, .{ .kind = .release, .code = enter }, .{ .kind = .press, .code = 0x2c } };
+    const ev = [3]Input.Event{ .{ .kind = .press, .code = enter }, .{ .kind = .release, .code = enter }, .{ .kind = .release, .code = 0x2c } };
     const in: Input = .{ .events = &ev };
-    try testing.expectEqual(@as(u32, 2), keys.activations(&in));
+    try testing.expectEqual(@as(u32, 2), keys.buttonPresses(&in));
     try testing.expect(expand(false, true, false, &in));
     try testing.expect(!expand(false, false, true, &in));
     try testing.expect(expand(false, true, true, &in));

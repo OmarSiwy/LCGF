@@ -35,9 +35,12 @@
 - `records.build`: tab and toolbar ids are derived from their own row, so a tab whose panel is a split no longer moves the split.
 - `list.rowAt(top, pitch, y, count)` takes the row geometry; `listFace` with its own padding or text size hits the row under the pointer; a click on an empty list selects nothing.
 - A run-time slider or number field over a reversed range clamps into it instead of panicking.
+- Every button-like part fires by one rule: Enter, or Space on release, with no modifier: popover, dialog, menu and select triggers and table headers now take the keyboard; accordion headers, toolbar items and tabs fire on Space's release, not its press; Ctrl+Enter activates nothing. `keys.buttonPresses` and `keys.linkPresses` are the rule.
+- `dialog.show` takes the page's keyboard focus while it is open and gives it back when it closes: keys no longer reach a field behind it.
 
 ### Removed
 
+- `widgets_base.label`, `button`, `checkbox` and `slider` and their `ct` forms (and `ct.custom`): the same-named functions of `widgets_label`, `widgets_button`, `widgets_checkbox` and `widgets_slider` replace them, and unlike them take the keyboard. `widgets_base`'s look helpers (`labelText`, `buttonStyle`, ...) are private; use the production modules'. `keys.activations`. The test modules exported as `lcgf.widgets_check`, `lcgf.theme_tests`, `lcgf.image_tests`, `lcgf.text_edit_tests` and `lcgf.fallback_tests`, and `theme.recipes.tests` and `extra_tests`: they are still compiled and run by `zig build test`.
 - Runtime frame finishing overloads. Replace `end(font)`, `layoutWith`, `arrangeWith` and
   `finish()` with `end`, `layout`, `arrange` and `finish` taking options (default `.{}`).
   For `endParagraphs`, `layoutParagraphs` and `finishParagraphs`, pass the font as `text`.

@@ -44,8 +44,7 @@ pub fn buttonFill(th: *const Theme, r: Response) Color {
 /// up (the WAI-ARIA APG button pattern; Space on release, as native buttons do, so holding it
 /// does not repeat).
 pub fn activated(clicked: bool, focused: bool, in: *const Input) bool {
-    const keyed = keys.keyCount(in, keys.enter, .press) + keys.keyCount(in, keys.space, .release) != 0;
-    return simd.orB(clicked, simd.andB(focused, keyed));
+    return simd.orB(clicked, simd.andB(focused, keys.buttonPresses(in) != 0));
 }
 
 // ---- runtime front end ----------------------------------------------------------------------

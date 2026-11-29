@@ -16,6 +16,9 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const checkbox_zig = @import("checkbox.zig");
+const label_zig = @import("label.zig");
 const splitter = @import("splitter.zig");
 const types = @import("../core/types.zig");
 const Frame = @import("../runtime/frame.zig").Frame;
@@ -397,7 +400,7 @@ const TestDock = struct {
         var d = open(f, th, .from("dock"), &t.st, t.panes);
         inline for (0..5) |k| if (has(t.panes, @fromBackingInt(@intCast(k)))) {
             d.pane(f, @fromBackingInt(@intCast(k)));
-            _ = base.label(f, th, @tagName(@as(Pane, @fromBackingInt(@intCast(k)))));
+            _ = label_zig.label(f, th, @tagName(@as(Pane, @fromBackingInt(@intCast(k)))));
         };
         d.close(f);
     }
@@ -494,22 +497,22 @@ const restyled = struct {
         pub fn build(app: *App, f: *Frame) void {
             var d = openFace(f, &th, .from("main"), &app.dock, panes, face);
             d.pane(f, .left);
-            _ = base.label(f, &th, "Files");
+            _ = label_zig.label(f, &th, "Files");
             d.pane(f, .centre);
-            _ = base.checkbox(f, &th, .from("on"), &app.on, "On");
+            _ = checkbox_zig.checkbox(f, &th, .from("on"), &app.on, "On");
             d.pane(f, .bottom);
-            _ = base.label(f, &th, "Log");
+            _ = label_zig.label(f, &th, "Log");
             d.pane(f, .right);
-            _ = base.label(f, &th, "Props");
+            _ = label_zig.label(f, &th, "Props");
             d.close(f);
         }
     };
     const PageState = struct { dock: State = .{}, on: bool = false, on_text: []const u8 = "On" };
     const spec = spec_zig.styled(ct.dock(th, .main, .dock, panes, .{
-        .{base.ct.label(th, "Files")},
-        .{base.ct.checkbox(th, .on, .on, .on_text)},
-        .{base.ct.label(th, "Log")},
-        .{base.ct.label(th, "Props")},
+        .{label_zig.ct.label(th, "Files")},
+        .{checkbox_zig.ct.checkbox(th, .on, .on, .on_text)},
+        .{label_zig.ct.label(th, "Log")},
+        .{label_zig.ct.label(th, "Props")},
     }), face);
     var h: base.Harness(App, base.ComptimeUi(PageState, spec, th), test_limits) = .{};
 };
@@ -561,7 +564,7 @@ test "openFace: the theme's style draws as open" {
             var d = if (k == 0) open(f, th, .from("dock"), &st[k], .{}) else openFace(f, th, .from("dock"), &st[k], .{}, rootStyle(th));
             inline for (0..5) |p| {
                 d.pane(f, @fromBackingInt(@intCast(p)));
-                _ = base.label(f, th, "pane");
+                _ = label_zig.label(f, th, "pane");
             }
             d.close(f);
         }
@@ -591,10 +594,10 @@ const nested = struct {
     const area: Style = .{ .size = .{ .fill, .fill } };
     const PageState = struct { split: f32 = 0.3, dock: State = .{}, files: []const u8 = "Files", log: []const u8 = "Log", save_text: []const u8 = "Save" };
     const spec = spec_zig.col(.{ .size = .{ .fill, .fill } }, .{
-        spec_zig.row(toolbar, .{ base.ct.button(th, .save, .save_text), interop.region(.status, status_style) }),
-        spec_zig.col(area, .{splitter.ct.splitter(th, .split_handle, .x, .split, .{base.ct.label(th, .files)}, .{ct.dock(th, .main, .dock, panes, .{
+        spec_zig.row(toolbar, .{ button_zig.ct.button(th, .save, .save_text), interop.region(.status, status_style) }),
+        spec_zig.col(area, .{splitter.ct.splitter(th, .split_handle, .x, .split, .{label_zig.ct.label(th, .files)}, .{ct.dock(th, .main, .dock, panes, .{
             .{interop.fitRegion(.parts, .{})},
-            .{base.ct.label(th, .log)},
+            .{label_zig.ct.label(th, .log)},
         })})}),
     });
 
@@ -606,7 +609,7 @@ const nested = struct {
     }
 
     fn status(f: *Frame, sel: u32) void {
-        _ = f.textf("Selected {d}", .{sel}, base.labelText(&th));
+        _ = f.textf("Selected {d}", .{sel}, label_zig.labelText(&th));
     }
 
     /// The same page at run time; the regions' places are columns of their styles, put on the
@@ -618,14 +621,14 @@ const nested = struct {
         pub fn build(app: *App, f: *Frame) void {
             _ = f.open(.none, .{ .size = .{ .fill, .fill } });
             _ = f.open(.none, toolbar);
-            _ = base.button(f, &th, .from("save"), "Save");
+            _ = button_zig.button(f, &th, .from("save"), "Save");
             _ = f.open(.from("status"), status_style);
             status(f, app.sel);
             f.close();
             f.close();
             _ = f.open(.none, area);
             splitter.open(f, &th, .from("split"), .x, &app.split);
-            _ = base.label(f, &th, "Files");
+            _ = label_zig.label(f, &th, "Files");
             splitter.handle(f, &th, .from("split"), .x, app.split);
             var d = open(f, &th, .from("main"), &app.dock, panes);
             d.pane(f, .centre);
@@ -633,7 +636,7 @@ const nested = struct {
             parts(f, &app.sel);
             f.close();
             d.pane(f, .bottom);
-            _ = base.label(f, &th, "Log");
+            _ = label_zig.label(f, &th, "Log");
             d.close(f);
             splitter.close(f);
             f.close();

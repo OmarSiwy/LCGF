@@ -15,6 +15,8 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const label_zig = @import("label.zig");
 const popover = @import("popover.zig");
 const types = @import("../core/types.zig");
 const Input = @import("../core/input.zig").Input;
@@ -104,7 +106,7 @@ pub fn Menu(comptime th: Theme, comptime name: @EnumLiteral(), comptime menu: @E
     return struct {
         /// The button that opens and closes the menu, showing the string field `text`.
         pub fn button(comptime text: anytype) Spec {
-            return base.ct.button(th, name, text);
+            return button_zig.ct.button(th, name, text);
         }
 
         /// The scrim, the list and the submenu, shown while the menu is open. Put it last in the
@@ -169,7 +171,7 @@ fn itemOf(comptime def: Def, comptime id: []const u8, comptime n: Spec) ?u8 {
 
 /// An item: a row named `menu_item` holding a label of the string field `item`.
 fn itemSpec(comptime id: []const u8, comptime item: [:0]const u8) Spec {
-    // As `base.ct.label` builds a label, from a name instead of an enum literal.
+    // As `label_zig.ct.label` builds a label, from a name instead of an enum literal.
     var s = spec_zig.row(.{}, .{Spec{ .kind = .label, .bind = item, .style = .{ .role = .label } }});
     s.id = partName(id, item);
     return s;
@@ -238,7 +240,7 @@ pub const Hits = struct {
 /// highlight in its list, wrapping, Home and End go to the ends; Right on the submenu's item
 /// opens the submenu and Left closes it; Enter, Space or a click choose the highlighted item,
 /// which closes the menu (or opens the submenu, for its item); Escape closes the submenu, else
-/// the menu. Keys are read in order; a closed menu ignores them.
+/// the menu. Keys are read in order; a menu closed at the frame's start ignores them.
 pub fn advance(comptime def: Def, st: MenuState, hits: Hits, evs: []const Input.Event) MenuState {
     const n_top: u8 = def.items.len;
     const n_sub: u8 = def.sub.len;
@@ -259,7 +261,9 @@ pub fn advance(comptime def: Def, st: MenuState, hits: Hits, evs: []const Input.
     }
     if (hits.clicked != no_item) s = choose(sub_at, s, hits.clicked);
     for (evs) |e| {
-        if (!s.open) break;
+        // A menu that opened this frame ignores the frame's keys: the Enter that opened it
+        // must not also choose the highlighted item.
+        if (!s.open or !st.open) break;
         if (e.kind != .press and e.kind != .repeat) continue;
         const k = popover.keys;
         const in_sub = s.sub;
@@ -328,14 +332,14 @@ fn expands(t: *const Tree, s: *a11y.Semantics, opener: Id, popup: Id) void {
 
 /// The trigger: a button named `name` showing `text`.
 pub fn trigger(f: *Frame, th: *const Theme, comptime name: []const u8, text: []const u8) Response {
-    return base.button(f, th, .from(name), text);
+    return button_zig.button(f, th, .from(name), text);
 }
 
 /// Builds menu `name` (items `def`, labels `texts` in the one sequence) if it is open. Call
 /// it at the root's depth, after the rest of the page, so it is drawn on top. Returns the item
 /// chosen this frame plus one, or 0 (also left in `st.chosen`).
 pub fn show(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: Def, st: *MenuState, texts: []const []const u8) u8 {
-    return showFace(f, th, name, def, st, texts, listStyle(th, .{}), base.labelText(th));
+    return showFace(f, th, name, def, st, texts, listStyle(th, .{}), label_zig.labelText(th));
 }
 
 /// `show` with the list and the submenu laid out by `face` instead of `listStyle` and the
@@ -346,7 +350,11 @@ pub fn showFace(f: *Frame, th: *const Theme, comptime name: []const u8, comptime
     // Every response is asked for before anything is built, so the state the rows show is
     // the frame's final state, as in the comptime front end.
     const inter = &f.ctx.inter;
-    var hits: Hits = .{ .toggle = inter.response(.from(name)).clicked, .outside = inter.response(.from(partName(name, "scrim"))).pressed };
+    const trig = inter.response(.from(name));
+    // Enter on a focused trigger opens the menu; once open it chooses, so it must not close it.
+    const toggle = button_zig.activated(trig.clicked, trig.focused and !st.open, f.in);
+    const scrim = inter.response(.from(partName(name, "scrim")));
+    var hits: Hits = .{ .toggle = toggle, .outside = scrim.pressed };
     inline for (0..comptime def.count()) |k| hits.add(k, inter.response(.from(partName(name, def.name(k)))));
     st.* = advance(def, st.*, hits, f.in.events);
     if (!st.open) return st.chosen;
@@ -381,7 +389,7 @@ pub const ct = struct {
     /// The button that opens menu `name`, bound to the `MenuState` field `menu`, showing
     /// `text` (a literal or a string field). Its runtime twin is `trigger`.
     pub fn button(comptime th: Theme, comptime name: @EnumLiteral(), comptime menu: @EnumLiteral(), comptime def: Def, comptime text: anytype) Spec {
-        var b = base.ct.button(th, name, text);
+        var b = button_zig.ct.button(th, name, text);
         b.bind = @tagName(menu);
         b.widget = Comptime(th, @tagName(name), @tagName(menu), def).Trigger;
         return b;
@@ -391,7 +399,7 @@ pub const ct = struct {
     /// `texts`), live while it is open (`spec.when`, `MenuState.visible`); put it last in the
     /// page's root. Its runtime twin is `show`, whose result is `MenuState.chosen`.
     pub fn list(comptime th: Theme, comptime name: @EnumLiteral(), comptime menu: @EnumLiteral(), comptime def: Def, comptime texts: []const []const u8) Spec {
-        return listFace(th, name, menu, def, texts, listStyle(&th, .{}), base.labelText(&th));
+        return listFace(th, name, menu, def, texts, listStyle(&th, .{}), label_zig.labelText(&th));
     }
 
     /// `list` with the list laid out by `face` instead of `listStyle` and the items' text in
@@ -418,6 +426,8 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime menu: 
     if (def.items.len == 0 or def.items.len >= no_item) @compileError("menu '" ++ name ++ "': 1 to 254 items");
     return struct {
         pub const Trigger = struct {
+            pub const focusable = true;
+
             pub fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8 {
                 return base.fieldError(State, "menu '" ++ name ++ "'", bound, MenuState);
             }
@@ -427,7 +437,10 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime menu: 
                 const at = ui.lastRect(row);
                 ui.keep(Trigger).* = .{ at.x0, at.y0, at.x1, at.y1 };
                 const scrim: U.Events.Widget = @field(U.Events.Widget, partName(name, "scrim"));
-                var hits: Hits = .{ .toggle = base.ctResponse(ui, row, event, in).clicked, .outside = ui.pointer.pressed == scrim };
+                const r0 = base.ctResponse(ui, row, event, in);
+                const closed = !@field(ui.signals.state, menu).open;
+                const toggle = button_zig.activated(r0.clicked, r0.focused and closed, in);
+                var hits: Hits = .{ .toggle = toggle, .outside = ui.pointer.pressed == scrim };
                 inline for (def.items, 0..) |item, k| {
                     const r: u32 = comptime @backingInt(@field(U.Events.Widget, partName(name, item)));
                     hits.add(k, base.ctResponse(ui, r, event, in));
@@ -438,7 +451,7 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime menu: 
             pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
                 const t = &ui.tables.t;
                 var st = n.style;
-                st.fill = base.buttonFill(&th, ui.response(next.*, in));
+                st.fill = button_zig.buttonFill(&th, ui.response(next.*, in));
                 const i = t.push(parent, .hash(name), &st);
                 next.* += 1;
                 ui.push(comptime spec_zig.inheritText(n.children[0], n.text_style), i, next, in);
@@ -460,7 +473,7 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime menu: 
                     const r = t.push(l, .hash(partName(name, item)), &itemStyle(&th, highlighted(def, ms, k)));
                     t.c.role[r] = @backingInt(a11y.Role.menu_item);
                     const label = t.push(r, .none, &.{ .role = .label });
-                    t.c.text[label] = tb.tx.push(label, tb.strings.add(spec_row.children[0].text.?), &(comptime panel.text_style orelse base.labelText(&th)));
+                    t.c.text[label] = tb.tx.push(label, tb.strings.add(spec_row.children[0].text.?), &(comptime panel.text_style orelse label_zig.labelText(&th)));
                     t.seal(label);
                     t.seal(r);
                 }
@@ -492,7 +505,7 @@ pub fn Example(comptime th: Theme) type {
                 _ = f.open(.none, .{});
                 _ = f.open(.none, toolbar_style);
                 _ = trigger(f, &th, "file", "File");
-                _ = base.label(f, &th, "Untitled");
+                _ = label_zig.label(f, &th, "Untitled");
                 f.close();
                 app.chosen = show(f, &th, "file", file_menu, &app.menu, &file_texts);
                 f.close();
@@ -512,7 +525,7 @@ pub fn Example(comptime th: Theme) type {
         };
         pub const M = Menu(th, .file, .menu, file_menu);
         pub const spec = spec_zig.col(.{}, .{
-            spec_zig.row(toolbar_style, .{ M.button(.file_text), base.ct.label(th, .doc) }),
+            spec_zig.row(toolbar_style, .{ M.button(.file_text), label_zig.ct.label(th, .doc) }),
             M.layer(),
         });
         pub const Ui = popover.ComptimePage(State, spec, th, M);
@@ -553,7 +566,7 @@ test "showFace: the theme's styles draw as show" {
         fn build(f: *Frame, k: u1) void {
             const th: *const Theme = &.default;
             _ = trigger(f, th, "file", "File");
-            _ = if (k == 0) show(f, th, "file", file_menu, &st[k], &file_texts) else showFace(f, th, "file", file_menu, &st[k], &file_texts, listStyle(th, .{}), base.labelText(th));
+            _ = if (k == 0) show(f, th, "file", file_menu, &st[k], &file_texts) else showFace(f, th, "file", file_menu, &st[k], &file_texts, listStyle(th, .{}), label_zig.labelText(th));
         }
     };
     try base.expectSameFace(.{ .nodes = 32, .texts = 8, .customs = 1, .strings = 128, .depth = 8 }, S.build, .{ 20, 60 });
@@ -676,7 +689,7 @@ const restyled = struct {
         break :blk s;
     };
     const trigger_face: Style = blk: {
-        var s = base.buttonStyle(&th);
+        var s = button_zig.buttonStyle(&th);
         s.pad = @splat(4);
         break :blk s;
     };

@@ -137,8 +137,6 @@ pub const widgets_card = @import("widgets/card.zig");
 pub const widgets_separator = @import("widgets/separator.zig");
 pub const theme = @import("theme/theme.zig");
 pub const theme_table = @import("theme/table.zig");
-pub const theme_tests = @import("theme/tests.zig");
-pub const widgets_check = @import("widgets/check.zig");
 pub const widgets_spacer = @import("widgets/spacer.zig");
 pub const widgets_accordion = @import("widgets/accordion.zig");
 pub const widgets_tabs = @import("widgets/tabs.zig");
@@ -177,15 +175,12 @@ pub const embed = @import("assets/embed.zig");
 pub const image_jobs = @import("assets/image_jobs.zig");
 pub const image_atlas = @import("assets/image_atlas.zig");
 pub const image_mipmaps = @import("assets/image_mipmaps.zig");
-pub const image_tests = @import("assets/image_tests.zig");
 pub const render_wgpu = @import("render/wgpu/wgpu.zig");
 pub const text_buffer = @import("text/edit/buffer.zig");
 pub const text_moves = @import("text/edit/moves.zig");
 pub const text_edit = @import("text/edit/edit.zig");
 pub const text_history = @import("text/edit/history.zig");
-pub const text_edit_tests = @import("text/edit/tests.zig");
 pub const fallback = @import("text/fallback/fallback.zig");
-pub const fallback_tests = @import("text/fallback/tests.zig");
 pub const shell_materials = @import("shell/materials.zig");
 pub const shell_iface = @import("shell/iface.zig");
 pub const shell_example = @import("shell/example.zig");
@@ -214,6 +209,11 @@ pub const shell_macos_translate = @import("shell/macos/translate.zig");
 
 test {
     std.testing.refAllDecls(@This());
+    _ = @import("widgets/check.zig");
+    _ = @import("theme/tests.zig");
+    _ = @import("assets/image_tests.zig");
+    _ = @import("text/edit/tests.zig");
+    _ = @import("text/fallback/tests.zig");
 }
 pub const i18n_catalogue = @import("i18n/catalogue.zig");
 pub const i18n_plural = @import("i18n/plural.zig");

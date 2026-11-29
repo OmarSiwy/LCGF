@@ -7,6 +7,8 @@ const std = @import("std");
 const lcgf = @import("lcgf");
 const lcgf_app = @import("lcgf_app");
 const w = lcgf.widgets_base;
+const button_zig = lcgf.widgets_button;
+const label_zig = lcgf.widgets_label;
 const canvas = lcgf.canvas;
 const Frame = lcgf.frame.Frame;
 const types = lcgf.types;
@@ -44,9 +46,9 @@ pub const App = struct {
     pub fn build(app: *App, f: *Frame, _: *const Events) void {
         const th = &app.theme;
         _ = f.open(.from("toolbar"), .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center, .fill = th.panel });
-        if (w.button(f, th, id_next, "Next day").clicked) app.nextDay();
+        if (button_zig.button(f, th, id_next, "Next day").clicked) app.nextDay();
         var buf: [32]u8 = undefined;
-        _ = w.label(f, th, std.fmt.bufPrint(&buf, "Day {d}", .{app.day}) catch "?");
+        _ = label_zig.label(f, th, std.fmt.bufPrint(&buf, "Day {d}", .{app.day}) catch "?");
         f.close();
 
         if (app.charted != app.day) app.writeCharts();
@@ -60,7 +62,8 @@ pub const App = struct {
         const th = &app.theme;
         _ = f.open(.none, .{ .size = .{ .fill, .fill }, .pad = @splat(12), .gap = 6, .fill = th.panel, .radius = th.radius });
         var buf: [32]u8 = undefined;
-        _ = w.label(f, th, std.fmt.bufPrint(&buf, "{s}: {d:.0}", .{ title, last }) catch "?");
+        const text = std.fmt.bufPrint(&buf, "{s}: {d:.0}", .{ title, last }) catch "?";
+        _ = label_zig.label(f, th, text);
         const k = @backingInt(chart);
         const size: types.Style = .{ .size = .{ .px(chart_size[0]), .px(chart_size[1]) }, .fill = bg };
         _ = f.canvas(ids[k], size, &app.shapes, .{ .ranges = &app.ranges[k] });

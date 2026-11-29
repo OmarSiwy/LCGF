@@ -22,6 +22,7 @@ const Theme = base.Theme;
 const Id = types.Id;
 const Response = types.Response;
 const Style = types.Style;
+const TextStyle = types.TextStyle;
 const Input = @import("../core/input.zig").Input;
 const simd = @import("../core/simd.zig");
 
@@ -34,18 +35,26 @@ pub fn linkStyle(th: *const Theme) Style {
     return s;
 }
 
-/// The target's fill by state: none at rest, control-hot under the pointer, held pressed.
-pub const linkFill = breadcrumb.linkFill;
+/// The target's fill by state (`base.stateIndex`): none at rest, control-hot under
+/// the pointer, control-held while pressed.
+pub fn linkFill(th: *const Theme, r: types.Response) types.Color {
+    const fills: base.StateColors = .{
+        .transparent, th.control_hot, th.control_held, th.control_held,
+    };
+    return fills[base.stateIndex(r)];
+}
 
-/// The text: the theme's size in the accent colour.
-pub const linkText = breadcrumb.linkText;
+/// The text: the theme's size in the accent colour, as links are.
+pub fn linkText(th: *const Theme) TextStyle {
+    return .{ .px = th.text_px, .color = th.accent };
+}
 
 // ---- behaviour ------------------------------------------------------------------------------
 
 /// Whether the link fires this frame: clicked, or focused and Enter went down (the WAI-ARIA
 /// APG link pattern: links take Enter, not Space).
 pub fn activated(clicked: bool, focused: bool, in: *const Input) bool {
-    return simd.orB(clicked, simd.andB(focused, keys.keyCount(in, keys.enter, .press) != 0));
+    return simd.orB(clicked, simd.andB(focused, keys.linkPresses(in) != 0));
 }
 
 // ---- runtime front end ----------------------------------------------------------------------

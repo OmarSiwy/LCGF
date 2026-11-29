@@ -20,6 +20,9 @@ const Context = lcgf.context.Context;
 const Input = lcgf.input.Input;
 const Id = lcgf.types.Id;
 const widgets = lcgf.widgets_base;
+const button_zig = lcgf.widgets_button;
+const checkbox_zig = lcgf.widgets_checkbox;
+const slider_zig = lcgf.widgets_slider;
 const Smith = std.testing.Smith;
 
 // Small limits so the overflow paths (rows, texts, strings, depth) are reached quickly.
@@ -91,9 +94,9 @@ pub fn inputStream(s: anytype) !void {
         _ = ctx.needsFrame(&in);
         var f = ctx.begin(&in);
         _ = f.open(Id.from("fuzz.row"), .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .clip = true });
-        _ = widgets.button(&f, &th, Id.from("fuzz.button"), "button");
-        _ = widgets.checkbox(&f, &th, Id.from("fuzz.check"), &flag, "check");
-        _ = widgets.slider(&f, &th, Id.from("fuzz.slider"), &level, 0, 1);
+        _ = button_zig.button(&f, &th, Id.from("fuzz.button"), "button");
+        _ = checkbox_zig.checkbox(&f, &th, Id.from("fuzz.check"), &flag, "check");
+        _ = slider_zig.slider(&f, &th, Id.from("fuzz.slider"), &level, 0, 1);
         _ = f.animate(Id.from("fuzz.spring"), level, .{});
         f.close();
         try checkFrame(f.end(.{}), in.pointer);
@@ -121,9 +124,9 @@ pub fn styleValues(s: anytype) !void {
                 4 => _ = f.custom(id, s.value(lcgf.types.Style), s.value(u64)),
                 5 => _ = f.interact(f.open(id, s.value(lcgf.types.Style)), s.value(lcgf.types.Sense)),
                 6 => _ = f.animate(id, s.value(f32), s.value(lcgf.anims.Spring)),
-                7 => _ = widgets.button(&f, &th, id, label[0..s.slice(&label)]),
-                8 => _ = widgets.checkbox(&f, &th, id, &flag, label[0..s.slice(&label)]),
-                9 => _ = widgets.slider(&f, &th, id, &level, s.value(f32), s.value(f32)),
+                7 => _ = button_zig.button(&f, &th, id, label[0..s.slice(&label)]),
+                8 => _ = checkbox_zig.checkbox(&f, &th, id, &flag, label[0..s.slice(&label)]),
+                9 => _ = slider_zig.slider(&f, &th, id, &level, s.value(f32), s.value(f32)),
                 else => unreachable,
             }
         }

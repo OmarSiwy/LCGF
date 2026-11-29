@@ -13,6 +13,8 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const label_zig = @import("label.zig");
 const popover = @import("popover.zig");
 const menu = @import("menu.zig");
 const types = @import("../core/types.zig");
@@ -213,7 +215,7 @@ fn buildItem(f: *Frame, th: *const Theme, comptime name: []const u8, comptime de
     const row = f.open(.from(partName(name, def.name(k))), menu.itemStyle(th, menu.highlighted(def, ms, k)));
     _ = f.interact(row, popover.overlay_sense);
     role(f, row, .menu_item);
-    _ = base.label(f, th, text);
+    _ = label_zig.label(f, th, text);
     f.close();
 }
 
@@ -240,10 +242,10 @@ pub fn Example(comptime th: Theme) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, page_style);
                 _ = f.open(.none, content_style);
-                _ = base.label(f, &th, "Right-click the canvas");
+                _ = label_zig.label(f, &th, "Right-click the canvas");
                 const c = f.open(.from("canvas"), canvas_style);
-                f.setFill(c, base.buttonFill(&th, f.interact(c, .button)));
-                _ = base.label(f, &th, "Canvas");
+                f.setFill(c, button_zig.buttonFill(&th, f.interact(c, .button)));
+                _ = label_zig.label(f, &th, "Canvas");
                 f.close();
                 f.close();
                 app.chosen = show(f, &th, "ctx", "canvas", edit_menu, &app.ctx, &edit_texts);
@@ -264,9 +266,9 @@ pub fn Example(comptime th: Theme) type {
         };
         pub const C = ContextMenu(th, .ctx, .canvas, .ctx, edit_menu);
         pub const spec = blk: {
-            var canvas = spec_zig.row(canvas_style, .{base.ct.label(th, .canvas_text)});
+            var canvas = spec_zig.row(canvas_style, .{label_zig.ct.label(th, .canvas_text)});
             canvas.id = "canvas";
-            break :blk spec_zig.col(page_style, .{ spec_zig.col(content_style, .{ base.ct.label(th, .hint), canvas }), C.layer() });
+            break :blk spec_zig.col(page_style, .{ spec_zig.col(content_style, .{ label_zig.ct.label(th, .hint), canvas }), C.layer() });
         };
         pub const Ui = popover.ComptimePage(State, spec, th, C);
         pub const limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 };

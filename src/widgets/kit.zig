@@ -95,6 +95,7 @@ const KitApp = struct {
     loud: bool = false,
 
     fn build(app: *KitApp, f: *Frame, kit: bool) void {
+        std.debug.assert(app.theme.text_px > 0);
         const th = &app.theme;
         _ = f.open(.from("panel"), .{ .pad = @splat(8), .gap = 4 });
         if (kit) {
@@ -131,4 +132,247 @@ test "kit: the same draw list as the widgets' own functions, text formatted in p
     try testing.expect(base.sameDraw(outs[0].draw, outs[1].draw));
     try testing.expect(std.mem.indexOf(u8, outs[0].draw.strings, "Gain 1.2") != null or std.mem.indexOf(u8, outs[0].draw.strings, "Gain 1.3") != null);
     try testing.expectEqual(comptime Id.from("save"), idOf(.save));
+}
+
+// ---- one route per widget, and every button-like part takes the keyboard ---------------------
+
+const route_limits: context.Limits = .{
+    .nodes = 128,
+    .texts = 48,
+    .customs = 1,
+    .strings = 2048,
+    .depth = 16,
+};
+const RouteBuf = [context.Context.requiredBytes(route_limits)]u8;
+
+/// Five frames of one widget `W` (its `build` returns what the test watches): rest, rest, a
+/// press on it (it takes focus), the release (a click), then `events` at the fifth frame, with
+/// the pointer left on the widget. Returns what the fifth frame's `build` returned.
+fn atKey(comptime W: type, events: []const Input.Event) !W.Seen {
+    std.debug.assert(events.len <= 4);
+    const S = struct {
+        var buf: RouteBuf align(mem.column_align) = undefined;
+    };
+    var ctx = try context.Context.init(&S.buf, route_limits);
+    var w: W = .{};
+    var in: Input = .{ .viewport = .{ 400, 300 } };
+    var seen: W.Seen = undefined;
+    for (0..5) |i| {
+        in.buttons.left = i == 2;
+        in.events = if (i == 4) events else &.{};
+        var f = ctx.begin(&in);
+        seen = w.build(&f);
+        const out = f.end(.{});
+        const rect = out.tree.rect(out.tree.find(.from("w")));
+        in.pointer = .{ (rect.x0 + rect.x1) * 0.5, (rect.y0 + rect.y1) * 0.5 };
+    }
+    return seen;
+}
+
+const route_keys = @import("keys.zig");
+const enter_down: Input.Event = .{ .kind = .press, .code = route_keys.enter };
+const space_down: Input.Event = .{ .kind = .press, .code = route_keys.space };
+const space_up: Input.Event = .{ .kind = .release, .code = route_keys.space };
+const ctrl: Input.Mods = .{ .ctrl = true };
+const ctrl_enter: Input.Event = .{ .kind = .press, .code = route_keys.enter, .mods = ctrl };
+
+test "button: the production widget fires on Enter and Space's release only" {
+    const B = struct {
+        const Seen = bool;
+        fn build(_: *@This(), f: *Frame) bool {
+            return button_zig.button(f, &Theme.default, .from("w"), "Go").clicked;
+        }
+    };
+    try testing.expect(try atKey(B, &.{enter_down}));
+    try testing.expect(try atKey(B, &.{space_up}));
+    try testing.expect(!try atKey(B, &.{space_down}));
+    try testing.expect(!try atKey(B, &.{ctrl_enter}));
+}
+
+test "checkbox: the production widget toggles on Space's release while focused" {
+    const C = struct {
+        const Seen = bool;
+        value: bool = false,
+        fn build(c: *@This(), f: *Frame) bool {
+            _ = checkbox_zig.checkbox(f, &Theme.default, .from("w"), &c.value, "On");
+            return c.value;
+        }
+    };
+    // The click on the way in turned it on.
+    try testing.expect(try atKey(C, &.{space_down}));
+    try testing.expect(!try atKey(C, &.{space_up}));
+}
+
+test "slider: the production widget takes Home while focused" {
+    const S = struct {
+        const Seen = f32;
+        value: f32 = 0,
+        fn build(s: *@This(), f: *Frame) f32 {
+            _ = slider_zig.slider(f, &Theme.default, .from("w"), &s.value, 0, 4);
+            return s.value;
+        }
+    };
+    // The press at the middle of the track set 2.
+    try testing.expectEqual(@as(f32, 2), try atKey(S, &.{space_up}));
+    const home: Input.Event = .{ .kind = .press, .code = route_keys.home };
+    try testing.expectEqual(@as(f32, 0), try atKey(S, &.{home}));
+}
+
+test "a focused popover, dialog, menu or select trigger opens on Enter, as a button fires" {
+    const wkeys = @import("keys.zig");
+    const popover = @import("popover.zig");
+    const dialog = @import("dialog.zig");
+    const menu = @import("menu.zig");
+    const select = @import("select.zig");
+    const S = struct {
+        var buf: RouteBuf align(mem.column_align) = undefined;
+        const mdef: menu.Def = .{ .items = &.{ "a", "b" } };
+        const ddef: dialog.Def = .{ .buttons = &.{"ok"} };
+    };
+    var ctx = try context.Context.init(&S.buf, route_limits);
+    const th: Theme = .default;
+    var pop = false;
+    var dst: dialog.DialogState = .{};
+    var mst: menu.MenuState = .{};
+    var sst: select.SelectState = .{};
+    var plain: u32 = 0;
+    var in: Input = .{ .viewport = .{ 600, 300 } };
+    const tab: Input.Event = .{ .kind = .press, .code = wkeys.map.tab };
+    const enter: Input.Event = .{ .kind = .press, .code = wkeys.enter };
+    const esc: Input.Event = .{ .kind = .press, .code = popover.keys.escape };
+    // Tab to each of the five in turn, Enter on each; an overlay it opens is probed that frame
+    // and closed with Escape, since an open dialog takes the keyboard from the page.
+    const Step = struct { events: []const Input.Event, probe: ?usize = null };
+    const script = [_]Step{
+        .{ .events = &.{} },
+        .{ .events = &.{tab} },
+        .{ .events = &.{enter} },
+        .{ .events = &.{tab} },
+        .{ .events = &.{enter}, .probe = 0 },
+        .{ .events = &.{esc} },
+        .{ .events = &.{tab} },
+        .{ .events = &.{enter}, .probe = 1 },
+        .{ .events = &.{esc} },
+        .{ .events = &.{tab} },
+        .{ .events = &.{enter}, .probe = 2 },
+        .{ .events = &.{esc} },
+        .{ .events = &.{tab} },
+        .{ .events = &.{enter}, .probe = 3 },
+        .{ .events = &.{esc} },
+        .{ .events = &.{} },
+    };
+    var focus_seen: [5]bool = @splat(false);
+    var opened: [4]bool = @splat(false);
+    for (script) |step| {
+        in.events = step.events;
+        var f = ctx.begin(&in);
+        _ = f.open(.from("panel"), .{ .dir = .x, .gap = 4 });
+        const r0 = button_zig.button(&f, &th, .from("plain"), "Plain");
+        plain += @intFromBool(r0.clicked);
+        const r1 = popover.trigger(&f, &th, "pop", &pop, "Pop");
+        const r2 = dialog.trigger(&f, &th, "dlg", "Dialog");
+        const r3 = menu.trigger(&f, &th, "menu", "Menu");
+        const r4 = select.button(&f, &th, "sel", S.mdef, &sst, &.{ "A", "B" });
+        for ([_]Response{ r0, r1, r2, r3, r4 }, 0..) |r, k| {
+            focus_seen[k] = focus_seen[k] or r.focused;
+        }
+        f.close();
+        if (popover.begin(&f, &th, "pop", &pop)) popover.end(&f);
+        _ = dialog.show(&f, &th, "dlg", S.ddef, &dst, "T", "M", &.{"OK"});
+        _ = menu.show(&f, &th, "menu", S.mdef, &mst, &.{ "A", "B" });
+        select.list(&f, &th, "sel", S.mdef, &sst, &.{ "A", "B" });
+        _ = f.end(.{});
+        const now = [4]bool{ pop, dst.open, mst.open, sst.menu.open };
+        if (step.probe) |k| opened[k] = now[k];
+    }
+    // Tab reaches all five, and Enter fires the plain button.
+    try testing.expectEqual([5]bool{ true, true, true, true, true }, focus_seen);
+    try testing.expectEqual(@as(u32, 1), plain);
+    try testing.expectEqual([4]bool{ true, true, true, true }, opened);
+}
+
+test "keys typed while a modal dialog.show is open do not reach the text field behind it" {
+    const wkeys = @import("keys.zig");
+    const dialog = @import("dialog.zig");
+    const S = struct {
+        var buf: RouteBuf align(mem.column_align) = undefined;
+        const ddef: dialog.Def = .{ .buttons = &.{ "cancel", "ok" } };
+    };
+    var ctx = try context.Context.init(&S.buf, route_limits);
+    const th: Theme = .default;
+    var field: textfield_zig.Text(16) = .{};
+    var dst: dialog.DialogState = .{};
+    var in: Input = .{ .viewport = .{ 400, 300 } };
+    const Step = struct {
+        left: bool = false,
+        open: bool = false,
+        text: []const u8 = "",
+        events: []const Input.Event = &.{},
+    };
+    const steps = [_]Step{
+        .{}, // rest: learn the field's rect
+        .{ .left = true }, // press on the field: it takes focus
+        .{},
+        .{ .open = true }, // the application opens the dialog
+        .{ .text = "x", .events = &.{.{ .kind = .text, .at = 0, .len = 1 }} },
+        .{ .events = &.{.{ .kind = .press, .code = wkeys.enter }} },
+        .{}, // the dialog is closed: the field has the keyboard again
+    };
+    var submitted_behind = false;
+    var result: u8 = 0;
+    for (steps, 0..) |st, i| {
+        in.buttons.left = st.left;
+        in.text = st.text;
+        in.events = st.events;
+        if (st.open) dst = .{ .open = true };
+        var f = ctx.begin(&in);
+        _ = f.open(.from("page"), .{ .pad = @splat(8) });
+        _ = textfield_zig.textfield(&f, &th, .from("name"), &field, "Name");
+        f.close();
+        const texts: []const []const u8 = &.{ "Cancel", "Delete" };
+        const got = dialog.show(&f, &th, "dlg", S.ddef, &dst, "Delete?", "Sure?", texts);
+        if (i == 5) {
+            result = got;
+            submitted_behind = field.result.submitted;
+        }
+        const out = f.end(.{});
+        if (i == 0) {
+            const r = out.tree.rect(out.tree.find(.from("name")));
+            in.pointer = .{ (r.x0 + r.x1) * 0.5, (r.y0 + r.y1) * 0.5 };
+        }
+    }
+    // The dialog took Enter (its focused button, Cancel, was chosen)...
+    try testing.expectEqual(@as(u8, 1), result);
+    // ...and the field behind it took neither the typed text nor the same Enter.
+    try testing.expectEqualStrings("", field.text());
+    try testing.expect(!submitted_behind);
+    try testing.expectEqual(@backingInt(Id.from("name")), ctx.inter.focus);
+}
+
+test "a focused table header sorts on Enter, as a click on it does" {
+    const wkeys = @import("keys.zig");
+    const table = @import("table.zig");
+    const S = struct {
+        var buf: RouteBuf align(mem.column_align) = undefined;
+    };
+    var ctx = try context.Context.init(&S.buf, route_limits);
+    const th: Theme = .default;
+    var st: table.State(2) = .{};
+    var order: [2]u32 = undefined;
+    var in: Input = .{ .viewport = .{ 400, 300 } };
+    const headers = [_][]const u8{ "Name", "Size" };
+    const cells = [_][]const u8{ "b", "2", "a", "1" };
+    var header_focused = false;
+    const tab: Input.Event = .{ .kind = .press, .code = wkeys.map.tab };
+    const enter: Input.Event = .{ .kind = .press, .code = wkeys.enter };
+    for ([_][]const Input.Event{ &.{}, &.{tab}, &.{enter}, &.{} }) |evs| {
+        in.events = evs;
+        var f = ctx.begin(&in);
+        _ = table.table(&f, &th, .from("t"), 2, &headers, &cells, &st, &order);
+        const head = ctx.inter.response(table.headerId(.from("t"), 0));
+        header_focused = header_focused or head.focused;
+        _ = f.end(.{});
+    }
+    try testing.expect(header_focused);
+    try testing.expectEqual(@as(u32, 0), st.sort);
 }

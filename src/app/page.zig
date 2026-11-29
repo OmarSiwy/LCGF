@@ -122,6 +122,7 @@ const testing = std.testing;
 /// text and a canvas, composed every frame.
 pub const TestApp = struct {
     const w = lcgf.widgets_base;
+    const checkbox_zig = lcgf.widgets_checkbox;
     const th: w.Theme = .default;
     pub const page_fill = Color.rgb(40, 40, 50);
     pub const region_fill = Color.rgb(20, 30, 20);
@@ -140,7 +141,7 @@ pub const TestApp = struct {
     };
     const spec = lcgf.spec.col(.{ .size = .{ .fill, .fill } }, .{
         lcgf.spec.row(.{ .size = .{ .fill, .px(36) }, .pad = @splat(6), .fill = page_fill }, .{
-            w.ct.checkbox(th, .grid_box, .grid, .grid_text),
+            checkbox_zig.ct.checkbox(th, .grid_box, .grid, .grid_text),
             lcgf.spec.row(icon_style, .{}),
         }),
         lcgf.ct_interop.region(.view, .{ .size = .{ .fill, .fill } }),

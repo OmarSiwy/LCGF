@@ -26,6 +26,7 @@ const signals = @import("../comptime/signals.zig");
 const flatten = @import("../comptime/flatten.zig");
 const a11y = @import("../a11y/tree.zig");
 const base = @import("base.zig");
+const label_zig = @import("label.zig");
 const list_zig = @import("list.zig");
 const Spec = spec_zig.Spec;
 const Theme = base.Theme;
@@ -156,7 +157,7 @@ pub fn vlist(f: *Frame, th: *const Theme, id: Id, options: []const []const u8, v
     for (win.first..win.first + win.len) |k| {
         const row = f.open(.none, list_zig.optionStyle(th));
         f.setFill(row, list_zig.optionFill(th, r.hovered and under == k, selected.* == k));
-        _ = base.label(f, th, options[k]);
+        _ = label_zig.label(f, th, options[k]);
         f.close();
     }
     f.close();
@@ -175,7 +176,7 @@ pub const ct = struct {
     pub fn vlist(comptime th: Theme, comptime id: @EnumLiteral(), comptime items: @EnumLiteral(), comptime selected: @EnumLiteral(), comptime scroll: @EnumLiteral(), comptime visible: u32) Spec {
         var rows: [capacity(visible)]Spec = undefined;
         for (&rows) |*o| {
-            o.* = spec_zig.row(list_zig.optionStyle(&th), .{base.ct.label(th, items)});
+            o.* = spec_zig.row(list_zig.optionStyle(&th), .{label_zig.ct.label(th, items)});
             o.bind = @tagName(scroll);
         }
         var s = spec_zig.col(list_zig.listStyle(&th), rows);
@@ -232,7 +233,7 @@ fn VListWidget(comptime items: []const u8, comptime selected: []const u8, compti
                 var o = template.style;
                 o.fill = list_zig.optionFill(th, r.hovered and under == k, sel == k);
                 const i = tb.t.push(box, .none, &o);
-                list_zig.pushLabel(tb, i, &template.children[0].style, options[k], &base.labelText(th));
+                list_zig.pushLabel(tb, i, &template.children[0].style, options[k], &label_zig.labelText(th));
                 tb.t.seal(i);
             }
             tb.t.seal(box);
@@ -268,7 +269,7 @@ pub fn Example(comptime th: Theme) type {
 
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, panel);
-                _ = base.label(f, &th, "Items");
+                _ = label_zig.label(f, &th, "Items");
                 app.clicked = vlist(f, &th, .from("items"), app.options, visible, &app.selected, &app.scroll).clicked;
                 f.close();
             }
@@ -282,7 +283,7 @@ pub fn Example(comptime th: Theme) type {
             scroll: f32 = 0,
         };
         pub const spec = spec_zig.col(panel, .{
-            base.ct.label(th, .title),
+            label_zig.ct.label(th, .title),
             ct.vlist(th, .items, .options, .selected, .scroll, visible),
         });
         pub const Ui = base.ComptimeUi(State, spec, th);

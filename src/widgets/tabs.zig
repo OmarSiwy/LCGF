@@ -12,6 +12,10 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const checkbox_zig = @import("checkbox.zig");
+const label_zig = @import("label.zig");
+const slider_zig = @import("slider.zig");
 const types = @import("../core/types.zig");
 const Frame = @import("../runtime/frame.zig").Frame;
 const Input = @import("../core/input.zig").Input;
@@ -33,7 +37,7 @@ const Tree = @import("../core/tree.zig").Tree;
 /// `titles[k]`. Input moves `selected.*` and keyboard focus first (`select`); it is clamped
 /// into range. Build the panels next, one per tab in order, then `close`.
 pub fn open(f: *Frame, th: *const Theme, ids: []const Id, selected: *u32, titles: []const []const u8) void {
-    openFace(f, th, ids, selected, titles, setStyle(th), base.labelText(th));
+    openFace(f, th, ids, selected, titles, setStyle(th), label_zig.labelText(th));
 }
 
 /// `open` with the tab set laid out by `face` instead of `setStyle(th)` and the titles drawn in
@@ -102,7 +106,7 @@ pub fn tabStyle(th: *const Theme) Style {
 /// A tab's fill: the selected tab takes the panels' colour, so it reads as the front of the
 /// stack; the others are filled as buttons, by interaction state. Picked by table index.
 pub fn tabFill(th: *const Theme, r: types.Response, selected: bool) types.Color {
-    const fills = [2]types.Color{ base.buttonFill(th, r), th.panel };
+    const fills = [2]types.Color{ button_zig.buttonFill(th, r), th.panel };
     return fills[@intFromBool(selected)];
 }
 
@@ -128,8 +132,9 @@ pub const Move = struct { selected: u32, focus: u32 };
 /// The next selection and focus of a tab set of `count` tabs (WAI-ARIA APG tabs pattern,
 /// automatic activation). A click on tab `clicked` selects it. While tab `focused` has focus,
 /// Right and Left move focus to the next and previous tab (wrapping), Home and End to the
-/// first and last, and the tab focus lands on is selected; Enter and Space select the focused
-/// tab. Key repeats move again. `clicked` and `focused` are `none` when no tab was clicked or
+/// first and last, and the tab focus lands on is selected; Enter, and Space on release, select the
+/// focused tab (`keys.buttonPresses`). Key repeats move again. `clicked` and `focused` are
+/// `none` when no tab was clicked or
 /// has focus; then keys do nothing. The selection is clamped into range.
 pub fn select(selected: u32, count: u32, clicked: u32, focused: u32, in: *const Input) Move {
     const last = count - 1;
@@ -141,9 +146,9 @@ pub fn select(selected: u32, count: u32, clicked: u32, focused: u32, in: *const 
         const k = keys.map;
         const to = if (e.code == k.right) (foc + 1) % count else if (e.code == k.left) (foc + last) % count else if (e.code == k.home) 0 else if (e.code == k.end) last else none;
         foc = simd.selU(to != none, to, foc);
-        const activate = e.kind == .press and (e.code == keys.enter or e.code == keys.space);
-        sel = simd.selU(to != none or activate, foc, sel);
+        sel = simd.selU(to != none, foc, sel);
     }
+    sel = simd.selU(keys.buttonPresses(in) != 0, foc, sel);
     return .{ .selected = sel, .focus = foc };
 }
 
@@ -189,7 +194,7 @@ pub const ct = struct {
         for (tabs_, &heads, &panels, &names) |t, *hd, *p, *name| {
             if (t.len != 3) @compileError("a tab is .{ id, title, children }");
             if (t[2].len == 0) @compileError("tab '" ++ @tagName(t[0]) ++ "' has an empty panel");
-            hd.* = spec_zig.row(tabStyle(&th), .{base.ct.label(th, t[1])});
+            hd.* = spec_zig.row(tabStyle(&th), .{label_zig.ct.label(th, t[1])});
             hd.id = @tagName(t[0]);
             name.* = @tagName(t[0]);
             p.* = spec_zig.col(panelStyle(&th, false), t[2]);
@@ -274,13 +279,13 @@ pub fn Page(comptime th: Theme) type {
                 _ = f.open(.none, column);
                 open(f, &th, &ids, &app.selected, &.{ "General", "View", "About" });
                 _ = panel(f, &th, app.selected, 0);
-                _ = base.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
+                _ = checkbox_zig.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
                 f.close();
                 _ = panel(f, &th, app.selected, 1);
-                _ = base.slider(f, &th, .from("zoom"), &app.zoom, 0, 1);
+                _ = slider_zig.slider(f, &th, .from("zoom"), &app.zoom, 0, 1);
                 f.close();
                 _ = panel(f, &th, app.selected, 2);
-                _ = base.label(f, &th, "Version 1");
+                _ = label_zig.label(f, &th, "Version 1");
                 f.close();
                 close(f);
                 f.close();
@@ -297,9 +302,9 @@ pub fn Page(comptime th: Theme) type {
             version: []const u8 = "Version 1",
         };
         pub const spec = spec_zig.col(column, .{ct.tabs(th, .selected, .{
-            .{ .general, .general_text, .{base.ct.checkbox(th, .wire, .wire, .wire_text)} },
-            .{ .view, .view_text, .{base.ct.slider(th, .zoom, .zoom)} },
-            .{ .about, .about_text, .{base.ct.label(th, .version)} },
+            .{ .general, .general_text, .{checkbox_zig.ct.checkbox(th, .wire, .wire, .wire_text)} },
+            .{ .view, .view_text, .{slider_zig.ct.slider(th, .zoom, .zoom, .{})} },
+            .{ .about, .about_text, .{label_zig.ct.label(th, .version)} },
         })});
         pub const Ui = base.ComptimeUi(State, spec, th);
         pub const Run = base.Harness(App, Ui, .{ .nodes = 48, .texts = 12, .customs = 1, .strings = 256, .depth = 8 });
@@ -320,11 +325,11 @@ const Default = Page(.default);
 var harness: Default.Run = .{};
 
 /// Tree rows of the page: root 0, column 1, set 2, list 3, tabs 4/6/8 (labels after each),
-/// panels 10, panel rows 11 (checkbox 12..14), 15 (slider 16..17), 18 (label 19).
+/// panels 10, panel rows 11 (checkbox 12..15), 16 (slider 17..18), 19 (label 20).
 const rows = struct {
     const list = 3;
     const tab = [3]u32{ 4, 6, 8 };
-    const panel = [3]u32{ 11, 15, 18 };
+    const panel = [3]u32{ 11, 16, 19 };
 };
 
 test "openFace: the theme's styles draw as open" {
@@ -334,10 +339,11 @@ test "openFace: the theme's styles draw as open" {
         var sel: [2]u32 = .{ 0, 0 };
         fn build(f: *Frame, k: u1) void {
             const th: *const Theme = &.default;
-            if (k == 0) open(f, th, &ids, &sel[k], &titles) else openFace(f, th, &ids, &sel[k], &titles, setStyle(th), base.labelText(th));
+            const text = label_zig.labelText(th);
+            if (k == 0) open(f, th, &ids, &sel[k], &titles) else openFace(f, th, &ids, &sel[k], &titles, setStyle(th), text);
             for (0..ids.len) |p| {
                 _ = panel(f, th, sel[k], @intCast(p));
-                _ = base.label(f, th, titles[p]);
+                _ = label_zig.label(f, th, titles[p]);
                 f.close();
             }
             close(f);
@@ -366,22 +372,22 @@ const restyled = struct {
             _ = f.open(.none, .{ .dir = .y, .size = .{ .px(260), .fit }, .pad = @splat(8) });
             openFace(f, &th, &P.ids, &app.selected, &.{ "General", "View", "About" }, face, text);
             _ = panel(f, &th, app.selected, 0);
-            _ = base.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
+            _ = checkbox_zig.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
             f.close();
             _ = panel(f, &th, app.selected, 1);
-            _ = base.slider(f, &th, .from("zoom"), &app.zoom, 0, 1);
+            _ = slider_zig.slider(f, &th, .from("zoom"), &app.zoom, 0, 1);
             f.close();
             _ = panel(f, &th, app.selected, 2);
-            _ = base.label(f, &th, "Version 1");
+            _ = label_zig.label(f, &th, "Version 1");
             f.close();
             close(f);
             f.close();
         }
     };
     const spec = spec_zig.col(.{ .dir = .y, .size = .{ .px(260), .fit }, .pad = @splat(8) }, .{spec_zig.styled(spec_zig.textStyled(ct.tabs(th, .selected, .{
-        .{ .general, .general_text, .{base.ct.checkbox(th, .wire, .wire, .wire_text)} },
-        .{ .view, .view_text, .{base.ct.slider(th, .zoom, .zoom)} },
-        .{ .about, .about_text, .{base.ct.label(th, .version)} },
+        .{ .general, .general_text, .{checkbox_zig.ct.checkbox(th, .wire, .wire, .wire_text)} },
+        .{ .view, .view_text, .{slider_zig.ct.slider(th, .zoom, .zoom, .{})} },
+        .{ .about, .about_text, .{label_zig.ct.label(th, .version)} },
     }), text), face)});
     var h: base.Harness(App, base.ComptimeUi(P.State, spec, th), .{ .nodes = 48, .texts = 12, .customs = 1, .strings = 256, .depth = 8 }) = .{};
 };
@@ -397,7 +403,7 @@ test "tabs: both front ends build every panel; only the selected one has height"
     const in: Input = .{ .viewport = .{ 320, 200 } };
     const out = try h.frame(&in);
     const t = out.runtime.tree;
-    try testing.expectEqual(@as(u32, 20), t.len);
+    try testing.expectEqual(@as(u32, 21), t.len);
     for (rows.tab, Default.ids) |r, id| try testing.expectEqual(r, t.find(id));
     try testing.expect(t.rect(rows.panel[0]).h() > 0);
     try testing.expectEqual(@as(f32, 0), t.rect(rows.panel[1]).h());
@@ -463,6 +469,11 @@ test "select: clicks select; arrows, Home and End move focus and selection; Ente
     try testing.expectEqual(Move{ .selected = 2, .focus = 2 }, select(0, 3, none, 1, &ev.of(&.{k.end})));
     try testing.expectEqual(Move{ .selected = 0, .focus = 0 }, select(2, 3, none, 1, &ev.of(&.{k.home})));
     try testing.expectEqual(Move{ .selected = 1, .focus = 1 }, select(0, 3, none, 1, &ev.of(&.{keys.enter})));
+    // Space selects on release, not on press.
+    const space = ev.of(&.{keys.space});
+    try testing.expectEqual(Move{ .selected = 0, .focus = 1 }, select(0, 3, none, 1, &space));
+    const released: Input = .{ .events = &.{.{ .kind = .release, .code = keys.space }} };
+    try testing.expectEqual(Move{ .selected = 1, .focus = 1 }, select(0, 3, none, 1, &released));
     try testing.expectEqual(Move{ .selected = 1, .focus = 1 }, select(0, 3, none, 0, &ev.of(&.{ k.right, k.right, k.left, k.right, k.left })));
     try testing.expectEqual(Move{ .selected = 2, .focus = none }, select(9, 3, none, none, &none_in));
 }

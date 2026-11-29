@@ -8,6 +8,8 @@ const std = @import("std");
 const lcgf = @import("lcgf");
 const lcgf_app = @import("lcgf_app");
 const w = lcgf.widgets_base;
+const button_zig = lcgf.widgets_button;
+const label_zig = lcgf.widgets_label;
 const signals = lcgf.runtime_signals;
 const Frame = lcgf.frame.Frame;
 const Id = lcgf.types.Id;
@@ -31,10 +33,11 @@ pub const App = struct {
         const sig = &f.ctx.signals;
 
         _ = f.open(.from("row"), .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(16), .gap = 8, .cross = .center, .fill = th.panel });
-        if (w.button(f, th, id_dec, "-").clicked) app.count.set(sig, app.count.get() - 1);
-        if (w.button(f, th, id_inc, "+").clicked) app.count.set(sig, app.count.get() + 1);
+        if (button_zig.button(f, th, id_dec, "-").clicked) app.count.set(sig, app.count.get() - 1);
+        if (button_zig.button(f, th, id_inc, "+").clicked) app.count.set(sig, app.count.get() + 1);
         var buf: [32]u8 = undefined;
-        _ = w.label(f, th, std.fmt.bufPrint(&buf, "Count: {d}", .{app.count.get()}) catch "?");
+        const count = std.fmt.bufPrint(&buf, "Count: {d}", .{app.count.get()}) catch "?";
+        _ = label_zig.label(f, th, count);
         f.close();
 
         // A memo: `double` runs on the first frame and once per change of its input, not
@@ -45,7 +48,7 @@ pub const App = struct {
             app.summary_builds += 1;
             _ = f.open(id_summary, .{ .size = .{ .fill, .fit }, .pad = @splat(16), .fill = th.panel });
             var buf2: [32]u8 = undefined;
-            _ = w.label(f, th, std.fmt.bufPrint(&buf2, "Doubled: {d}", .{app.doubled.get()}) catch "?");
+            _ = label_zig.label(f, th, std.fmt.bufPrint(&buf2, "Doubled: {d}", .{app.doubled.get()}) catch "?");
             f.close();
         }
     }

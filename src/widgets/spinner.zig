@@ -20,6 +20,7 @@ const flatten = @import("../comptime/flatten.zig");
 const a11y = @import("../a11y/tree.zig");
 const hit = @import("../interact/hit.zig");
 const base = @import("base.zig");
+const label_zig = @import("label.zig");
 const Spec = spec_zig.Spec;
 const Theme = base.Theme;
 const Id = types.Id;
@@ -174,7 +175,7 @@ pub fn Example(comptime th: Theme) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, panel);
                 _ = spinner(f, &th, .from("loading"), app.busy);
-                _ = base.label(f, &th, "Loading");
+                _ = label_zig.label(f, &th, "Loading");
                 f.close();
             }
         };
@@ -186,7 +187,7 @@ pub fn Example(comptime th: Theme) type {
         };
         pub const spec = spec_zig.row(panel, .{
             ct.spinner(th, .busy),
-            base.ct.label(th, .caption),
+            label_zig.ct.label(th, .caption),
         });
         pub const Ui = base.ComptimeUi(State, spec, th);
         pub const limits: context.Limits = .{ .nodes = 32, .texts = 8, .customs = 1, .strings = 256, .depth = 8 };

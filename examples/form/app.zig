@@ -9,6 +9,8 @@ const std = @import("std");
 const lcgf = @import("lcgf");
 const lcgf_app = @import("lcgf_app");
 const w = lcgf.widgets_base;
+const button_zig = lcgf.widgets_button;
+const label_zig = lcgf.widgets_label;
 const Editor = lcgf.text_edit.Editor;
 const Keyboard = lcgf.keyboard.Keyboard;
 const Frame = lcgf.frame.Frame;
@@ -69,7 +71,7 @@ pub const App = struct {
         _ = f.open(.from("form"), .{ .size = .{ .px(320), .fit }, .pad = @splat(16), .gap = 6, .fill = th.panel });
         const name_err = field(f, th, &k, id_name, "Name", &app.name, checkName);
         const age_err = field(f, th, &k, id_age, "Age", &app.age, checkAge);
-        if (w.button(f, th, id_submit, "Submit").clicked) {
+        if (button_zig.button(f, th, id_submit, "Submit").clicked) {
             app.name.touched = true;
             app.age.touched = true;
             if (name_err == null and age_err == null) {
@@ -82,20 +84,20 @@ pub const App = struct {
         }
         var buf: [64]u8 = undefined;
         const status = if (app.submitted == 0) "Not submitted" else std.fmt.bufPrint(&buf, "Saved {s}, {d}", .{ app.saved_name[0..app.saved_name_len], app.saved_age }) catch "?";
-        _ = w.label(f, th, status);
+        _ = label_zig.label(f, th, status);
         f.close();
     }
 
     /// A labelled single-line field: the keys of this frame go to its editor when it is
     /// focused, its border shows focus, and its error (if touched) sits under it.
     fn field(f: *Frame, th: *const w.Theme, k: *const Keyboard, id: Id, caption: []const u8, fd: *Field, check: fn ([]const u8) ?[]const u8) ?[]const u8 {
-        _ = w.label(f, th, caption);
+        _ = label_zig.label(f, th, caption);
         const focused = f.ctx.inter.focus == @backingInt(id);
         const box = f.open(id, .{ .size = .{ .fill, .fit }, .pad = @splat(6), .fill = th.control, .radius = th.radius, .border = 1, .border_color = if (focused) th.accent else th.control });
         _ = f.interact(box, .{ .hover = true, .click = true, .focus = true });
         f.setCursor(.text, f.ctx.inter.hot == @backingInt(id));
         if (fd.ed.update(k, id, .{}).changed) fd.touched = true;
-        _ = w.label(f, th, fd.ed.text());
+        _ = label_zig.label(f, th, fd.ed.text());
         f.close();
         const err = check(fd.ed.text());
         // Always one line, empty when there is nothing to say, so the form does not jump.

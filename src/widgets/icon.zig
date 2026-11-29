@@ -8,6 +8,8 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const label_zig = @import("label.zig");
 const types = @import("../core/types.zig");
 const Frame = @import("../runtime/frame.zig").Frame;
 const spec_zig = @import("../comptime/spec.zig");
@@ -89,11 +91,11 @@ pub fn Page(comptime th: Theme) type {
                 _ = f.open(.none, column);
                 _ = f.open(.none, line);
                 _ = icon(f, &th, small);
-                _ = base.label(f, &th, "Documents");
+                _ = label_zig.label(f, &th, "Documents");
                 f.close();
-                const b = f.open(.from("save"), base.buttonStyle(&th));
+                const b = f.open(.from("save"), button_zig.buttonStyle(&th));
                 const r = f.interact(b, .button);
-                f.setFill(b, base.buttonFill(&th, r));
+                f.setFill(b, button_zig.buttonFill(&th, r));
                 _ = icon(f, &th, large);
                 f.close();
                 app.saves += @intFromBool(r.clicked);
@@ -104,9 +106,9 @@ pub fn Page(comptime th: Theme) type {
             docs: []const u8 = "Documents",
         };
         pub const spec = spec_zig.col(column, .{
-            spec_zig.row(line, .{ ct.icon(th, small), base.ct.label(th, .docs) }),
+            spec_zig.row(line, .{ ct.icon(th, small), label_zig.ct.label(th, .docs) }),
             blk: {
-                var b = spec_zig.row(base.buttonStyle(&th), .{ct.icon(th, large)});
+                var b = spec_zig.row(button_zig.buttonStyle(&th), .{ct.icon(th, large)});
                 b.id = "save";
                 break :blk b;
             },
@@ -161,12 +163,12 @@ const restyled = struct {
         pub fn build(_: *App, f: *Frame) void {
             _ = f.open(.none, column);
             _ = iconFace(f, face);
-            _ = base.button(f, &th, .from("save"), "Save");
+            _ = button_zig.button(f, &th, .from("save"), "Save");
             f.close();
         }
     };
     const State = struct { save_text: []const u8 = "Save" };
-    const spec = spec_zig.col(column, .{ spec_zig.styled(ct.icon(th, P.small), face), base.ct.button(th, .save, .save_text) });
+    const spec = spec_zig.col(column, .{ spec_zig.styled(ct.icon(th, P.small), face), button_zig.ct.button(th, .save, .save_text) });
     var h: base.Harness(App, base.ComptimeUi(State, spec, th), .{ .nodes = 16, .texts = 4, .customs = 1, .strings = 128, .depth = 8 }) = .{};
 };
 

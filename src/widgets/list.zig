@@ -26,6 +26,7 @@ const flatten = @import("../comptime/flatten.zig");
 const a11y = @import("../a11y/tree.zig");
 const Keymap = @import("../interact/focus.zig").Keymap;
 const base = @import("base.zig");
+const label_zig = @import("label.zig");
 const Spec = spec_zig.Spec;
 const Theme = base.Theme;
 const Id = types.Id;
@@ -208,7 +209,7 @@ pub fn setStates(s: *a11y.Semantics, first_option: u32, count: u32, sel: u32) vo
 /// list has focus (a press on it gives it), the arrow keys, Home, End and type-ahead move the
 /// selection.
 pub fn list(f: *Frame, th: *const Theme, id: Id, items: []const []const u8, selected: *u32) Response {
-    return listFace(f, th, id, items, selected, listStyle(th), base.labelText(th));
+    return listFace(f, th, id, items, selected, listStyle(th), label_zig.labelText(th));
 }
 
 /// `list` with its box laid out by `face` instead of `listStyle(th)` and its options' text
@@ -245,7 +246,7 @@ pub const ct = struct {
     /// It builds itself in `base.ComptimeUi` (`Spec.widget`).
     pub fn list(comptime th: Theme, comptime id: @EnumLiteral(), comptime selected: @EnumLiteral(), comptime items: anytype) Spec {
         var opts: [items.len]Spec = undefined;
-        for (&opts, items) |*o, item| o.* = spec_zig.row(optionStyle(&th), .{base.ct.label(th, item)});
+        for (&opts, items) |*o, item| o.* = spec_zig.row(optionStyle(&th), .{label_zig.ct.label(th, item)});
         var s = spec_zig.col(listStyle(&th), opts);
         s.id = @tagName(id);
         s.bind = @tagName(selected);
@@ -343,8 +344,8 @@ pub fn widgetRow(comptime Ui: type, comptime id: []const u8) u32 {
     return @backingInt(@field(Ui.Events.Widget, id));
 }
 
-/// A text leaf as `base.label` makes it: `style` (a label's), the string, its text style `ts`
-/// (`base.labelText` for the theme's).
+/// A text leaf as `label_zig.label` makes it: `style` (a label's), the string, its text style `ts`
+/// (`label_zig.labelText` for the theme's).
 pub fn pushLabel(tb: anytype, parent: u32, style: *const Style, str: []const u8, ts: *const types.TextStyle) void {
     const i = tb.t.push(parent, .none, style);
     const span = tb.strings.add(str);
@@ -389,7 +390,7 @@ pub fn Example(comptime th: Theme) type {
 
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, panel);
-                _ = base.label(f, &th, "Fruit");
+                _ = label_zig.label(f, &th, "Fruit");
                 app.clicked = list(f, &th, .from("fruit"), &fruits, &app.selected).clicked;
                 f.close();
             }
@@ -406,7 +407,7 @@ pub fn Example(comptime th: Theme) type {
             elder: []const u8 = fruits[4],
         };
         pub const spec = spec_zig.col(panel, .{
-            base.ct.label(th, .title),
+            label_zig.ct.label(th, .title),
             ct.list(th, .fruit, .selected, .{ .apple, .banana, .cherry, .damson, .elder }),
         });
         pub const Ui = base.ComptimeUi(State, spec, th);
@@ -442,7 +443,7 @@ test "listFace: the theme's styles draw as list" {
         var sel: [2]u32 = .{ 0, 0 };
         fn build(f: *Frame, k: u1) void {
             const th = &theme;
-            _ = if (k == 0) list(f, th, .from("fruit"), &items, &sel[k]) else listFace(f, th, .from("fruit"), &items, &sel[k], listStyle(th), base.labelText(th));
+            _ = if (k == 0) list(f, th, .from("fruit"), &items, &sel[k]) else listFace(f, th, .from("fruit"), &items, &sel[k], listStyle(th), label_zig.labelText(th));
         }
     };
     try base.expectSameFace(.{ .nodes = 16, .texts = 4, .customs = 1, .strings = 64, .depth = 8 }, S.build, .{ 20, 30 });
@@ -465,13 +466,13 @@ const restyled = struct {
         selected: u32 = none,
         pub fn build(app: *App, f: *Frame) void {
             _ = f.open(.none, E.panel);
-            _ = base.label(f, &theme, "Fruit");
+            _ = label_zig.label(f, &theme, "Fruit");
             _ = listFace(f, &theme, .from("fruit"), &E.fruits, &app.selected, face, text);
             f.close();
         }
     };
     const spec = spec_zig.col(E.panel, .{
-        base.ct.label(theme, .title),
+        label_zig.ct.label(theme, .title),
         spec_zig.styled(spec_zig.textStyled(ct.list(theme, .fruit, .selected, .{ .apple, .banana, .cherry, .damson, .elder }), text), face),
     });
     var h: base.Harness(App, base.ComptimeUi(E.State, spec, theme), E.limits) = .{};
@@ -557,7 +558,7 @@ test "check: what a comptime list's state must have" {
 
 test "ct.list: one widget, a column of option rows each holding a label" {
     const spec = comptime spec_zig.col(.{}, .{
-        base.ct.label(theme, .title),
+        label_zig.ct.label(theme, .title),
         ct.list(theme, .fruit, .selected, .{ .apple, .banana, .cherry, .damson, .elder }),
     });
     const E = events.Events(spec);
@@ -640,7 +641,7 @@ test "listFace: a padded face selects the row the pointer is on" {
     for ([_]bool{ false, false, true, false }, 0..) |left, i| {
         in.buttons.left = left;
         var f = ctx.begin(&in);
-        _ = listFace(&f, &theme, .from("l"), &items, &sel, face, base.labelText(&theme));
+        _ = listFace(&f, &theme, .from("l"), &items, &sel, face, label_zig.labelText(&theme));
         const out = f.end(.{});
         if (i == 0) {
             // The first option row, two pixels above its bottom edge: still on "one".

@@ -18,6 +18,8 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const label_zig = @import("label.zig");
 const popover = @import("popover.zig");
 const types = @import("../core/types.zig");
 const Input = @import("../core/input.zig").Input;
@@ -213,7 +215,7 @@ pub const FrameBuilder = struct {
 pub fn buildButton(b: anytype, th: *const Theme, comptime name: []const u8, st: DateState, r: Response) u32 {
     var buf: [48]u8 = undefined;
     const i = b.open(.from(name), valued(buttonStyle(th, r), st));
-    b.text(valueText(&buf, st.value), base.labelText(th));
+    b.text(valueText(&buf, st.value), label_zig.labelText(th));
     b.close();
     return i;
 }
@@ -225,20 +227,20 @@ pub fn buildDialog(b: anytype, th: *const Theme, comptime name: []const u8, st: 
     b.role(b.open(.from(partName(name, "dialog")), dialogStyle(th, at)), .dialog);
     _ = b.open(.none, headerStyle(th));
     b.role(b.open(.from(partName(name, "prev")), navStyle(th, st.hover == Target.prev)), .button);
-    b.text("<", base.labelText(th));
+    b.text("<", label_zig.labelText(th));
     b.close();
     b.role(b.open(.from(partName(name, "title")), titleStyle()), .heading);
-    b.text(title(&buf, st.focus), base.labelText(th));
+    b.text(title(&buf, st.focus), label_zig.labelText(th));
     b.close();
     b.role(b.open(.from(partName(name, "next")), navStyle(th, st.hover == Target.next)), .button);
-    b.text(">", base.labelText(th));
+    b.text(">", label_zig.labelText(th));
     b.close();
     b.close();
     b.role(b.open(.from(partName(name, "grid")), gridStyle(th)), .grid);
     b.role(b.open(.none, weekStyle()), .row);
     for (weekday_texts) |w| {
         b.role(b.open(.none, cellStyle(th, .{})), .column_header);
-        b.text(w, base.labelText(th));
+        b.text(w, label_zig.labelText(th));
         b.close();
     }
     b.close();
@@ -481,8 +483,8 @@ pub fn Datepicker(comptime name: @EnumLiteral(), comptime field: @EnumLiteral())
 /// The button: a theme button filled by its response, at least 160 wide, its text at the
 /// start.
 pub fn buttonStyle(th: *const Theme, r: Response) Style {
-    var s = base.buttonStyle(th);
-    s.fill = base.buttonFill(th, r);
+    var s = button_zig.buttonStyle(th);
+    s.fill = button_zig.buttonFill(th, r);
     s.min = .{ 160, 0 };
     s.main = .start;
     return s;
@@ -555,7 +557,7 @@ pub fn focusBorders(th: *const Theme) base.OnOff {
 
 /// A day's number, by whether it is in the month shown (`dayColors`).
 pub fn dayText(th: *const Theme, in_month: bool) TextStyle {
-    var ts = base.labelText(th);
+    var ts = label_zig.labelText(th);
     ts.color = dayColors(th)[@intFromBool(in_month)];
     return ts;
 }
@@ -606,7 +608,7 @@ pub fn Example(comptime th: Theme) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, page_style);
                 _ = f.open(.none, toolbar_style);
-                _ = base.label(f, &th, "Due");
+                _ = label_zig.label(f, &th, "Due");
                 _ = button(f, &th, "due", &app.due);
                 f.close();
                 dialog(f, &th, "due", &app.due);
@@ -620,7 +622,7 @@ pub fn Example(comptime th: Theme) type {
         };
         pub const D = Datepicker(.due, .due);
         pub const spec = spec_zig.col(page_style, .{
-            spec_zig.row(toolbar_style, .{ base.ct.label(th, .caption), D.button() }),
+            spec_zig.row(toolbar_style, .{ label_zig.ct.label(th, .caption), D.button() }),
             D.layer(),
         });
         pub const Ui = base.ComptimeUi(State, spec, th);

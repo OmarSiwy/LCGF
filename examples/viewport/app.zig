@@ -15,6 +15,9 @@ const std = @import("std");
 const lcgf = @import("lcgf");
 const lcgf_app = @import("lcgf_app");
 const w = lcgf.widgets_base;
+const checkbox_zig = lcgf.widgets_checkbox;
+const label_zig = lcgf.widgets_label;
+const slider_zig = lcgf.widgets_slider;
 const simd = lcgf.simd;
 const Frame = lcgf.frame.Frame;
 const types = lcgf.types;
@@ -72,10 +75,10 @@ pub const App = struct {
         const fill: Color = if (live) .{} else sky;
         _ = app.scene.node(f, .from("scene"), .{ .float = true, .size = .{ .pct(1), .pct(1) }, .fill = fill });
         _ = f.open(id_panel, .{ .size = .{ .px(panel_w), .fill }, .pad = @splat(10), .gap = 8, .fill = th.panel });
-        _ = w.label(f, &th, "Light");
-        _ = w.slider(f, &th, id_light, &app.light, 0, 2 * std.math.pi);
-        _ = w.checkbox(f, &th, id_wire, &app.bands, "Bands");
-        if (!live) _ = w.label(f, &th, "No GPU: the sphere is shaded on the CPU.");
+        _ = label_zig.label(f, &th, "Light");
+        _ = slider_zig.slider(f, &th, id_light, &app.light, 0, 2 * std.math.pi);
+        _ = checkbox_zig.checkbox(f, &th, id_wire, &app.bands, "Bands");
+        if (!live) _ = label_zig.label(f, &th, "No GPU: the sphere is shaded on the CPU.");
         f.close();
         _ = f.open(id_viewport, .{ .size = .{ .fill, .fill }, .main = .center, .cross = .center });
         if (!live) {

@@ -20,6 +20,7 @@ const signals = @import("../comptime/signals.zig");
 const flatten = @import("../comptime/flatten.zig");
 const a11y = @import("../a11y/tree.zig");
 const base = @import("base.zig");
+const label_zig = @import("label.zig");
 const list_zig = @import("list.zig");
 const Spec = spec_zig.Spec;
 const Theme = base.Theme;
@@ -216,7 +217,7 @@ pub fn setStates(s: *a11y.Semantics, box: u32, depths: []const u8, st: anytype, 
 
 /// A tree view of `n` items, `labels` and `depths` in depth-first order, with `st` its state.
 pub fn tree(f: *Frame, th: *const Theme, id: Id, comptime n: usize, labels: []const []const u8, depths: []const u8, st: *State(n)) Response {
-    return treeFace(f, th, id, n, labels, depths, st, treeStyle(th), base.labelText(th));
+    return treeFace(f, th, id, n, labels, depths, st, treeStyle(th), label_zig.labelText(th));
 }
 
 /// `tree` with its box laid out by `face` instead of `treeStyle(th)` and its items' text drawn
@@ -257,7 +258,7 @@ pub const ct = struct {
     pub fn tree(comptime th: Theme, comptime id: @EnumLiteral(), comptime state: @EnumLiteral(), comptime labels: @EnumLiteral(), comptime depths: @EnumLiteral(), comptime n: u32) Spec {
         var rows: [n]Spec = undefined;
         for (&rows) |*r| {
-            r.* = spec_zig.row(.{}, .{ Spec{ .kind = .col }, base.ct.label(th, labels) });
+            r.* = spec_zig.row(.{}, .{ Spec{ .kind = .col }, label_zig.ct.label(th, labels) });
             r.bind = @tagName(depths);
         }
         var s = spec_zig.col(treeStyle(&th), rows);
@@ -311,7 +312,7 @@ fn TreeWidget(comptime state: []const u8, comptime labels: []const u8, comptime 
                 o.fill = list_zig.optionFill(th, r.hovered and under == k, st.selected == item);
                 const i = tb.t.push(box, .none, &o);
                 _ = tb.t.push(i, .none, &markStyle(th, hasChildren(ds, item), st.expanded[item]));
-                list_zig.pushLabel(tb, i, &.{ .role = .label }, ls[item], &(comptime n.text_style orelse base.labelText(th)));
+                list_zig.pushLabel(tb, i, &.{ .role = .label }, ls[item], &(comptime n.text_style orelse label_zig.labelText(th)));
                 tb.t.seal(i);
             }
             tb.t.seal(box);
@@ -340,7 +341,7 @@ pub fn Example(comptime th: Theme) type {
 
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, panel);
-                _ = base.label(f, &th, "Project");
+                _ = label_zig.label(f, &th, "Project");
                 app.clicked = tree(f, &th, .from("outline"), 8, &outline_labels, &outline_depths, &app.outline).clicked;
                 f.close();
             }
@@ -354,7 +355,7 @@ pub fn Example(comptime th: Theme) type {
             outline: State(8) = outline_start,
         };
         pub const spec = spec_zig.col(panel, .{
-            base.ct.label(th, .title),
+            label_zig.ct.label(th, .title),
             ct.tree(th, .outline, .outline, .labels, .depths, 8),
         });
         pub const Ui = base.ComptimeUi(PageState, spec, th);
@@ -392,7 +393,7 @@ test "treeFace: the theme's styles draw as tree" {
         fn build(f: *Frame, k: u1) void {
             const th = &theme;
             const id: Id = .from("outline");
-            _ = if (k == 0) tree(f, th, id, 8, &outline_labels, &outline_depths, &st[k]) else treeFace(f, th, id, 8, &outline_labels, &outline_depths, &st[k], treeStyle(th), base.labelText(th));
+            _ = if (k == 0) tree(f, th, id, 8, &outline_labels, &outline_depths, &st[k]) else treeFace(f, th, id, 8, &outline_labels, &outline_depths, &st[k], treeStyle(th), label_zig.labelText(th));
         }
     };
     try base.expectSameFace(.{ .nodes = 32, .texts = 8, .customs = 1, .strings = 128, .depth = 8 }, S.build, .{ 20, 30 });
@@ -414,13 +415,13 @@ const restyled = struct {
         outline: State(8) = outline_start,
         pub fn build(app: *App, f: *Frame) void {
             _ = f.open(.none, E.panel);
-            _ = base.label(f, &theme, "Project");
+            _ = label_zig.label(f, &theme, "Project");
             _ = treeFace(f, &theme, .from("outline"), 8, &outline_labels, &outline_depths, &app.outline, face, text);
             f.close();
         }
     };
     const spec = spec_zig.col(E.panel, .{
-        base.ct.label(theme, .title),
+        label_zig.ct.label(theme, .title),
         spec_zig.styled(spec_zig.textStyled(ct.tree(theme, .outline, .outline, .labels, .depths, 8), text), face),
     });
     var h: base.Harness(App, base.ComptimeUi(E.PageState, spec, theme), E.limits) = .{};

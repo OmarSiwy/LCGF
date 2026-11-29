@@ -55,6 +55,10 @@ The UI is a function of your state. Containers are `open` ... `close`; ids are h
 const Frame = lcgf.frame.Frame;
 const Id = lcgf.types.Id;
 const w = lcgf.widgets_base;
+const button_zig = lcgf.widgets_button;
+const checkbox_zig = lcgf.widgets_checkbox;
+const label_zig = lcgf.widgets_label;
+const slider_zig = lcgf.widgets_slider;
 
 const App = struct {
     theme: w.Theme = .default,
@@ -67,9 +71,9 @@ const App = struct {
     fn build(app: *App, f: *Frame) void {
         const th = &app.theme;
         _ = f.open(.from("toolbar"), .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .fill = th.panel });
-        if (w.button(f, th, .from("reset"), "Reset").clicked) app.resets += 1;
-        _ = w.checkbox(f, th, .from("wire"), &app.wireframe, "Wireframe");
-        _ = w.slider(f, th, .from("exposure"), &app.exposure, 0, 4);
+        if (button_zig.button(f, th, .from("reset"), "Reset").clicked) app.resets += 1;
+        _ = checkbox_zig.checkbox(f, th, .from("wire"), &app.wireframe, "Wireframe");
+        _ = slider_zig.slider(f, th, .from("exposure"), &app.exposure, 0, 4);
         f.close();
 
         _ = f.open(.from("body"), .{ .dir = .x, .size = .{ .fill, .fill } });
@@ -79,7 +83,7 @@ const App = struct {
             _ = f.open(.from("sidebar"), .{ .size = .{ .px(160), .fill }, .pad = @splat(8), .gap = 4 });
             var name: [24]u8 = undefined;
             for (0..app.layers.get()) |i| {
-                _ = w.label(f, th, std.fmt.bufPrint(&name, "Layer {d}", .{i}) catch "?");
+                _ = label_zig.label(f, th, std.fmt.bufPrint(&name, "Layer {d}", .{i}) catch "?");
             }
             f.close();
         }

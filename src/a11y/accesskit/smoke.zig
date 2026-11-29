@@ -85,11 +85,11 @@ pub fn main(init: std.process.Init) !void {
             var f = ctx.begin(&ev.in);
             a11y.apply(&ctx.inter, acts_buf[0..n]);
             app.build(&f, &ev);
-            const caption = lcgf.widgets_base.label(&f, &app.theme, "Title");
+            const caption = lcgf.widgets_label.label(&f, &app.theme, "Title");
             _ = tf.textfield(&f, &app.theme, id_title, &title, "Document title");
-            const find_caption = lcgf.widgets_base.label(&f, &app.theme, "Find");
+            const find_caption = lcgf.widgets_label.label(&f, &app.theme, "Find");
             _ = search.search(&f, &app.theme, id_find, &find, "Search");
-            const notes_caption = lcgf.widgets_base.label(&f, &app.theme, "Notes");
+            const notes_caption = lcgf.widgets_label.label(&f, &app.theme, "Notes");
             _ = textarea.textarea(&f, &app.theme, id_notes, &notes, 3, "");
             const out = f.end(.{});
             app.semantics(out.tree, &host.s, &ctx.strings[ctx.cur]);

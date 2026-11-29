@@ -13,6 +13,7 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const label_zig = @import("label.zig");
 const popover = @import("popover.zig");
 const menu = @import("menu.zig");
 const types = @import("../core/types.zig");
@@ -176,7 +177,7 @@ fn listCount(comptime def: BarDef) usize {
 
 /// A row named `id` holding a label of the string field `field`.
 fn textRow(comptime id: [:0]const u8, comptime field: [:0]const u8) Spec {
-    // As `base.ct.label` builds a label, from a name instead of an enum literal.
+    // As `label_zig.ct.label` builds a label, from a name instead of an enum literal.
     var s = spec_zig.row(.{}, .{Spec{ .kind = .label, .bind = field, .style = .{ .role = .label } }});
     s.id = id;
     return s;
@@ -309,7 +310,7 @@ pub fn semantics(t: *const Tree, s: *a11y.Semantics, comptime name: []const u8, 
 
 /// The bar named `name`, in the page's flow, showing `texts` (one per button).
 pub fn bar(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: BarDef, st: *BarState, texts: []const []const u8) void {
-    barFace(f, th, name, def, st, texts, barStyle(th), base.labelText(th));
+    barFace(f, th, name, def, st, texts, barStyle(th), label_zig.labelText(th));
 }
 
 /// `bar` laid out by `face` instead of `barStyle(th)`, its buttons' text drawn in `text`; the
@@ -347,7 +348,7 @@ pub fn barFace(f: *Frame, th: *const Theme, comptime name: []const u8, comptime 
 /// menu.zig's one sequence. Call it at the root's depth, after the rest of the page, so the
 /// list is drawn on top.
 pub fn menus(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def: BarDef, st: *const BarState, texts: []const []const []const u8) void {
-    menusFace(f, th, name, def, st, texts, menu.listStyle(th, .{}), base.labelText(th));
+    menusFace(f, th, name, def, st, texts, menu.listStyle(th, .{}), label_zig.labelText(th));
 }
 
 /// `menus` with the lists laid out by `face` instead of `menu.listStyle` and the items' text
@@ -410,7 +411,7 @@ pub const ct = struct {
     /// menu), floating below its button; put it last in the page's root. Menus without a
     /// submenu. Its runtime twin is `menus`.
     pub fn menus(comptime th: Theme, comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime def: BarDef, comptime items: []const []const []const u8) Spec {
-        return ct.menusFace(th, name, field, def, items, menu.listStyle(&th, .{}), base.labelText(&th));
+        return ct.menusFace(th, name, field, def, items, menu.listStyle(&th, .{}), label_zig.labelText(&th));
     }
 
     /// `menus` with the lists laid out by `face` instead of `menu.listStyle` and the items'
@@ -506,7 +507,7 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime field:
                         const r = t.push(l, .hash(partName(mid, item)), &menu.itemStyle(&th, menu.highlighted(m, bs.menu, k)));
                         t.c.role[r] = @backingInt(a11y.Role.menu_item);
                         const label = t.push(r, .none, &.{ .role = .label });
-                        t.c.text[label] = tb.tx.push(label, tb.strings.add(row_spec.children[0].text.?), &(comptime panel.text_style orelse base.labelText(&th)));
+                        t.c.text[label] = tb.tx.push(label, tb.strings.add(row_spec.children[0].text.?), &(comptime panel.text_style orelse label_zig.labelText(&th)));
                         t.seal(label);
                         t.seal(r);
                     }
@@ -539,7 +540,7 @@ pub fn Example(comptime th: Theme) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, page_style);
                 bar(f, &th, "main", bar_def, &app.bar, &bar_texts);
-                _ = base.label(f, &th, "Ready");
+                _ = label_zig.label(f, &th, "Ready");
                 menus(f, &th, "main", bar_def, &app.bar, &item_texts);
                 f.close();
             }
@@ -560,7 +561,7 @@ pub fn Example(comptime th: Theme) type {
             redo: []const u8 = "Redo",
         };
         pub const B = MenuBar(th, .main, .bar, bar_def);
-        pub const spec = spec_zig.col(page_style, .{ B.row(), base.ct.label(th, .status), B.layer() });
+        pub const spec = spec_zig.col(page_style, .{ B.row(), label_zig.ct.label(th, .status), B.layer() });
         pub const Ui = popover.ComptimePage(State, spec, th, B);
         pub const limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 };
         pub const Run = base.Harness(App, Ui, limits);
@@ -609,8 +610,8 @@ test "barFace, menusFace: the theme's styles draw as bar and menus" {
         fn build(f: *Frame, k: u1) void {
             const th: *const Theme = &.default;
             _ = f.open(.none, .{});
-            if (k == 0) bar(f, th, "main", bar_def, &st[k], &bar_texts) else barFace(f, th, "main", bar_def, &st[k], &bar_texts, barStyle(th), base.labelText(th));
-            if (k == 0) menus(f, th, "main", bar_def, &st[k], &item_texts) else menusFace(f, th, "main", bar_def, &st[k], &item_texts, menu.listStyle(th, .{}), base.labelText(th));
+            if (k == 0) bar(f, th, "main", bar_def, &st[k], &bar_texts) else barFace(f, th, "main", bar_def, &st[k], &bar_texts, barStyle(th), label_zig.labelText(th));
+            if (k == 0) menus(f, th, "main", bar_def, &st[k], &item_texts) else menusFace(f, th, "main", bar_def, &st[k], &item_texts, menu.listStyle(th, .{}), label_zig.labelText(th));
             f.close();
         }
     };

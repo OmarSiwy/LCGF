@@ -10,6 +10,9 @@ const Scene = @import("scenes.zig").Scene;
 const records = ui.records;
 const s = ui.spec;
 const w = ui.widgets;
+const button_zig = ui.widgets_button;
+const checkbox_zig = ui.widgets_checkbox;
+const slider_zig = ui.widgets_slider;
 
 pub const scene: Scene = .{ .name = "data", .frames = 3000, .input = input, .build = build };
 pub const idle: Scene = .{ .name = "data-idle", .frames = 3000, .input = still, .build = build, .idle = true };
@@ -49,9 +52,9 @@ const Host = struct {
 const page = s.col(.{ .size = .{ .fill, .fill } }, .{
     ui.ct_interop.region(.editor, .{ .size = .{ .fill, .fill } }),
     s.row(.{ .float = true, .size = .{ .fit, .fit }, .pad = @splat(4), .gap = 6, .cross = .center, .fill = th_default.panel }, .{
-        w.ct.button(th_default, .run, .run_text),
-        w.ct.checkbox(th_default, .live_box, .live, .live_text),
-        w.ct.slider(th_default, .level, .level),
+        button_zig.ct.button(th_default, .run, .run_text),
+        checkbox_zig.ct.checkbox(th_default, .live_box, .live, .live_text),
+        slider_zig.ct.slider(th_default, .level, .level, .{ .lo = 0, .hi = 1 }),
     }),
 });
 var host: w.ComptimeUi(Host, page, th_default) = .{};

@@ -14,6 +14,7 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const label_zig = @import("label.zig");
 const keys = @import("keys.zig");
 const types = @import("../core/types.zig");
 const spec_zig = @import("../comptime/spec.zig");
@@ -163,7 +164,8 @@ pub fn Comptime(comptime name: [:0]const u8, comptime bind: []const u8, comptime
         pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
             _ = in;
             const t = &ui.tables.t;
-            const value: f32 = @field(ui.signals.state, bind);
+            // The displayed value: the spring's, when the page declares one for the field.
+            const value = ui.animated(@TypeOf(ui.*).field(bind));
             var s = n.style;
             s.value = value;
             next.* += 2; // the track and its filled part
@@ -211,9 +213,9 @@ pub const Page = struct {
         gain: f32 = 0,
         pub fn build(app: *App, f: *Frame) void {
             _ = f.open(.from("panel"), panel);
-            _ = base.label(f, &th, "Volume");
+            _ = label_zig.label(f, &th, "Volume");
             _ = slider(f, &th, .from("volume"), &app.volume, 0, 100);
-            _ = base.label(f, &th, "Gain");
+            _ = label_zig.label(f, &th, "Gain");
             _ = slider(f, &th, .from("gain"), &app.gain, -12, 12);
             f.close();
         }
@@ -225,9 +227,9 @@ pub const Page = struct {
         gain: f32 = 0,
     };
     pub const spec = spec_zig.col(panel, .{
-        base.ct.label(th, .volume_text),
+        label_zig.ct.label(th, .volume_text),
         ct.slider(th, .volume, .volume, .{ .hi = 100 }),
-        base.ct.label(th, .gain_text),
+        label_zig.ct.label(th, .gain_text),
         ct.slider(th, .gain, .gain, .{ .lo = -12, .hi = 12 }),
     });
     pub const Ui = base.ComptimeUi(State, spec, th);

@@ -13,6 +13,9 @@ const std = @import("std");
 const lcgf = @import("lcgf");
 const lcgf_app = @import("lcgf_app");
 const w = lcgf.widgets_base;
+const button_zig = lcgf.widgets_button;
+const label_zig = lcgf.widgets_label;
+const slider_zig = lcgf.widgets_slider;
 const sw = lcgf.render_sw;
 const context = lcgf.context;
 const Frame = lcgf.frame.Frame;
@@ -46,10 +49,11 @@ const Greeting = struct {
         const th = &greeting.theme;
         _ = f.open(.from("center"), .{ .size = .{ .fill, .fill }, .main = .center, .cross = .center });
         _ = f.open(panel_id, .{ .pad = @splat(16), .gap = 8, .cross = .center, .fill = th.panel, .radius = th.radius });
-        _ = w.label(f, th, "Hello, window");
-        if (w.button(f, th, .from("wave"), "Wave").clicked) greeting.waves += 1;
+        _ = label_zig.label(f, th, "Hello, window");
+        if (button_zig.button(f, th, .from("wave"), "Wave").clicked) greeting.waves += 1;
         var buf: [32]u8 = undefined;
-        _ = w.label(f, th, std.fmt.bufPrint(&buf, "Waved {d} times", .{greeting.waves}) catch "?");
+        const waved = std.fmt.bufPrint(&buf, "Waved {d} times", .{greeting.waves}) catch "?";
+        _ = label_zig.label(f, th, waved);
         f.close();
         f.close();
     }
@@ -93,7 +97,7 @@ pub const App = struct {
         // The outer UI: a slider for the tilt, and the card showing the texture.
         const th = &app.theme;
         _ = f.open(.from("page"), .{ .size = .{ .fill, .fill }, .pad = @splat(16), .gap = 16, .cross = .center });
-        _ = w.slider(f, th, id_tilt, &app.tilt, -0.6, 0.6);
+        _ = slider_zig.slider(f, th, id_tilt, &app.tilt, -0.6, 0.6);
         const c = @cos(app.tilt);
         const s = @sin(app.tilt);
         _ = f.leaf(id_card, .{ .size = .{ .px(tex_w), .px(tex_h) }, .fill = .white, .texture = screen_texture, .uv = .{ 0, 0, @as(f32, tex_w) / @as(f32, @floatFromInt(app.tex.stride)), 1 }, .transform = .{ c, s, -s, c, 0, 0 } });

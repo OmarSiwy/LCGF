@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const label_zig = @import("label.zig");
 const tf = @import("textfield.zig");
 const keys = @import("keys.zig");
 const types = @import("../core/types.zig");
@@ -261,7 +262,7 @@ pub const Page = struct {
         searches: u32 = 0,
         pub fn build(app: *App, f: *Frame) void {
             _ = f.open(.from("panel"), panel);
-            _ = base.label(f, &th, "Find");
+            _ = label_zig.label(f, &th, "Find");
             _ = search(f, &th, .from("find"), &app.find, "Search");
             app.searches += @intFromBool(app.find.result.submitted);
             f.close();
@@ -273,7 +274,7 @@ pub const Page = struct {
         find_hint: []const u8 = "Search",
     };
     pub const spec = spec_zig.col(panel, .{
-        base.ct.label(th, .find_text),
+        label_zig.ct.label(th, .find_text),
         ct.search(th, .find, .find, .find_hint),
     });
     pub const Ui = base.ComptimeUi(State, spec, th);

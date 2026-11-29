@@ -8,6 +8,9 @@ const types = @import("../core/types.zig");
 const simd = @import("../core/simd.zig");
 const theme = @import("../theme/theme.zig");
 const base = @import("../widgets/base.zig");
+const button_zig = @import("../widgets/button.zig");
+const checkbox_zig = @import("../widgets/checkbox.zig");
+const label_zig = @import("../widgets/label.zig");
 const Color = types.Color;
 const Tokens = theme.Tokens;
 const Focus = @import("../interact/focus.zig").Focus;
@@ -333,9 +336,9 @@ test "lint: roleless widgets, unnamed buttons and nested widgets are found by ro
     // A button with an icon only, and a checkbox inside a button.
     const th: base.Theme = .default;
     const page = comptime blk: {
-        var icon = spec_zig.row(base.buttonStyle(&th), .{Spec{ .kind = .col }});
+        var icon = spec_zig.row(button_zig.buttonStyle(&th), .{Spec{ .kind = .col }});
         icon.id = "close";
-        var outer = spec_zig.row(base.buttonStyle(&th), .{ base.ct.label(th, .text), base.ct.checkbox(th, .inner, .on, .text) });
+        var outer = spec_zig.row(button_zig.buttonStyle(&th), .{ label_zig.ct.label(th, .text), checkbox_zig.ct.checkbox(th, .inner, .on, .text) });
         outer.id = "outer";
         break :blk spec_zig.col(.{}, .{ icon, outer });
     };

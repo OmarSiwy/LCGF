@@ -21,6 +21,8 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const label_zig = @import("label.zig");
 const types = @import("../core/types.zig");
 const simd = @import("../core/simd.zig");
 const mem = @import("../core/mem.zig");
@@ -105,7 +107,7 @@ pub fn Popover(comptime th: Theme, comptime name: @EnumLiteral(), comptime open:
 
         /// The button that opens and closes the popover, showing the string field `text`.
         pub fn button(comptime text: anytype) Spec {
-            return base.ct.button(th, name, text);
+            return button_zig.ct.button(th, name, text);
         }
 
         /// The scrim and the panel holding `children`, shown while the popover is open. Put it
@@ -179,7 +181,7 @@ pub fn anchored(face: Style, placed: Style) Style {
 /// (a button) filled by its state, anything else as specified.
 pub fn plainPart(comptime th: Theme, comptime n: Spec, r: Response) Part {
     var s = n.style;
-    if (n.kind != .label and n.id != null) s.fill = base.buttonFill(&th, r);
+    if (n.kind != .label and n.id != null) s.fill = button_zig.buttonFill(&th, r);
     return .{ .style = s };
 }
 
@@ -242,7 +244,7 @@ pub fn isWidget(w: anytype, comptime name: []const u8) bool {
 
 /// The trigger: a button named `name` showing `text`. A click toggles `open`.
 pub fn trigger(f: *Frame, th: *const Theme, comptime name: []const u8, open: *bool, text: []const u8) Response {
-    const r = base.button(f, th, .from(name), text);
+    const r = button_zig.button(f, th, .from(name), text);
     open.* = toggle(open.*, r.clicked);
     return r;
 }
@@ -502,7 +504,7 @@ pub fn ComptimePage(comptime State: type, comptime spec: Spec, comptime th: Them
             switch (n.kind) {
                 .label => {
                     const span = tb.strings.add(p.content orelse spec_zig.labelBytes(n, &ui.signals.state));
-                    const text_style = p.text orelse n.text_style orelse base.labelText(&th);
+                    const text_style = p.text orelse n.text_style orelse label_zig.labelText(&th);
                     tb.t.c.text[i] = tb.tx.push(i, span, &text_style);
                 },
                 .row, .col => inline for (n.children) |c| ui.push(c, i, next, v),
@@ -554,7 +556,7 @@ pub const ct = struct {
     /// The button that opens and closes popover `name`, bound to the bool field `open`,
     /// showing `text` (a literal or a string field). Its runtime twin is `trigger`.
     pub fn button(comptime th: Theme, comptime name: @EnumLiteral(), comptime open: @EnumLiteral(), comptime text: anytype) Spec {
-        var b = base.ct.button(th, name, text);
+        var b = button_zig.ct.button(th, name, text);
         b.bind = @tagName(open);
         b.widget = Comptime(th, @tagName(name), @tagName(open)).Trigger;
         return b;
@@ -583,6 +585,8 @@ pub const ct = struct {
 pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime open: []const u8) type {
     return struct {
         pub const Trigger = struct {
+            pub const focusable = true;
+
             pub fn bindError(comptime State: type, comptime bound: []const u8) ?[]const u8 {
                 return base.fieldError(State, "popover '" ++ name ++ "'", bound, bool);
             }
@@ -592,14 +596,15 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime open: 
                 const at = ui.lastRect(row);
                 ui.keep(Trigger).* = .{ at.x0, at.y0, at.x1, at.y1 };
                 const scrim: U.Events.Widget = @field(U.Events.Widget, partName(name, "scrim"));
-                const toggled = toggle(@field(ui.signals.state, open), base.ctResponse(ui, row, event, in).clicked);
+                const r = base.ctResponse(ui, row, event, in);
+                const toggled = toggle(@field(ui.signals.state, open), button_zig.activated(r.clicked, r.focused, in));
                 ui.signals.set(comptime U.field(open), dismiss(toggled, ui.pointer.pressed == scrim, keyPressed(in, keys.escape)));
             }
 
             pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
                 const t = &ui.tables.t;
                 var st = n.style;
-                st.fill = base.buttonFill(&th, ui.response(next.*, in));
+                st.fill = button_zig.buttonFill(&th, ui.response(next.*, in));
                 const i = t.push(parent, .hash(name), &st);
                 next.* += 1;
                 ui.push(comptime spec_zig.inheritText(n.children[0], n.text_style), i, next, in);
@@ -641,11 +646,11 @@ pub fn Example(comptime th: Theme) type {
                 _ = f.open(.none, .{});
                 _ = f.open(.none, toolbar_style);
                 _ = trigger(f, &th, "details", &app.open, "Details");
-                _ = base.label(f, &th, "Layer 0");
+                _ = label_zig.label(f, &th, "Layer 0");
                 f.close();
                 if (begin(f, &th, "details", &app.open)) {
-                    _ = base.label(f, &th, "Exposure 0.25");
-                    _ = base.label(f, &th, "Gamma 2.2");
+                    _ = label_zig.label(f, &th, "Exposure 0.25");
+                    _ = label_zig.label(f, &th, "Gamma 2.2");
                     end(f);
                 }
                 f.close();
@@ -659,8 +664,8 @@ pub fn Example(comptime th: Theme) type {
         };
         pub const P = Popover(th, .details, .open);
         pub const spec = spec_zig.col(.{}, .{
-            spec_zig.row(toolbar_style, .{ P.button("Details"), base.ct.label(th, .layer) }),
-            P.layer(.{ base.ct.label(th, .exposure), base.ct.label(th, "Gamma 2.2") }),
+            spec_zig.row(toolbar_style, .{ P.button("Details"), label_zig.ct.label(th, .layer) }),
+            P.layer(.{ label_zig.ct.label(th, .exposure), label_zig.ct.label(th, "Gamma 2.2") }),
         });
         pub const Ui = ComptimePage(State, spec, th, P);
         pub const limits: context.Limits = .{ .nodes = 64, .texts = 16, .customs = 1, .strings = 1024, .depth = 8 };
@@ -702,7 +707,7 @@ test "beginFace: the theme's styles draw as begin" {
             const th: *const Theme = &.default;
             _ = trigger(f, th, "info", &open[k], "Info");
             if (if (k == 0) begin(f, th, "info", &open[k]) else beginFace(f, th, "info", &open[k], panelStyle(th, .{}))) {
-                _ = base.label(f, th, "Details");
+                _ = label_zig.label(f, th, "Details");
                 end(f);
             }
         }
@@ -738,8 +743,8 @@ const CtPage = struct {
     const E = Example(th);
     pub const State = struct { open: bool = false };
     pub const spec = spec_zig.col(.{}, .{
-        spec_zig.row(E.toolbar_style, .{ ct.button(th, .details, .open, "Details"), base.ct.label(th, "Layer 0") }),
-        ct.popover(th, .details, .open, .{ base.ct.label(th, "Exposure 0.25"), base.ct.label(th, "Gamma 2.2") }),
+        spec_zig.row(E.toolbar_style, .{ ct.button(th, .details, .open, "Details"), label_zig.ct.label(th, "Layer 0") }),
+        ct.popover(th, .details, .open, .{ label_zig.ct.label(th, "Exposure 0.25"), label_zig.ct.label(th, "Gamma 2.2") }),
     });
     pub const Ui = base.ComptimeUi(State, spec, th);
     pub const Run = base.Harness(E.App, Ui, E.limits);
@@ -780,18 +785,18 @@ const restyled = struct {
             _ = f.open(.none, .{});
             _ = f.open(.none, E.toolbar_style);
             _ = trigger(f, &th, "details", &app.open, "Details");
-            _ = base.label(f, &th, "Layer 0");
+            _ = label_zig.label(f, &th, "Layer 0");
             f.close();
             if (beginFace(f, &th, "details", &app.open, face)) {
-                _ = base.label(f, &th, "Exposure 0.25");
+                _ = label_zig.label(f, &th, "Exposure 0.25");
                 end(f);
             }
             f.close();
         }
     };
     const spec = spec_zig.col(.{}, .{
-        spec_zig.row(E.toolbar_style, .{ ct.button(th, .details, .open, "Details"), base.ct.label(th, "Layer 0") }),
-        ct.popoverFace(th, .details, .open, face, .{base.ct.label(th, "Exposure 0.25")}),
+        spec_zig.row(E.toolbar_style, .{ ct.button(th, .details, .open, "Details"), label_zig.ct.label(th, "Layer 0") }),
+        ct.popoverFace(th, .details, .open, face, .{label_zig.ct.label(th, "Exposure 0.25")}),
     });
     var h: base.Harness(App, base.ComptimeUi(CtPage.State, spec, th), E.limits) = .{};
 };

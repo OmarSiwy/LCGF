@@ -16,6 +16,8 @@ const std = @import("std");
 const builtin = @import("builtin");
 const lcgf = @import("lcgf");
 const w = lcgf.widgets_base;
+const button_zig = lcgf.widgets_button;
+const label_zig = lcgf.widgets_label;
 const context = lcgf.context;
 const Frame = lcgf.frame.Frame;
 const Quad = lcgf.draw_list.Quad;
@@ -50,8 +52,8 @@ pub const App = struct {
 /// Both builds use this widget tree. The fixed panel bakes its paint on the host.
 pub fn counter(f: *Frame, th: *const w.Theme, caption: []const u8) bool {
     _ = f.open(.from("panel"), .{ .size = .{ .fill, .fill }, .pad = @splat(8), .gap = 8, .fill = th.panel });
-    _ = w.label(f, th, caption);
-    const clicked = w.button(f, th, id_add, "Add").clicked;
+    _ = label_zig.label(f, th, caption);
+    const clicked = button_zig.button(f, th, id_add, "Add").clicked;
     f.close();
     return clicked;
 }

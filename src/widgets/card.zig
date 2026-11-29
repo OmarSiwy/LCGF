@@ -9,6 +9,9 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const checkbox_zig = @import("checkbox.zig");
+const label_zig = @import("label.zig");
 const types = @import("../core/types.zig");
 const Frame = @import("../runtime/frame.zig").Frame;
 const spec_zig = @import("../comptime/spec.zig");
@@ -27,7 +30,7 @@ pub const Variant = enum(u1) { card, group_box };
 /// matching `f.close()` is inside it, below the title.
 pub fn open(f: *Frame, th: *const Theme, variant: Variant, title: []const u8) Node {
     const n = f.open(.none, style(th, variant));
-    _ = base.label(f, th, title);
+    _ = label_zig.label(f, th, title);
     return n;
 }
 
@@ -61,7 +64,7 @@ pub const ct = struct {
     /// `children`, or a `title` that is not a string field of the state struct (`ComptimeUi`).
     pub fn card(comptime th: Theme, comptime variant: Variant, comptime title: anytype, comptime children: anytype) Spec {
         if (children.len == 0) @compileError("card holds nothing; give it at least one child");
-        return spec_zig.col(style(&th, variant), .{base.ct.label(th, title)} ++ children);
+        return spec_zig.col(style(&th, variant), .{label_zig.ct.label(th, title)} ++ children);
     }
 };
 
@@ -78,9 +81,9 @@ pub fn Page(comptime th: Theme) type {
             wire: bool = false,
             pub fn build(app: *App, f: *Frame) void {
                 _ = open(f, &th, .card, "Render");
-                _ = base.button(f, &th, .from("go"), "Go");
+                _ = button_zig.button(f, &th, .from("go"), "Go");
                 _ = open(f, &th, .group_box, "Options");
-                _ = base.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
+                _ = checkbox_zig.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
                 f.close();
                 f.close();
             }
@@ -93,8 +96,10 @@ pub fn Page(comptime th: Theme) type {
             wire_text: []const u8 = "Wireframe",
         };
         pub const spec = ct.card(th, .card, .title, .{
-            base.ct.button(th, .go, .go_text),
-            ct.card(th, .group_box, .options, .{base.ct.checkbox(th, .wire, .wire, .wire_text)}),
+            button_zig.ct.button(th, .go, .go_text),
+            ct.card(th, .group_box, .options, .{
+                checkbox_zig.ct.checkbox(th, .wire, .wire, .wire_text),
+            }),
         });
         pub const Ui = base.ComptimeUi(State, spec, th);
         pub const Run = base.Harness(App, Ui, .{ .nodes = 32, .texts = 8, .customs = 1, .strings = 256, .depth = 8 });
@@ -127,8 +132,8 @@ test "card: both front ends build the same rows: the container, its title, then 
     const in: Input = .{ .viewport = .{ 400, 300 } };
     const out = try h.frame(&in);
     const t = out.runtime.tree;
-    // root, card, title, button, its label, group box, caption, checkbox, its box and caption
-    try testing.expectEqual(@as(u32, 10), t.len);
+    // root, card, title, button, its label, group box, caption, checkbox, its box, dash and caption
+    try testing.expectEqual(@as(u32, 11), t.len);
     const card_row: u32 = 1;
     const group_row: u32 = 5;
     try testing.expectEqual(card_row, t.c.parent[card_row + 1]);

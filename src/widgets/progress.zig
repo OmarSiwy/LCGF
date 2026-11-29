@@ -19,6 +19,7 @@ const flatten = @import("../comptime/flatten.zig");
 const a11y = @import("../a11y/tree.zig");
 const hit = @import("../interact/hit.zig");
 const base = @import("base.zig");
+const label_zig = @import("label.zig");
 const Spec = spec_zig.Spec;
 const Theme = base.Theme;
 const Node = types.Node;
@@ -139,9 +140,9 @@ pub fn Example(comptime th: Theme) type {
 
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, panel);
-                _ = base.label(f, &th, "Download");
+                _ = label_zig.label(f, &th, "Download");
                 _ = progress(f, &th, app.download);
-                _ = base.label(f, &th, "Install");
+                _ = label_zig.label(f, &th, "Install");
                 _ = progress(f, &th, app.install);
                 f.close();
             }
@@ -155,9 +156,9 @@ pub fn Example(comptime th: Theme) type {
             install: f32 = 1,
         };
         pub const spec = spec_zig.col(panel, .{
-            base.ct.label(th, .download_text),
+            label_zig.ct.label(th, .download_text),
             ct.progress(th, .download),
-            base.ct.label(th, .install_text),
+            label_zig.ct.label(th, .install_text),
             ct.progress(th, .install),
         });
         pub const Ui = base.ComptimeUi(State, spec, th);

@@ -9,6 +9,9 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const checkbox_zig = @import("checkbox.zig");
+const label_zig = @import("label.zig");
+const link_zig = @import("link.zig");
 const types = @import("../core/types.zig");
 const Frame = @import("../runtime/frame.zig").Frame;
 const Input = @import("../core/input.zig").Input;
@@ -41,9 +44,9 @@ pub fn trail(f: *Frame, th: *const Theme, ids: []const Id, titles: []const []con
         f.tree().c.role[link.ix()] = role.link;
         clicked = simd.selU(r.clicked, @intCast(k), clicked);
         focused = simd.selU(r.focused, @intCast(k), focused);
-        f.setFill(link, linkFill(th, r));
+        f.setFill(link, link_zig.linkFill(th, r));
         f.setCursor(.pointer, r.hovered);
-        _ = f.textStyled(title, linkText(th), textStyle());
+        _ = f.textStyled(title, link_zig.linkText(th), textStyle());
         f.close();
         _ = f.leaf(.none, dividerStyle(th));
     }
@@ -62,26 +65,14 @@ pub fn linkStyle(th: *const Theme) Style {
     return .{ .dir = .x, .cross = .center, .pad = .{ th.gap, 2, th.gap, 2 }, .radius = th.radius };
 }
 
-/// A link's fill by interaction state (`base.stateIndex`): none at rest, control-hot under
-/// the pointer, control-held while pressed.
-pub fn linkFill(th: *const Theme, r: types.Response) types.Color {
-    const fills: base.StateColors = .{ .transparent, th.control_hot, th.control_held, th.control_held };
-    return fills[base.stateIndex(r)];
-}
-
 /// A title's text node, as `Frame.text` makes it.
 pub fn textStyle() Style {
     return .{ .role = .label };
 }
 
-/// A link's title: the accent colour, as links are.
-pub fn linkText(th: *const Theme) TextStyle {
-    return .{ .px = th.text_px, .color = th.accent };
-}
-
 /// The current page's title.
 pub fn currentText(th: *const Theme) TextStyle {
-    return base.labelText(th);
+    return label_zig.labelText(th);
 }
 
 /// The mark between two titles: a small dot in the outline colour.
@@ -118,9 +109,7 @@ pub fn semantics(t: *const Tree, s: *a11y.Semantics, first_link: Id) void {
 /// clicked, else the focused one if Enter was pressed (links take Enter, not Space), else
 /// `none`. `clicked` and `focused` are link indices or `none`. Each link is its own tab stop.
 pub fn follow(clicked: u32, focused: u32, in: *const Input) u32 {
-    var enter = false;
-    for (in.events) |e| enter = enter or (e.kind == .press and e.code == keys.enter);
-    return simd.selU(clicked != none, clicked, simd.selU(enter, focused, none));
+    return simd.selU(clicked != none, clicked, simd.selU(keys.linkPresses(in) != 0, focused, none));
 }
 
 /// The breadcrumb as a spec node.
@@ -175,10 +164,10 @@ pub const ct = struct {
                 next.* += 1;
                 inline for (names, 0..) |name, k| {
                     var ls = n.children[2 * k].style;
-                    ls.fill = linkFill(&th, ui.response(next.*, in));
+                    ls.fill = link_zig.linkFill(&th, ui.response(next.*, in));
                     const link = t.push(nav, .hash(name), &ls);
                     t.c.role[link] = role.link;
-                    text(ui, link, titles[k], &linkText(&th));
+                    text(ui, link, titles[k], &link_zig.linkText(&th));
                     t.seal(link);
                     _ = t.push(nav, .none, &n.children[2 * k + 1].style);
                     next.* += 3;
@@ -215,7 +204,7 @@ pub fn Page(comptime th: Theme) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, column);
                 app.activated = trail(f, &th, &ids, &.{ "Home", "Docs", "Widgets" });
-                _ = base.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
+                _ = checkbox_zig.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
                 f.close();
             }
         };
@@ -229,7 +218,7 @@ pub fn Page(comptime th: Theme) type {
         };
         pub const spec = spec_zig.col(column, .{
             ct.trail(th, .activated, .{ .{ .home, .home_text }, .{ .docs, .docs_text } }, .here),
-            base.ct.checkbox(th, .wire, .wire, .wire_text),
+            checkbox_zig.ct.checkbox(th, .wire, .wire, .wire_text),
         });
         pub const Ui = base.ComptimeUi(State, spec, th);
         pub const Run = base.Harness(App, Ui, .{ .nodes = 32, .texts = 8, .customs = 1, .strings = 256, .depth = 8 });
@@ -250,7 +239,7 @@ const Default = Page(.default);
 var harness: Default.Run = .{};
 
 /// Tree rows: root 0, column 1, nav 2, links 3 and 6 (title after each, then a divider at 5
-/// and 8), current 9, checkbox 10..12.
+/// and 8), current 9, checkbox 10..13.
 const rows = struct {
     const nav = 2;
     const link = [2]u32{ 3, 6 };
@@ -264,7 +253,7 @@ test "breadcrumb: both front ends build links, dividers and the current page in 
     const in: Input = .{ .viewport = .{ 320, 200 } };
     const out = try h.frame(&in);
     const t = out.runtime.tree;
-    try testing.expectEqual(@as(u32, 13), t.len);
+    try testing.expectEqual(@as(u32, 14), t.len);
     for (rows.link, Default.ids) |r, id| try testing.expectEqual(r, t.find(id));
     try testing.expect(t.rect(rows.divider[0]).x0 >= t.rect(rows.link[0]).x1);
     try testing.expect(t.rect(rows.current).x0 >= t.rect(rows.divider[1]).x1);
@@ -309,7 +298,8 @@ test "follow: a click, or Enter on the focused link; Space and other keys do not
     try testing.expectEqual(@as(u32, 1), follow(1, none, &none_in));
     try testing.expectEqual(@as(u32, 0), follow(none, 0, &.{ .events = &enter }));
     try testing.expectEqual(none, follow(none, 0, &.{ .events = &space }));
-    try testing.expectEqual(none, follow(none, 0, &.{ .events = &rep_ }));
+    // Enter repeats count, as for `link.activated` (one rule).
+    try testing.expectEqual(@as(u32, 0), follow(none, 0, &.{ .events = &rep_ }));
     try testing.expectEqual(none, follow(none, none, &.{ .events = &enter }));
     try testing.expectEqual(none, follow(none, 1, &none_in));
 }

@@ -20,7 +20,7 @@ frame
 press 79
 # 5: Space: Underline activated
 frame
-press 44
+release 44
 # 6: Home: to Bold
 frame
 press 74

@@ -9,6 +9,8 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const checkbox_zig = @import("checkbox.zig");
+const label_zig = @import("label.zig");
 const types = @import("../core/types.zig");
 const Frame = @import("../runtime/frame.zig").Frame;
 const Input = @import("../core/input.zig").Input;
@@ -233,9 +235,9 @@ pub fn Page(comptime th: Theme) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, area);
                 open(f, &th, .from("split"), .x, &app.split);
-                _ = base.label(f, &th, "Files");
+                _ = label_zig.label(f, &th, "Files");
                 handle(f, &th, .from("split"), .x, app.split);
-                _ = base.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
+                _ = checkbox_zig.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
                 close(f);
                 f.close();
             }
@@ -246,7 +248,7 @@ pub fn Page(comptime th: Theme) type {
             wire: bool = false,
             wire_text: []const u8 = "Wireframe",
         };
-        pub const spec = spec_zig.col(area, .{ct.splitter(th, .split_handle, .x, .split, .{base.ct.label(th, .files)}, .{base.ct.checkbox(th, .wire, .wire, .wire_text)})});
+        pub const spec = spec_zig.col(area, .{ct.splitter(th, .split_handle, .x, .split, .{label_zig.ct.label(th, .files)}, .{checkbox_zig.ct.checkbox(th, .wire, .wire, .wire_text)})});
         pub const Ui = base.ComptimeUi(State, spec, th);
         pub const Run = base.Harness(App, Ui, .{ .nodes = 32, .texts = 8, .customs = 1, .strings = 256, .depth = 8 });
     };
@@ -282,9 +284,9 @@ test "openFace: the theme's styles draw as open" {
             const th: *const Theme = &.default;
             const id: Id = .from("split");
             if (k == 0) open(f, th, id, .x, &split[k]) else openFace(f, th, id, .x, &split[k], containerStyle(th, .x));
-            _ = base.label(f, th, "Left");
+            _ = label_zig.label(f, th, "Left");
             handle(f, th, id, .x, split[k]);
-            _ = base.label(f, th, "Right");
+            _ = label_zig.label(f, th, "Right");
             close(f);
         }
     };
@@ -304,14 +306,14 @@ const restyled = struct {
         pub fn build(app: *App, f: *Frame) void {
             _ = f.open(.none, area);
             openFace(f, &th, .from("split"), .x, &app.split, face);
-            _ = base.label(f, &th, "Files");
+            _ = label_zig.label(f, &th, "Files");
             handle(f, &th, .from("split"), .x, app.split);
-            _ = base.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
+            _ = checkbox_zig.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
             close(f);
             f.close();
         }
     };
-    const spec = spec_zig.col(area, .{spec_zig.styled(ct.splitter(th, .split_handle, .x, .split, .{base.ct.label(th, .files)}, .{base.ct.checkbox(th, .wire, .wire, .wire_text)}), face)});
+    const spec = spec_zig.col(area, .{spec_zig.styled(ct.splitter(th, .split_handle, .x, .split, .{label_zig.ct.label(th, .files)}, .{checkbox_zig.ct.checkbox(th, .wire, .wire, .wire_text)}), face)});
     var h: base.Harness(App, base.ComptimeUi(P.State, spec, th), .{ .nodes = 32, .texts = 8, .customs = 1, .strings = 256, .depth = 8 }) = .{};
 };
 
@@ -326,7 +328,7 @@ test "splitter: both front ends split the container at the bound fraction around
     const in: Input = .{ .viewport = .{ 320, 200 } };
     const out = try h.frame(&in);
     const t = out.runtime.tree;
-    try testing.expectEqual(@as(u32, 11), t.len);
+    try testing.expectEqual(@as(u32, 12), t.len);
     const box = t.rect(rows.box);
     try testing.expectApproxEqAbs(0.3 * box.w(), t.rect(rows.first).w(), 0.5);
     try testing.expectEqual(handle_px, t.rect(rows.handle).w());

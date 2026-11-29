@@ -12,6 +12,8 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const checkbox_zig = @import("checkbox.zig");
+const label_zig = @import("label.zig");
 const types = @import("../core/types.zig");
 const Frame = @import("../runtime/frame.zig").Frame;
 const Input = @import("../core/input.zig").Input;
@@ -255,8 +257,8 @@ pub fn Page(comptime th: Theme) type {
                 _ = f.open(.none, frame_style);
                 open(f, &th, .from("view"), &app.offset);
                 _ = f.open(.none, column);
-                for ([_][]const u8{ "One", "Two", "Three", "Four", "Five", "Six" }) |s| _ = base.label(f, &th, s);
-                _ = base.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
+                for ([_][]const u8{ "One", "Two", "Three", "Four", "Five", "Six" }) |s| _ = label_zig.label(f, &th, s);
+                _ = checkbox_zig.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
                 f.close();
                 close(f, &th, .from("view"), app.offset);
                 f.close();
@@ -274,13 +276,13 @@ pub fn Page(comptime th: Theme) type {
             wire_text: []const u8 = "Wireframe",
         };
         pub const spec = spec_zig.col(frame_style, .{ct.scroll(th, .view, .offset, .{spec_zig.col(column, .{
-            base.ct.label(th, .one),
-            base.ct.label(th, .two),
-            base.ct.label(th, .three),
-            base.ct.label(th, .four),
-            base.ct.label(th, .five),
-            base.ct.label(th, .six),
-            base.ct.checkbox(th, .wire, .wire, .wire_text),
+            label_zig.ct.label(th, .one),
+            label_zig.ct.label(th, .two),
+            label_zig.ct.label(th, .three),
+            label_zig.ct.label(th, .four),
+            label_zig.ct.label(th, .five),
+            label_zig.ct.label(th, .six),
+            checkbox_zig.ct.checkbox(th, .wire, .wire, .wire_text),
         })})});
         pub const Ui = base.ComptimeUi(State, spec, th);
         pub const Run = base.Harness(App, Ui, .{ .nodes = 32, .texts = 12, .customs = 1, .strings = 256, .depth = 10 });
@@ -301,13 +303,13 @@ const Default = Page(.default);
 var harness: Default.Run = .{};
 
 /// Tree rows: root 0, frame 1, area 2, viewport 3, content 4, column 5, labels 6..11,
-/// checkbox 12..14, track 15, thumb 16.
+/// checkbox 12..15, track 16, thumb 17.
 const rows = struct {
     const area = 2;
     const viewport = 3;
     const content = 4;
-    const track = 15;
-    const thumb = 16;
+    const track = 16;
+    const thumb = 17;
 };
 
 test "scroll: both front ends clip the content and shift it by the clamped offset" {
@@ -316,7 +318,7 @@ test "scroll: both front ends clip the content and shift it by the clamped offse
     const in: Input = .{ .viewport = .{ 320, 200 } };
     var out = try h.frame(&in);
     var t = out.runtime.tree;
-    try testing.expectEqual(@as(u32, 17), t.len);
+    try testing.expectEqual(@as(u32, 18), t.len);
     const view = t.rect(rows.viewport);
     const content = t.rect(rows.content);
     try testing.expectEqual(@as(f32, 100), view.h());
@@ -505,7 +507,6 @@ test {
 
 test "scrollerOf: a sticky header sticks at the top of its scroll area's viewport" {
     const th: Theme = .default;
-    const label_zig = @import("label.zig");
     const spec = comptime spec_zig.col(.{}, .{
         spec_zig.col(.{ .size = .{ .px(160), .px(60) } }, .{
             ct.scroll(th, .list, .offset, .{

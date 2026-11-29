@@ -183,11 +183,15 @@ Its nodes flatten exactly like the same nodes written inline.
 
 ## Running frames
 
-`ComptimeUi(State, spec, theme)` puts the pieces together for the reference widgets of
-`src/widgets/base.zig`. Their builders live in `widgets_base.ct` and take the theme:
+`ComptimeUi(State, spec, theme)` puts the pieces together for the widgets of `widgets_button`,
+`widgets_checkbox` and `widgets_slider`. Their builders live in each module's `ct` and take the
+theme:
 
 ```zig
 const w = lcgf.widgets_base;
+const button_zig = lcgf.widgets_button;
+const checkbox_zig = lcgf.widgets_checkbox;
+const slider_zig = lcgf.widgets_slider;
 const th: w.Theme = .default;
 
 const Toolbar = struct {
@@ -198,9 +202,9 @@ const Toolbar = struct {
 };
 
 const toolbar = s.row(.{ .gap = 8 }, .{
-    w.ct.button(th, .reset, .reset_text),
-    w.ct.checkbox(th, .wire, .wireframe, .wire_text),
-    w.ct.slider(th, .exposure, .exposure),
+    button_zig.ct.button(th, .reset, .reset_text),
+    checkbox_zig.ct.checkbox(th, .wire, .wireframe, .wire_text),
+    slider_zig.ct.slider(th, .exposure, .exposure, .{ .lo = 0, .hi = 1 }),
 });
 
 const Ui = w.ComptimeUi(Toolbar, toolbar, th);

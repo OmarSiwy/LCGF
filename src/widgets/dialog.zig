@@ -5,11 +5,13 @@
 //!
 //! Focus stays inside the dialog while it is open (the APG's focus trap): which of its buttons
 //! has focus is part of the dialog's state, `DialogState.focus`, and Tab moves it among them
-//! only. The runtime front end's `Interaction.focus` is not used, so the comptime front end
+//! only. The runtime front end's `Interaction.focus` does not name them, so the comptime front end
 //! (which has none) keeps the same state (prototype/ui.zig, `Interaction.focus`, is where the
 //! pointer would set it).
 //!
-//! Runtime: `trigger` in the page's flow, then `show(...)` under the root after the page.
+//! Runtime: `trigger` in the page's flow, then `show(...)` under the root after the page. `show`
+//! takes the page's keyboard focus while the dialog is open (keys reach nothing behind it) and
+//! gives it back when it closes.
 //!
 //! Comptime: `const D = Dialog(th, .delete, .dialog, def);` gives the spec builders `D.button`
 //! and `D.layer` and the hooks `popover.ComptimePage(State, spec, th, D)` runs.
@@ -17,10 +19,14 @@
 //! A dialog of any content (HTML `<dialog>`), opened by a bool field: `ct.dialog(th, .id,
 //! .open, children)` last in the root of a `base.ComptimeUi` page, and at run time
 //! `if (begin(f, th, "id", &open)) { children; end(f); }` under the root after the page.
-//! Escape closes it; Tab stays among its widgets.
+//! Escape closes it; Tab stays among its widgets. Keys reach the page's focused widget while
+//! it is open unless the application runs `focus.Focus` over the tree.
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const checkbox_zig = @import("checkbox.zig");
+const label_zig = @import("label.zig");
 const popover = @import("popover.zig");
 const types = @import("../core/types.zig");
 const Input = @import("../core/input.zig").Input;
@@ -57,6 +63,8 @@ pub const DialogState = struct {
     /// The button chosen this frame, by position plus one; 0 when none. Escape closes the
     /// dialog with 0.
     result: u8 = 0,
+    /// The page's focused widget when the dialog opened, focused again when it closes.
+    restore: u32 = 0,
 };
 
 /// `null` if `State` can hold dialog `def` bound to `field`, else the compile error.
@@ -79,7 +87,7 @@ pub fn Dialog(comptime th: Theme, comptime name: @EnumLiteral(), comptime field:
     return struct {
         /// The button that opens the dialog, showing the string field `text`.
         pub fn button(comptime text: anytype) Spec {
-            return base.ct.button(th, name, text);
+            return button_zig.ct.button(th, name, text);
         }
 
         /// The backdrop and the dialog showing the string fields `title` and `message`, then
@@ -87,11 +95,14 @@ pub fn Dialog(comptime th: Theme, comptime name: @EnumLiteral(), comptime field:
         pub fn layer(comptime title: anytype, comptime message: anytype) Spec {
             var buttons: [def.buttons.len]Spec = undefined;
             for (&buttons, def.buttons) |*s, b| {
-                // As `base.ct.button` builds one, from a name instead of an enum literal.
-                s.* = spec_zig.row(base.buttonStyle(&th), .{Spec{ .kind = .label, .bind = b, .style = .{ .role = .label } }});
+                // As `button_zig.ct.button` builds one, from a name instead of an enum literal.
+                const caption = Spec{ .kind = .label, .bind = b, .style = .{ .role = .label } };
+                s.* = spec_zig.row(button_zig.buttonStyle(&th), .{caption});
                 s.id = partName(id, b);
             }
-            var panel = spec_zig.col(.{}, .{ base.ct.label(th, title), base.ct.label(th, message), spec_zig.row(.{}, buttons) });
+            const head = label_zig.ct.label(th, title);
+            const body = label_zig.ct.label(th, message);
+            var panel = spec_zig.col(.{}, .{ head, body, spec_zig.row(.{}, buttons) });
             panel.id = partName(id, "panel");
             var backdrop = spec_zig.col(.{}, .{panel});
             backdrop.id = partName(id, "backdrop");
@@ -164,8 +175,8 @@ pub fn rowStyle(th: *const Theme) Style {
 /// A button of the dialog: a theme button, filled by its response; the focused one has the
 /// focus ring, a 2 px accent border (by table index, `ring`).
 pub fn buttonStyle(th: *const Theme, r: Response, focused: bool) Style {
-    var s = base.buttonStyle(th);
-    s.fill = base.buttonFill(th, r);
+    var s = button_zig.buttonStyle(th);
+    s.fill = button_zig.buttonFill(th, r);
     const k = @intFromBool(focused);
     s.border = ring_width[k];
     s.border_color = ring(th)[k];
@@ -255,7 +266,7 @@ pub fn trapFocus(t: *const Tree, sc: *focus.Scopes, comptime name: []const u8) v
 
 /// The button that opens dialog `name`, showing `text`.
 pub fn trigger(f: *Frame, th: *const Theme, comptime name: []const u8, text: []const u8) Response {
-    return base.button(f, th, .from(name), text);
+    return button_zig.button(f, th, .from(name), text);
 }
 
 /// Builds dialog `name` (buttons `def`, labelled `texts`) showing `title` and `message`, if it
@@ -266,21 +277,33 @@ pub fn show(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def
     // Every response is asked for before anything is built, so the rows show the frame's
     // final state, as in the comptime front end.
     const inter = &f.ctx.inter;
-    var hits: Hits = .{ .open = inter.response(.from(name)).clicked };
+    const trig = inter.response(.from(name));
+    var hits: Hits = .{ .open = button_zig.activated(trig.clicked, trig.focused, f.in) };
     inline for (def.buttons, 0..) |b, k| hits.add(k, inter.response(.from(partName(name, b))));
+    const was_open = st.open;
+    const kept = st.restore; // `advance` builds its result afresh
     st.* = advance(def, st.*, hits, f.in.events);
+    st.restore = kept;
+    if (st.open) {
+        // ponytail: the first widget focused while open is kept, not a dialog button clicked later.
+        if (inter.focus != 0 and st.restore == 0) st.restore = inter.focus;
+        inter.focus = 0;
+    } else if (was_open) {
+        inter.focus = st.restore;
+        st.restore = 0;
+    }
     if (!st.open) return st.result;
     _ = f.interact(f.open(.from(partName(name, "backdrop")), backdropStyle(th, f.in.viewport)), popover.overlay_sense);
     const panel = f.open(.from(partName(name, "panel")), panelStyle(th));
     _ = f.interact(panel, popover.overlay_sense);
     f.tree().c.role[panel.ix()] = @backingInt(role);
-    _ = base.label(f, th, title);
-    _ = base.label(f, th, message);
+    _ = label_zig.label(f, th, title);
+    _ = label_zig.label(f, th, message);
     _ = f.open(.none, rowStyle(th));
     inline for (def.buttons, 0..) |b, k| {
         const bid: Id = .from(partName(name, b));
         _ = f.interact(f.open(bid, buttonStyle(th, inter.response(bid), st.focus == k)), .button);
-        _ = base.label(f, th, texts[k]);
+        _ = label_zig.label(f, th, texts[k]);
         f.close();
     }
     f.close();
@@ -423,7 +446,7 @@ pub fn Example(comptime th: Theme) type {
                 _ = f.open(.none, page_style);
                 _ = f.open(.none, toolbar_style);
                 _ = trigger(f, &th, "delete", "Delete scene");
-                _ = base.label(f, &th, "Scene 1");
+                _ = label_zig.label(f, &th, "Scene 1");
                 f.close();
                 app.result = show(f, &th, "delete", confirm, &app.dialog, "Delete scene?", "This cannot be undone.", &confirm_texts);
                 f.close();
@@ -441,7 +464,10 @@ pub fn Example(comptime th: Theme) type {
         };
         pub const D = Dialog(th, .delete, .dialog, confirm);
         pub const spec = spec_zig.col(page_style, .{
-            spec_zig.row(toolbar_style, .{ D.button(.delete_text), base.ct.label(th, .scene) }),
+            spec_zig.row(toolbar_style, .{
+                D.button(.delete_text),
+                label_zig.ct.label(th, .scene),
+            }),
             D.layer(.title, .message),
         });
         pub const Ui = popover.ComptimePage(State, spec, th, D);
@@ -543,8 +569,8 @@ test "Dialog: the example replay gives the same frames in both front ends" {
         const k = h.frames;
         const out = try h.frame(in);
         const t = out.runtime.tree;
-        try testing.expectEqual(h.app.dialog, h.ui.signals.state.dialog);
-        st[k] = h.app.dialog;
+        try testing.expectEqual(withoutRestore(h.app.dialog), h.ui.signals.state.dialog);
+        st[k] = withoutRestore(h.app.dialog);
         if (k == 2) {
             // The rects the replay's comments give.
             const want = [_]struct { []const u8, Rect }{
@@ -600,6 +626,14 @@ test "advance: opens on the first button, traps Tab, chooses, Escape closes" {
     try testing.expectEqual(DialogState{ .result = 1 }, s);
 }
 
+/// `st` without `restore`, which only the runtime front end keeps (the page's focus, which the
+/// comptime front end does not have).
+fn withoutRestore(st: DialogState) DialogState {
+    var s = st;
+    s.restore = 0;
+    return s;
+}
+
 const Aim = union(enum) { part: []const u8, at: [2]f32 };
 const Step = struct { aim: Aim, left: bool = false, key: ?u8 = null, shift: bool = false };
 
@@ -627,9 +661,9 @@ fn runScript(comptime n: usize, script: [n]Step) ![n]DialogState {
             in.events = &ev;
         }
         last = (try h.frame(&in)).runtime.tree;
-        try testing.expectEqual(h.app.dialog, h.ui.signals.state.dialog);
+        try testing.expectEqual(withoutRestore(h.app.dialog), h.ui.signals.state.dialog);
         try testing.expectEqual(h.app.result, h.app.dialog.result);
-        o.* = h.app.dialog;
+        o.* = withoutRestore(h.app.dialog);
     }
     return out;
 }
@@ -714,14 +748,14 @@ const AnyPage = struct {
             app.open = (app.open or app.opened) and !app.closed;
             _ = f.open(.none, E.page_style);
             _ = f.open(.none, E.toolbar_style);
-            app.opened = base.button(f, &th, .from("settings"), "Settings").clicked;
-            _ = base.checkbox(f, &th, .from("grid"), &app.grid, "Grid");
+            app.opened = button_zig.button(f, &th, .from("settings"), "Settings").clicked;
+            _ = checkbox_zig.checkbox(f, &th, .from("grid"), &app.grid, "Grid");
             f.close();
             app.closed = false;
             if (begin(f, &th, "prefs", &app.open)) {
-                _ = base.label(f, &th, "Preferences");
-                _ = base.checkbox(f, &th, .from("snap"), &app.snap, "Snap");
-                app.closed = base.button(f, &th, .from("done"), "Done").clicked;
+                _ = label_zig.label(f, &th, "Preferences");
+                _ = checkbox_zig.checkbox(f, &th, .from("snap"), &app.snap, "Snap");
+                app.closed = button_zig.button(f, &th, .from("done"), "Done").clicked;
                 end(f);
             }
             f.close();
@@ -729,8 +763,15 @@ const AnyPage = struct {
     };
     pub const State = struct { open: bool = false, grid: bool = false, snap: bool = false };
     pub const spec = spec_zig.col(E.page_style, .{
-        spec_zig.row(E.toolbar_style, .{ base.ct.button(th, .settings, "Settings"), base.ct.checkbox(th, .grid, .grid, "Grid") }),
-        ct.dialog(th, .prefs, .open, .{ base.ct.label(th, "Preferences"), base.ct.checkbox(th, .snap, .snap, "Snap"), base.ct.button(th, .done, "Done") }),
+        spec_zig.row(E.toolbar_style, .{
+            button_zig.ct.button(th, .settings, "Settings"),
+            checkbox_zig.ct.checkbox(th, .grid, .grid, "Grid"),
+        }),
+        ct.dialog(th, .prefs, .open, .{
+            label_zig.ct.label(th, "Preferences"),
+            checkbox_zig.ct.checkbox(th, .snap, .snap, "Snap"),
+            button_zig.ct.button(th, .done, "Done"),
+        }),
     });
     pub const Ui = base.ComptimeUi(State, spec, th);
     pub const Run = base.Harness(App, Ui, E.limits);
@@ -773,8 +814,8 @@ test "ct.dialog, begin: any content, opened by a bool, closed by Escape, Tab kep
     };
     t = try S.click(h, t, &in, "settings");
     try testing.expect(h.app.open and h.ui.signals.state.open);
-    // Backdrop, panel, the label, the checkbox (row, box, label) and the button (row, label).
-    try testing.expectEqual(rows_closed + 2 + 1 + 3 + 2, t.len);
+    // Backdrop, panel, the label, the checkbox (row, box, dash, label) and the button (row, label).
+    try testing.expectEqual(rows_closed + 2 + 1 + 4 + 2, t.len);
     try testing.expectEqual(@backingInt(a11y.Role.dialog), t.c.role[t.find(.from("prefs_panel"))]);
     // Focus moves into the dialog the frame after it is first built (a step reads last
     // frame's tree); Tab and Shift+Tab move between its two focus stops, the checkbox and the

@@ -7,6 +7,8 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const label_zig = @import("label.zig");
 const types = @import("../core/types.zig");
 const Frame = @import("../runtime/frame.zig").Frame;
 const spec_zig = @import("../comptime/spec.zig");
@@ -63,15 +65,16 @@ pub fn Page(comptime th: Theme) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, page);
                 _ = f.open(.none, bar);
-                _ = base.button(f, &th, .from("open"), "Open");
-                _ = base.button(f, &th, .from("save"), "Save");
+                _ = button_zig.button(f, &th, .from("open"), "Open");
+                _ = button_zig.button(f, &th, .from("save"), "Save");
                 _ = spacer(f, .x);
-                app.closes += @intFromBool(base.button(f, &th, .from("close"), "Close").clicked);
+                const close = button_zig.button(f, &th, .from("close"), "Close");
+                app.closes += @intFromBool(close.clicked);
                 f.close();
                 _ = f.open(.none, side);
-                _ = base.label(f, &th, "Top");
+                _ = label_zig.label(f, &th, "Top");
                 _ = spacer(f, .y);
-                _ = base.label(f, &th, "Foot");
+                _ = label_zig.label(f, &th, "Foot");
                 f.close();
                 f.close();
             }
@@ -84,8 +87,17 @@ pub fn Page(comptime th: Theme) type {
             foot: []const u8 = "Foot",
         };
         pub const spec = spec_zig.col(page, .{
-            spec_zig.row(bar, .{ base.ct.button(th, .open, .open_text), base.ct.button(th, .save, .save_text), ct.spacer(.x), base.ct.button(th, .close, .close_text) }),
-            spec_zig.col(side, .{ base.ct.label(th, .top), ct.spacer(.y), base.ct.label(th, .foot) }),
+            spec_zig.row(bar, .{
+                button_zig.ct.button(th, .open, .open_text),
+                button_zig.ct.button(th, .save, .save_text),
+                ct.spacer(.x),
+                button_zig.ct.button(th, .close, .close_text),
+            }),
+            spec_zig.col(side, .{
+                label_zig.ct.label(th, .top),
+                ct.spacer(.y),
+                label_zig.ct.label(th, .foot),
+            }),
         });
         pub const Ui = base.ComptimeUi(State, spec, th);
         pub const Run = base.Harness(App, Ui, .{ .nodes = 32, .texts = 8, .customs = 1, .strings = 256, .depth = 8 });

@@ -1,5 +1,6 @@
 //! Keys the widgets share: the scancodes that activate a focused widget and move inside a
-//! composite one, and how many activations a frame's key events hold. Scancodes are USB HID
+//! composite one, and how many activations a frame's key events hold (`buttonPresses`,
+//! `linkPresses`). Scancodes are USB HID
 //! usage ids, as `focus.Keymap`'s defaults (which also has the arrows, Home and End).
 
 const std = @import("std");
@@ -31,11 +32,17 @@ pub fn keyCount(in: *const Input, code: u8, kind: Input.Event.Kind) u32 {
     return n;
 }
 
-/// Presses of Enter or Space in this frame's key events (auto-repeat does not count).
-pub fn activations(in: *const Input) u32 {
-    var k: u32 = 0;
-    for (in.events) |e| k += @intFromBool(e.kind == .press and (e.code == enter or e.code == space));
-    return k;
+/// Enter presses (repeats included) and Space releases with no modifier held, this frame:
+/// the WAI-ARIA APG button pattern (Space on release, as native buttons do, so holding it
+/// does not repeat). Each counts once.
+pub fn buttonPresses(in: *const Input) u32 {
+    return keyCount(in, enter, .press) + keyCount(in, space, .release);
+}
+
+/// Enter presses (repeats included) with no modifier held, this frame: the APG link pattern
+/// (links take Enter, not Space).
+pub fn linkPresses(in: *const Input) u32 {
+    return keyCount(in, enter, .press);
 }
 
 test "keyCount: presses count repeats, a modifier held does not count" {
@@ -48,11 +55,19 @@ test "keyCount: presses count repeats, a modifier held does not count" {
     try std.testing.expectEqual(@as(u32, 1), keyCount(&in, right, .release));
 }
 
-test "activations: presses of Enter and Space; releases, repeats and other keys do not count" {
-    const ev = [5]Input.Event{
-        .{ .kind = .press, .code = enter },  .{ .kind = .release, .code = enter }, .{ .kind = .press, .code = space },
-        .{ .kind = .repeat, .code = space }, .{ .kind = .press, .code = 0x04 },
+test "buttonPresses: Enter presses, Space releases; Space presses and modifiers do not" {
+    const ctrl: Input.Mods = .{ .ctrl = true };
+    const shift: Input.Mods = .{ .shift = true };
+    const ev = [7]Input.Event{
+        .{ .kind = .press, .code = enter },
+        .{ .kind = .repeat, .code = enter },
+        .{ .kind = .press, .code = space },
+        .{ .kind = .release, .code = space },
+        .{ .kind = .press, .code = enter, .mods = ctrl },
+        .{ .kind = .release, .code = space, .mods = shift },
+        .{ .kind = .press, .code = 0x04 },
     };
     const in: Input = .{ .events = &ev };
-    try std.testing.expectEqual(@as(u32, 2), activations(&in));
+    try std.testing.expectEqual(@as(u32, 3), buttonPresses(&in));
+    try std.testing.expectEqual(@as(u32, 2), linkPresses(&in));
 }

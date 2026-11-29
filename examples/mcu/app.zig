@@ -13,6 +13,9 @@ const std = @import("std");
 const builtin = @import("builtin");
 const lcgf = @import("lcgf");
 const w = lcgf.widgets_base;
+const button_zig = lcgf.widgets_button;
+const checkbox_zig = lcgf.widgets_checkbox;
+const label_zig = lcgf.widgets_label;
 const context = lcgf.context;
 const sw = lcgf.render_sw;
 const Frame = lcgf.frame.Frame;
@@ -43,12 +46,12 @@ pub const App = struct {
         const th = &app.theme;
         _ = f.open(.from("panel"), .{ .size = .{ .fill, .fill }, .pad = @splat(8), .gap = 8, .fill = th.panel });
         _ = f.open(.from("buttons"), .{ .dir = .x, .gap = 8, .cross = .center });
-        if (w.button(f, th, id_down, "-").clicked) app.target -= 5;
-        if (w.button(f, th, id_up, "+").clicked) app.target += 5;
+        if (button_zig.button(f, th, id_down, "-").clicked) app.target -= 5;
+        if (button_zig.button(f, th, id_up, "+").clicked) app.target += 5;
         var buf: [24]u8 = undefined;
-        _ = w.label(f, th, std.fmt.bufPrint(&buf, "Target {d}.{d} C", .{ @divTrunc(app.target, 10), @mod(app.target, 10) }) catch "?");
+        _ = label_zig.label(f, th, std.fmt.bufPrint(&buf, "Target {d}.{d} C", .{ @divTrunc(app.target, 10), @mod(app.target, 10) }) catch "?");
         f.close();
-        _ = w.checkbox(f, th, id_heat, &app.heating, "Heating");
+        _ = checkbox_zig.checkbox(f, th, id_heat, &app.heating, "Heating");
         f.close();
     }
 };

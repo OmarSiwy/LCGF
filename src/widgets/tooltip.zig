@@ -16,6 +16,8 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const label_zig = @import("label.zig");
 const popover = @import("popover.zig");
 const types = @import("../core/types.zig");
 const simd = @import("../core/simd.zig");
@@ -68,7 +70,8 @@ pub fn Tooltip(comptime th: Theme, comptime target: @EnumLiteral(), comptime tip
         /// drawn above the rest. It has no id, so it takes no pointer input; it is told apart
         /// by its binding to `tip`.
         pub fn bubble(comptime text: anytype) Spec {
-            return .{ .kind = .col, .bind = tip_name, .children = &.{base.ct.label(th, text)} };
+            const caption = label_zig.ct.label(th, text);
+            return .{ .kind = .col, .bind = tip_name, .children = &.{caption} };
         }
 
         pub fn check(comptime State: type) ?[]const u8 {
@@ -135,7 +138,7 @@ pub fn update(f: *const Frame, tip: *Tip, r: Response) void {
 /// Builds the bubble of the tooltip of `target` showing `text`, if it is shown. Call it at the
 /// root's depth, after the rest of the page, so it is drawn on top.
 pub fn show(f: *Frame, th: *const Theme, comptime target: []const u8, tip: *const Tip, text: []const u8) void {
-    showFace(f, th, target, tip, text, bubbleStyle(th, .{}), base.labelText(th));
+    showFace(f, th, target, tip, text, bubbleStyle(th, .{}), label_zig.labelText(th));
 }
 
 /// `show` with the bubble laid out by `face` instead of `bubbleStyle` and its text drawn in
@@ -191,7 +194,8 @@ pub fn Bubble(comptime th: Theme, comptime target: []const u8, comptime tip: []c
             const b = tb.t.push(parent, .none, &popover.anchored(n.style, bubbleStyle(&th, .{ .x0 = k[0], .y0 = k[1], .x1 = k[2], .y1 = k[3] })));
             tb.t.c.role[b] = @backingInt(role);
             const l = tb.t.push(b, .none, &.{ .role = .label });
-            tb.t.c.text[l] = tb.tx.push(l, tb.strings.add(text), &(comptime n.text_style orelse base.labelText(&th)));
+            const ts = comptime n.text_style orelse label_zig.labelText(&th);
+            tb.t.c.text[l] = tb.tx.push(l, tb.strings.add(text), &ts);
             tb.t.seal(l);
             tb.t.seal(b);
             next.* += comptime @import("../comptime/flatten.zig").count(n);
@@ -213,9 +217,9 @@ pub fn Example(comptime th: Theme) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, .{});
                 _ = f.open(.none, toolbar_style);
-                const r = base.button(f, &th, .from("save"), "Save");
+                const r = button_zig.button(f, &th, .from("save"), "Save");
                 update(f, &app.tip, r);
-                _ = base.label(f, &th, "Scene 1");
+                _ = label_zig.label(f, &th, "Scene 1");
                 f.close();
                 show(f, &th, "save", &app.tip, "Save the scene (Ctrl+S)");
                 f.close();
@@ -230,7 +234,10 @@ pub fn Example(comptime th: Theme) type {
         };
         pub const T = Tooltip(th, .save, .tip);
         pub const spec = spec_zig.col(.{}, .{
-            spec_zig.row(toolbar_style, .{ base.ct.button(th, .save, .save_text), base.ct.label(th, .scene) }),
+            spec_zig.row(toolbar_style, .{
+                button_zig.ct.button(th, .save, .save_text),
+                label_zig.ct.label(th, .scene),
+            }),
             T.bubble(.save_tip),
         });
         pub const Ui = popover.ComptimePage(State, spec, th, T);
@@ -283,8 +290,9 @@ test "showFace: the theme's styles draw as show" {
         const tip: Tip = .{ .rested = 1, .shown = true };
         fn build(f: *Frame, k: u1) void {
             const th: *const Theme = &.default;
-            _ = base.button(f, th, .from("save"), "Save");
-            if (k == 0) show(f, th, "save", &tip, "Save the file") else showFace(f, th, "save", &tip, "Save the file", bubbleStyle(th, .{}), base.labelText(th));
+            _ = button_zig.button(f, th, .from("save"), "Save");
+            const text = label_zig.labelText(th);
+            if (k == 0) show(f, th, "save", &tip, "Save the file") else showFace(f, th, "save", &tip, "Save the file", bubbleStyle(th, .{}), text);
         }
     };
     try base.expectSameFace(.{ .nodes = 16, .texts = 4, .customs = 1, .strings = 64, .depth = 8 }, S.build, .{ 10, 10 });
@@ -308,7 +316,10 @@ const CtPage = struct {
     const E = Example(th);
     pub const State = struct { tip: Tip = .{} };
     pub const spec = spec_zig.col(.{}, .{
-        spec_zig.row(E.toolbar_style, .{ base.ct.button(th, .save, "Save"), base.ct.label(th, "Scene 1") }),
+        spec_zig.row(E.toolbar_style, .{
+            button_zig.ct.button(th, .save, "Save"),
+            label_zig.ct.label(th, "Scene 1"),
+        }),
         ct.tooltip(th, .save, .tip, "Save the scene (Ctrl+S)"),
     });
     pub const Ui = base.ComptimeUi(State, spec, th);
@@ -351,15 +362,18 @@ const restyled = struct {
         pub fn build(app: *App, f: *Frame) void {
             _ = f.open(.none, .{});
             _ = f.open(.none, E.toolbar_style);
-            update(f, &app.tip, base.button(f, &th, .from("save"), "Save"));
-            _ = base.label(f, &th, "Scene 1");
+            update(f, &app.tip, button_zig.button(f, &th, .from("save"), "Save"));
+            _ = label_zig.label(f, &th, "Scene 1");
             f.close();
             showFace(f, &th, "save", &app.tip, "Save the scene (Ctrl+S)", face, text);
             f.close();
         }
     };
     const spec = spec_zig.col(.{}, .{
-        spec_zig.row(E.toolbar_style, .{ base.ct.button(th, .save, "Save"), base.ct.label(th, "Scene 1") }),
+        spec_zig.row(E.toolbar_style, .{
+            button_zig.ct.button(th, .save, "Save"),
+            label_zig.ct.label(th, "Scene 1"),
+        }),
         spec_zig.styled(spec_zig.textStyled(ct.tooltip(th, .save, .tip, "Save the scene (Ctrl+S)"), text), face),
     });
     var h: base.Harness(App, base.ComptimeUi(CtPage.State, spec, th), E.limits) = .{};

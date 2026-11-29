@@ -12,6 +12,10 @@ const std = @import("std");
 const lcgf = @import("lcgf");
 const s = lcgf.spec;
 const w = lcgf.widgets_base;
+const button_zig = lcgf.widgets_button;
+const checkbox_zig = lcgf.widgets_checkbox;
+const label_zig = lcgf.widgets_label;
+const slider_zig = lcgf.widgets_slider;
 const interop = lcgf.ct_interop;
 const mem = lcgf.mem;
 const Context = lcgf.context.Context;
@@ -68,8 +72,8 @@ const Toolbar = struct {
 };
 const page_a = s.col(.{ .size = .{ .fill, .fill } }, .{
     s.row(.{ .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center, .fill = th.panel }, .{
-        w.ct.button(th, .add, .add_text),
-        w.ct.checkbox(th, .show_box, .show, .show_text),
+        button_zig.ct.button(th, .add, .add_text),
+        checkbox_zig.ct.checkbox(th, .show_box, .show, .show_text),
     }),
     interop.region(.list, .{ .size = .{ .fill, .fill } }),
 });
@@ -102,7 +106,7 @@ const PageA = struct {
         if (p.ui.signals.state.show) {
             _ = f.open(.none, .{ .dir = .y, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 4 });
             for (item_names[0..p.items], 0..) |name, k| {
-                if (w.button(&f, &th, .hash(name), name).clicked) p.picked = @intCast(k);
+                if (button_zig.button(&f, &th, .hash(name), name).clicked) p.picked = @intCast(k);
             }
             f.close();
         }
@@ -122,8 +126,8 @@ const Mixer = struct {
     volume: f32 = 0.5,
 };
 const panel = s.row(.{ .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center }, .{
-    w.ct.checkbox(th, .mute, .muted, .mute_text),
-    w.ct.slider(th, .volume, .volume),
+    checkbox_zig.ct.checkbox(th, .mute, .muted, .mute_text),
+    slider_zig.ct.slider(th, .volume, .volume, .{ .lo = 0, .hi = 1 }),
 });
 
 const PageB = struct {
@@ -140,9 +144,9 @@ const PageB = struct {
     fn frame(p: *PageB, in: *const Input) !*const DrawList {
         var f = p.ctx.begin(in);
         _ = f.open(.none, .{ .dir = .y, .size = .{ .fill, .fill } });
-        _ = w.label(&f, &th, "Channel 1");
+        _ = label_zig.label(&f, &th, "Channel 1");
         _ = f.custom(panel_id, .{ .size = .{ .fill, .px(40) } }, 0);
-        _ = w.label(&f, &th, "Channel 2");
+        _ = label_zig.label(&f, &th, "Channel 2");
         f.close();
         const outer = f.end(.{ .text = font });
         const region = rect4(outer.tree.rect(outer.tree.find(panel_id)));
@@ -164,7 +168,7 @@ const Header = struct {
 };
 const page_c = s.col(.{ .size = .{ .fill, .fill } }, .{
     s.row(.{ .size = .{ .fill, .fit }, .pad = @splat(8), .fill = th.panel }, .{
-        w.ct.checkbox(th, .grid_box, .grid, .grid_text),
+        checkbox_zig.ct.checkbox(th, .grid_box, .grid, .grid_text),
     }),
     s.row(.{ .size = .{ .fill, .fill } }, .{
         interop.region(.canvas, .{ .size = .{ .fill, .fill } }),

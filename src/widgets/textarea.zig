@@ -23,6 +23,7 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const label_zig = @import("label.zig");
 const tf = @import("textfield.zig");
 const keys = @import("keys.zig");
 const types = @import("../core/types.zig");
@@ -821,7 +822,7 @@ pub const Page = struct {
         notes: Field = .init("one\ntwo"),
         pub fn build(app: *App, f: *Frame) void {
             _ = f.open(.from("panel"), panel);
-            _ = base.label(f, &th, "Notes");
+            _ = label_zig.label(f, &th, "Notes");
             _ = textarea(f, &th, .from("notes"), &app.notes, rows, "Write here");
             f.close();
         }
@@ -832,7 +833,7 @@ pub const Page = struct {
         notes_hint: []const u8 = "Write here",
     };
     pub const spec = spec_zig.col(panel, .{
-        base.ct.label(th, .notes_text),
+        label_zig.ct.label(th, .notes_text),
         ct.textarea(th, .notes, .notes, rows, .notes_hint),
     });
     pub const Ui = base.ComptimeUi(State, spec, th);

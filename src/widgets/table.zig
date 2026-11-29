@@ -21,6 +21,8 @@ const signals = @import("../comptime/signals.zig");
 const flatten = @import("../comptime/flatten.zig");
 const a11y = @import("../a11y/tree.zig");
 const base = @import("base.zig");
+const label_zig = @import("label.zig");
+const button_zig = @import("button.zig");
 const list_zig = @import("list.zig");
 const Spec = spec_zig.Spec;
 const Theme = base.Theme;
@@ -245,7 +247,7 @@ pub fn keys(st: anytype, rows: u32, in: *const Input) void {
 /// the body's response and `body_rect` its last rect.
 pub fn update(st: anytype, th: *const Theme, rows: u32, headers: []const Response, handles: []const Response, header_x0: []const f32, body: Response, body_rect: types.Rect, in: *const Input) void {
     for (headers, handles, header_x0, 0..) |h, g, x0, k| {
-        if (h.clicked) sortBy(st, @intCast(k));
+        if (button_zig.activated(h.clicked, h.focused, in)) sortBy(st, @intCast(k));
         st.widths[k] = resize(st.widths[k], g.held, x0, in.pointer[0]);
     }
     if (body.clicked) {
@@ -316,7 +318,7 @@ pub fn table(f: *Frame, th: *const Theme, id: Id, comptime cols: usize, headers:
         hs.value = sortValue(st.sort == k, st.descending);
         const h = f.open(headerId(id, k), hs);
         _ = f.interact(h, .button);
-        _ = base.label(f, th, s);
+        _ = label_zig.label(f, th, s);
         _ = f.leaf(.none, markStyle(th, st.widths[k], st.sort == k, st.descending));
         var gs = handleStyle(th, st.widths[k], gr[k]);
         gs.value = st.widths[k];
@@ -334,7 +336,7 @@ pub fn table(f: *Frame, th: *const Theme, id: Id, comptime cols: usize, headers:
         _ = f.open(.none, rowStyle(th));
         for (0..cols) |k| {
             _ = f.open(.none, cellStyle(th, st.widths[k], st.row == i and st.col == k, r.focused));
-            _ = base.label(f, th, cells[data_row * cols + k]);
+            _ = label_zig.label(f, th, cells[data_row * cols + k]);
             f.close();
         }
         f.close();
@@ -360,14 +362,14 @@ pub const ct = struct {
         var hs: [cols]Spec = undefined;
         for (&hs, 0..) |*h, k| {
             h.* = spec_zig.row(.{}, .{
-                base.ct.label(th, headers),
+                label_zig.ct.label(th, headers),
                 Spec{ .kind = .col },
                 Spec{ .kind = .col, .id = std.fmt.comptimePrint("{s}_r{d}", .{ name, k }) },
             });
             h.id = std.fmt.comptimePrint("{s}_h{d}", .{ name, k });
         }
         var cell_row: [cols]Spec = undefined;
-        for (&cell_row) |*c| c.* = spec_zig.row(.{}, .{base.ct.label(th, cells)});
+        for (&cell_row) |*c| c.* = spec_zig.row(.{}, .{label_zig.ct.label(th, cells)});
         var body_rows: [rows]Spec = undefined;
         for (&body_rows) |*r| r.* = spec_zig.row(.{}, cell_row);
         var body = spec_zig.col(.{}, body_rows);
@@ -441,7 +443,7 @@ fn TableWidget(comptime name: [:0]const u8, comptime state: []const u8, comptime
                 hs.fill = headerFill(th, list_zig.ctResponse(ui, row(Ui, "h", k), in));
                 hs.value = sortValue(st.sort == k, st.descending);
                 const h = tb.t.push(head, headerId(id, k), &hs);
-                list_zig.pushLabel(tb, h, &.{ .role = .label }, hs_[k], &base.labelText(th));
+                list_zig.pushLabel(tb, h, &.{ .role = .label }, hs_[k], &label_zig.labelText(th));
                 _ = tb.t.push(h, .none, &markStyle(th, st.widths[k], st.sort == k, st.descending));
                 var gs = handleStyle(th, st.widths[k], list_zig.ctResponse(ui, row(Ui, "r", k), in));
                 gs.value = st.widths[k];
@@ -457,7 +459,7 @@ fn TableWidget(comptime name: [:0]const u8, comptime state: []const u8, comptime
                 const r = tb.t.push(body, .none, &rowStyle(th));
                 for (0..cols) |k| {
                     const c = tb.t.push(r, .none, &cellStyle(th, st.widths[k], st.row == i and st.col == k, focused));
-                    list_zig.pushLabel(tb, c, &.{ .role = .label }, cs[data_row * cols + k], &base.labelText(th));
+                    list_zig.pushLabel(tb, c, &.{ .role = .label }, cs[data_row * cols + k], &label_zig.labelText(th));
                     tb.t.seal(c);
                 }
                 tb.t.seal(r);
@@ -495,7 +497,7 @@ pub fn Example(comptime th: Theme) type {
 
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, panel);
-                _ = base.label(f, &th, "Files");
+                _ = label_zig.label(f, &th, "Files");
                 app.clicked = table(f, &th, .from("files"), 3, &file_headers, &file_cells, &app.table, &app.order).clicked;
                 f.close();
             }
@@ -509,7 +511,7 @@ pub fn Example(comptime th: Theme) type {
             table: State(3) = .{},
         };
         pub const spec = spec_zig.col(panel, .{
-            base.ct.label(th, .title),
+            label_zig.ct.label(th, .title),
             ct.table(th, .files, .table, .headers, .cells, 3, 5),
         });
         pub const Ui = base.ComptimeUi(PageState, spec, th);

@@ -5,8 +5,8 @@
 //! State lives in the application: the colour as an `Hsva` value (hue, saturation, value,
 //! opacity, each 0 to 1). The area and the slider tracks are painted with the stock material's
 //! linear gradients (`draw/features.zig`), so the picker is quads only: no texture, no custom
-//! draw. Each part works like `base.slider` (the value follows the pointer while held) and, while
-//! focused, answers the arrow keys, Home and End as an APG slider.
+//! draw. Each part works like `slider_zig.slider` (the value follows the pointer while held)
+//! and, while focused, answers the arrow keys, Home and End as an APG slider.
 
 const std = @import("std");
 const types = @import("../core/types.zig");
@@ -20,6 +20,8 @@ const signals = @import("../comptime/signals.zig");
 const flatten = @import("../comptime/flatten.zig");
 const a11y = @import("../a11y/tree.zig");
 const base = @import("base.zig");
+const label_zig = @import("label.zig");
+const slider_zig = @import("slider.zig");
 const list_zig = @import("list.zig");
 const Spec = spec_zig.Spec;
 const Theme = base.Theme;
@@ -370,7 +372,7 @@ pub fn Example(comptime th: Theme) type {
 
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, panel);
-                _ = base.label(f, &th, "Colour");
+                _ = label_zig.label(f, &th, "Colour");
                 _ = colorpicker(f, &th, .from("paint"), &app.color);
                 f.close();
             }
@@ -382,7 +384,7 @@ pub fn Example(comptime th: Theme) type {
             color: Hsva = start,
         };
         pub const spec = spec_zig.col(panel, .{
-            base.ct.label(th, .title),
+            label_zig.ct.label(th, .title),
             ct.colorpicker(th, .paint, .color),
         });
         pub const Ui = base.ComptimeUi(State, spec, th);

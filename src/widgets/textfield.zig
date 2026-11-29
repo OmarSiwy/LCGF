@@ -16,6 +16,7 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const label_zig = @import("label.zig");
 const types = @import("../core/types.zig");
 const spec_zig = @import("../comptime/spec.zig");
 const Frame = @import("../runtime/frame.zig").Frame;
@@ -597,9 +598,9 @@ pub const Page = struct {
         submits: u32 = 0,
         pub fn build(app: *App, f: *Frame) void {
             _ = f.open(.from("panel"), panel);
-            _ = base.label(f, &th, "Name");
+            _ = label_zig.label(f, &th, "Name");
             _ = textfield(f, &th, .from("name"), &app.name, "Your name");
-            _ = base.label(f, &th, "City");
+            _ = label_zig.label(f, &th, "City");
             _ = textfield(f, &th, .from("city"), &app.city, "");
             app.submits += @intFromBool(app.name.result.submitted) + @intFromBool(app.city.result.submitted);
             f.close();
@@ -614,9 +615,9 @@ pub const Page = struct {
         city_hint: []const u8 = "",
     };
     pub const spec = spec_zig.col(panel, .{
-        base.ct.label(th, .name_text),
+        label_zig.ct.label(th, .name_text),
         ct.textfield(th, .name, .name, .name_hint),
-        base.ct.label(th, .city_text),
+        label_zig.ct.label(th, .city_text),
         ct.textfield(th, .city, .city, .city_hint),
     });
     pub const Ui = base.ComptimeUi(State, spec, th);

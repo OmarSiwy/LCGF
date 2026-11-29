@@ -25,21 +25,21 @@ var wire: bool = true;
 
 fn build(f: *lcgf.frame.Frame, th: *const lcgf.widgets_base.Theme) void {
     _ = f.open(lcgf.types.Id.from("toolbar"), .{ .dir = .x, .size = .{ .fill, .fit }, .pad = @splat(8), .gap = 8, .cross = .center, .fill = th.panel });
-    _ = lcgf.widgets_base.button(f, th, lcgf.types.Id.from("reset"), "Reset");
-    _ = lcgf.widgets_base.checkbox(f, th, lcgf.types.Id.from("wire"), &wire, "Wireframe");
-    _ = lcgf.widgets_base.slider(f, th, lcgf.types.Id.from("exposure"), &exposure, 0, 4);
+    _ = lcgf.widgets_button.button(f, th, lcgf.types.Id.from("reset"), "Reset");
+    _ = lcgf.widgets_checkbox.checkbox(f, th, lcgf.types.Id.from("wire"), &wire, "Wireframe");
+    _ = lcgf.widgets_slider.slider(f, th, lcgf.types.Id.from("exposure"), &exposure, 0, 4);
     f.close();
     _ = f.open(lcgf.types.Id.from("body"), .{ .dir = .x, .size = .{ .fill, .fill } });
     _ = f.open(lcgf.types.Id.from("sidebar"), .{ .size = .{ .px(160), .fill }, .pad = @splat(8), .gap = 4, .fill = th.panel });
-    _ = lcgf.widgets_base.button(f, th, lcgf.types.Id.from("add"), "Add layer");
+    _ = lcgf.widgets_button.button(f, th, lcgf.types.Id.from("add"), "Add layer");
     var name: [24]u8 = undefined;
-    for (0..4) |i| _ = lcgf.widgets_base.label(f, th, std.fmt.bufPrint(&name, "Layer {d}", .{i}) catch "?");
+    for (0..4) |i| _ = lcgf.widgets_label.label(f, th, std.fmt.bufPrint(&name, "Layer {d}", .{i}) catch "?");
     f.close();
     // The custom viewport, with a floating panel over it and a clipped child.
     _ = f.open(.none, .{ .size = .{ .fill, .fill } });
     _ = f.custom(lcgf.types.Id.from("viewport"), .{ .size = .{ .fill, .fill } }, 7);
     _ = f.open(.none, .{ .float = true, .offset = .{ 24, 24 }, .size = .{ .px(220), .px(90) }, .pad = @splat(12), .gap = 8, .radius = 12, .fill = lcgf.types.Color.rgba(20, 22, 28, 235), .border = 2, .border_color = th.accent, .clip = true });
-    _ = lcgf.widgets_base.label(f, th, "Overlay on your pass");
+    _ = lcgf.widgets_label.label(f, th, "Overlay on your pass");
     _ = f.leaf(.none, .{ .size = .{ .px(400), .px(24) }, .radius = 6, .fill = lcgf.types.Color.rgb(200, 90, 60) }); // wider than the panel: clipped
     f.close();
     f.close();

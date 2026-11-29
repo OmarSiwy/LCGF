@@ -18,6 +18,7 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const label_zig = @import("label.zig");
 const keys = @import("keys.zig");
 const slider_zig = @import("slider.zig");
 const types = @import("../core/types.zig");
@@ -252,13 +253,13 @@ pub const Page = struct {
         band: [2]f32 = .{ 60, 140 },
         pub fn build(app: *App, f: *Frame) void {
             _ = f.open(.from("panel"), panel);
-            _ = base.label(f, &th, "Frequency");
+            _ = label_zig.label(f, &th, "Frequency");
             _ = range(f, &th, .from("band"), &app.band, 20, 200);
             f.close();
         }
     };
     pub const State = struct { band_text: []const u8 = "Frequency", band: [2]f32 = .{ 60, 140 } };
-    pub const spec = spec_zig.col(panel, .{ base.ct.label(th, .band_text), ct.range(th, .band, .band, .{ .lo = 20, .hi = 200 }) });
+    pub const spec = spec_zig.col(panel, .{ label_zig.ct.label(th, .band_text), ct.range(th, .band, .band, .{ .lo = 20, .hi = 200 }) });
     pub const Ui = base.ComptimeUi(State, spec, th);
     pub const Run = base.Harness(App, Ui, .{ .nodes = 16, .texts = 4, .customs = 1, .strings = 256, .depth = 8 });
 

@@ -16,6 +16,8 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const label_zig = @import("label.zig");
 const popover = @import("popover.zig");
 const types = @import("../core/types.zig");
 const simd = @import("../core/simd.zig");
@@ -63,7 +65,7 @@ pub fn Toast(comptime th: Theme, comptime name: @EnumLiteral(), comptime field: 
         /// root so it is drawn above the rest. The layer has no id (it takes no pointer
         /// input); it is told apart by its binding to `field`.
         pub fn layer(comptime text: anytype) Spec {
-            var t = spec_zig.row(.{}, .{base.ct.label(th, text)});
+            var t = spec_zig.row(.{}, .{label_zig.ct.label(th, text)});
             t.id = id;
             return .{ .kind = .col, .bind = field_name, .children = &.{t} };
         }
@@ -157,7 +159,7 @@ pub fn show(f: *Frame, th: *const Theme, comptime name: []const u8, t: *ToastSta
         const n = f.open(id, toastStyle(th, t.*));
         _ = f.interact(n, .{ .hover = true });
         f.tree().c.role[n.ix()] = @backingInt(role);
-        _ = base.label(f, th, text);
+        _ = label_zig.label(f, th, text);
         f.close();
     }
     f.close();
@@ -179,8 +181,8 @@ pub fn Example(comptime th: Theme) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, page_style);
                 _ = f.open(.none, toolbar_style);
-                const save = base.button(f, &th, .from("save"), "Save");
-                _ = base.label(f, &th, "Scene 1");
+                const save = button_zig.button(f, &th, .from("save"), "Save");
+                _ = label_zig.label(f, &th, "Scene 1");
                 f.close();
                 show(f, &th, "saved", &app.toast, save.clicked, "Scene saved");
                 f.close();
@@ -195,7 +197,7 @@ pub fn Example(comptime th: Theme) type {
         };
         pub const T = Toast(th, .saved, .toast, .save);
         pub const spec = spec_zig.col(page_style, .{
-            spec_zig.row(toolbar_style, .{ base.ct.button(th, .save, .save_text), base.ct.label(th, .scene) }),
+            spec_zig.row(toolbar_style, .{ button_zig.ct.button(th, .save, .save_text), label_zig.ct.label(th, .scene) }),
             T.layer(.saved_text),
         });
         pub const Ui = popover.ComptimePage(State, spec, th, T);

@@ -8,6 +8,9 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const checkbox_zig = @import("checkbox.zig");
+const label_zig = @import("label.zig");
 const types = @import("../core/types.zig");
 const Frame = @import("../runtime/frame.zig").Frame;
 const Input = @import("../core/input.zig").Input;
@@ -28,7 +31,7 @@ const a11y = @import("../a11y/tree.zig");
 /// keyboard focus first (`rove`); it is clamped into range. Returns the index of the button
 /// activated this frame, or `none`.
 pub fn bar(f: *Frame, th: *const Theme, ids: []const Id, titles: []const []const u8, current: *u32) u32 {
-    return barFace(f, th, ids, titles, current, barStyle(th), base.labelText(th));
+    return barFace(f, th, ids, titles, current, barStyle(th), label_zig.labelText(th));
 }
 
 /// `bar` laid out by `face` instead of `barStyle(th)`, its buttons' titles drawn in `text`; the
@@ -50,7 +53,7 @@ pub fn barFace(f: *Frame, th: *const Theme, ids: []const Id, titles: []const []c
     for (ids, titles, 0..) |id, title, k| {
         const item = f.open(id, itemStyle(th));
         const r = f.interact(item, sense(k == current.*));
-        f.setFill(item, base.buttonFill(th, r));
+        f.setFill(item, button_zig.buttonFill(th, r));
         f.setCursor(.pointer, r.hovered);
         _ = f.text(title, text);
         f.close();
@@ -65,10 +68,10 @@ pub fn barStyle(th: *const Theme) Style {
     return .{ .dir = .x, .pad = @splat(th.pad), .gap = th.gap, .cross = .center, .fill = th.panel, .radius = th.radius };
 }
 
-/// One button, as `base.buttonStyle`; filled as a button by interaction state
-/// (`base.buttonFill`).
+/// One button, as `button_zig.buttonStyle`; filled as a button by interaction state
+/// (`button_zig.buttonFill`).
 pub fn itemStyle(th: *const Theme) Style {
-    return base.buttonStyle(th);
+    return button_zig.buttonStyle(th);
 }
 
 // ---- accessibility ------------------------------------------------------------------------
@@ -95,8 +98,8 @@ pub const Move = struct { current: u32, focus: u32, activated: u32 };
 /// tab stop). A click on button `clicked` activates it, focuses it and makes it the tab
 /// stop. While button `focused` has focus, Right and Left move focus to the next and
 /// previous button (wrapping), Home and End to the first and last, and the tab stop follows;
-/// Enter and Space activate the focused button. `clicked` and `focused` are `none` when no
-/// button was clicked or has focus; then keys do nothing.
+/// Enter, and Space on release, activate the focused button (`keys.buttonPresses`). `clicked`
+/// and `focused` are `none` when no button was clicked or has focus; then keys do nothing.
 pub fn rove(current: u32, count: u32, clicked: u32, focused: u32, in: *const Input) Move {
     const last = count - 1;
     const click = clicked != none;
@@ -110,8 +113,8 @@ pub fn rove(current: u32, count: u32, clicked: u32, focused: u32, in: *const Inp
         const to = if (e.code == k.right) (foc + 1) % count else if (e.code == k.left) (foc + last) % count else if (e.code == k.home) 0 else if (e.code == k.end) last else none;
         foc = simd.selU(to != none, to, foc);
         cur = foc;
-        act = simd.selU(e.kind == .press and (e.code == keys.enter or e.code == keys.space), foc, act);
     }
+    act = simd.selU(keys.buttonPresses(in) != 0, foc, act);
     return .{ .current = cur, .focus = foc, .activated = act };
 }
 
@@ -128,7 +131,7 @@ pub const ct = struct {
         var names: [items.len][:0]const u8 = undefined;
         for (items, &kids, &names) |it, *k, *name| {
             if (it.len != 2) @compileError("a toolbar button is .{ id, title }");
-            k.* = spec_zig.row(itemStyle(&th), .{base.ct.label(th, it[1])});
+            k.* = spec_zig.row(itemStyle(&th), .{label_zig.ct.label(th, it[1])});
             k.id = @tagName(it[0]);
             name.* = @tagName(it[0]);
         }
@@ -169,7 +172,7 @@ pub const ct = struct {
                 const th = @TypeOf(ui.*).theme;
                 inline for (n.children, names) |item, name| {
                     var st = item.style;
-                    st.fill = base.buttonFill(&th, ui.response(next.*, in));
+                    st.fill = button_zig.buttonFill(&th, ui.response(next.*, in));
                     const i = t.push(row, .hash(name), &st);
                     next.* += 1;
                     ui.push(comptime spec_zig.inheritText(item.children[0], n.text_style), i, next, in);
@@ -198,7 +201,7 @@ pub fn Page(comptime th: Theme) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, column);
                 app.activated = bar(f, &th, &ids, &.{ "Bold", "Italic", "Underline" }, &app.current);
-                _ = base.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
+                _ = checkbox_zig.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
                 f.close();
             }
         };
@@ -213,7 +216,7 @@ pub fn Page(comptime th: Theme) type {
         };
         pub const spec = spec_zig.col(column, .{
             ct.toolbar(th, .current, .activated, .{ .{ .bold, .bold_text }, .{ .italic, .italic_text }, .{ .under, .under_text } }),
-            base.ct.checkbox(th, .wire, .wire, .wire_text),
+            checkbox_zig.ct.checkbox(th, .wire, .wire, .wire_text),
         });
         pub const Ui = base.ComptimeUi(State, spec, th);
         pub const Run = base.Harness(App, Ui, .{ .nodes = 32, .texts = 8, .customs = 1, .strings = 256, .depth = 8 });
@@ -233,7 +236,7 @@ pub const golden_frames = .{
 const Default = Page(.default);
 var harness: Default.Run = .{};
 
-/// Tree rows: root 0, column 1, bar 2, buttons 3/5/7 (labels after each), checkbox 9..11.
+/// Tree rows: root 0, column 1, bar 2, buttons 3/5/7 (labels after each), checkbox 9..12.
 const rows = struct {
     const bar = 2;
     const item = [3]u32{ 3, 5, 7 };
@@ -246,7 +249,8 @@ test "barFace: the theme's styles draw as bar" {
         var current: [2]u32 = .{ 0, 0 };
         fn build(f: *Frame, k: u1) void {
             const th: *const Theme = &.default;
-            _ = if (k == 0) bar(f, th, &ids, &titles, &current[k]) else barFace(f, th, &ids, &titles, &current[k], barStyle(th), base.labelText(th));
+            const text = label_zig.labelText(th);
+            _ = if (k == 0) bar(f, th, &ids, &titles, &current[k]) else barFace(f, th, &ids, &titles, &current[k], barStyle(th), text);
         }
     };
     try base.expectSameFace(.{ .nodes = 16, .texts = 4, .customs = 1, .strings = 64, .depth = 8 }, S.build, .{ 70, 20 });
@@ -272,13 +276,13 @@ const restyled = struct {
         pub fn build(app: *App, f: *Frame) void {
             _ = f.open(.none, column);
             _ = barFace(f, &th, &P.ids, &.{ "Bold", "Italic", "Underline" }, &app.current, face, text);
-            _ = base.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
+            _ = checkbox_zig.checkbox(f, &th, .from("wire"), &app.wire, "Wireframe");
             f.close();
         }
     };
     const spec = spec_zig.col(column, .{
         spec_zig.styled(spec_zig.textStyled(ct.toolbar(th, .current, .activated, .{ .{ .bold, .bold_text }, .{ .italic, .italic_text }, .{ .under, .under_text } }), text), face),
-        base.ct.checkbox(th, .wire, .wire, .wire_text),
+        checkbox_zig.ct.checkbox(th, .wire, .wire, .wire_text),
     });
     var h: base.Harness(App, base.ComptimeUi(P.State, spec, th), .{ .nodes = 32, .texts = 8, .customs = 1, .strings = 256, .depth = 8 }) = .{};
 };
@@ -294,7 +298,7 @@ test "toolbar: both front ends build one row of buttons" {
     const in: Input = .{ .viewport = .{ 320, 200 } };
     const out = try h.frame(&in);
     const t = out.runtime.tree;
-    try testing.expectEqual(@as(u32, 12), t.len);
+    try testing.expectEqual(@as(u32, 13), t.len);
     for (rows.item, Default.ids) |r, id| try testing.expectEqual(r, t.find(id));
     try testing.expect(t.rect(rows.item[1]).x0 >= t.rect(rows.item[0]).x1);
     try testing.expectEqual(none, h.app.activated);
@@ -346,7 +350,16 @@ test "rove: click activates and moves the stop; arrows move focus and stop; Ente
     try testing.expectEqual(Move{ .current = 0, .focus = none, .activated = none }, rove(0, 3, none, none, &ev.of(&.{k.right})));
     try testing.expectEqual(Move{ .current = 1, .focus = 1, .activated = none }, rove(0, 3, none, 0, &ev.of(&.{k.right})));
     try testing.expectEqual(Move{ .current = 2, .focus = 2, .activated = none }, rove(0, 3, none, 0, &ev.of(&.{k.left})));
-    try testing.expectEqual(Move{ .current = 2, .focus = 2, .activated = 2 }, rove(0, 3, none, 0, &ev.of(&.{ k.end, keys.space })));
+    // Space activates on release, not on press, and with no modifier held.
+    const at_end = Move{ .current = 2, .focus = 2, .activated = none };
+    try testing.expectEqual(at_end, rove(0, 3, none, 0, &ev.of(&.{ k.end, keys.space })));
+    const up: Input.Event = .{ .kind = .release, .code = keys.space };
+    const release: Input = .{ .events = &.{ .{ .kind = .press, .code = k.end }, up } };
+    try testing.expectEqual(Move{ .current = 2, .focus = 2, .activated = 2 }, rove(0, 3, none, 0, &release));
+    const ctrl: Input.Event = .{ .kind = .press, .code = keys.enter, .mods = .{ .ctrl = true } };
+    const ctrl_enter: Input = .{ .events = &.{ctrl} };
+    const stay = Move{ .current = 0, .focus = 0, .activated = none };
+    try testing.expectEqual(stay, rove(0, 3, none, 0, &ctrl_enter));
     try testing.expectEqual(Move{ .current = 0, .focus = 0, .activated = 0 }, rove(1, 3, none, 1, &ev.of(&.{ k.home, keys.enter })));
     try testing.expectEqual(types.Sense.button, sense(true));
     try testing.expect(!sense(false).focus);

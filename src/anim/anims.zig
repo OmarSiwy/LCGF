@@ -432,12 +432,14 @@ test "comptime spring rows are exact and use runtime SIMD dynamics through the l
 
 test "declared slider spring drives painted frames and honours reduced motion" {
     const w = @import("../widgets/base.zig");
+    const slider_zig = @import("../widgets/slider.zig");
     const theme = w.Theme{};
     const State = struct {
         volume: f32 = 0.25,
         pub const springs = .{ .volume = Spring{} };
     };
-    const Ui = w.ComptimeUi(State, w.ct.slider(theme, .knob, .volume), theme);
+    const knob = slider_zig.ct.slider(theme, .knob, .volume, .{ .lo = 0, .hi = 1 });
+    const Ui = w.ComptimeUi(State, knob, theme);
     const input: @import("../core/input.zig").Input = .{};
     var ui: Ui = .{};
     const initial = ui.frame(&input);

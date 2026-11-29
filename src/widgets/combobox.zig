@@ -15,6 +15,8 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const label_zig = @import("label.zig");
 const popover = @import("popover.zig");
 const menu = @import("menu.zig");
 const types = @import("../core/types.zig");
@@ -103,7 +105,7 @@ pub fn Combobox(comptime th: Theme, comptime name: @EnumLiteral(), comptime fiel
     return struct {
         /// The box, showing the string field `text`.
         pub fn input() Spec {
-            return base.ct.button(th, name, text);
+            return button_zig.ct.button(th, name, text);
         }
 
         /// The scrim and the list, shown while it is open, as menu.zig builds a menu's. Put it
@@ -168,8 +170,8 @@ fn named(comptime n: Spec, comptime want: []const u8) bool {
 /// The box: a theme button filled by its response, at least 160 wide, its text at the start,
 /// outlined in the accent colour while it has the keyboard (`focusBorders`).
 pub fn inputStyle(th: *const Theme, focused: bool, r: Response) Style {
-    var s = base.buttonStyle(th);
-    s.fill = base.buttonFill(th, r);
+    var s = button_zig.buttonStyle(th);
+    s.fill = button_zig.buttonFill(th, r);
     s.min = .{ 160, 0 };
     s.main = .start;
     s.border = 1;
@@ -406,7 +408,7 @@ pub fn input(f: *Frame, th: *const Theme, comptime name: []const u8, comptime de
     const b = f.open(.from(name), valued(inputStyle(th, st.focused, r), st.*));
     _ = f.interact(b, .button);
     role(f, b, .combobox);
-    _ = base.label(f, th, st.text());
+    _ = label_zig.label(f, th, st.text());
     f.close();
     return r;
 }
@@ -425,7 +427,7 @@ pub fn list(f: *Frame, th: *const Theme, comptime name: []const u8, comptime def
             const row = f.open(.from(partName(name, o)), optionStyle(th, st.active == k, st.selected == k));
             _ = f.interact(row, popover.overlay_sense);
             role(f, row, .option);
-            _ = base.label(f, th, texts[k]);
+            _ = label_zig.label(f, th, texts[k]);
             f.close();
         }
     }
@@ -452,7 +454,7 @@ pub fn Example(comptime th: Theme) type {
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, page_style);
                 _ = f.open(.none, toolbar_style);
-                _ = base.label(f, &th, "Fruit");
+                _ = label_zig.label(f, &th, "Fruit");
                 _ = input(f, &th, "fruit", fruits, &app.fruit, &fruit_texts);
                 f.close();
                 list(f, &th, "fruit", fruits, &app.fruit, &fruit_texts);
@@ -471,7 +473,7 @@ pub fn Example(comptime th: Theme) type {
         };
         pub const C = Combobox(th, .fruit, .fruit, .fruit_text, fruits);
         pub const spec = spec_zig.col(page_style, .{
-            spec_zig.row(toolbar_style, .{ base.ct.label(th, .caption), C.input() }),
+            spec_zig.row(toolbar_style, .{ label_zig.ct.label(th, .caption), C.input() }),
             C.layer(),
         });
         pub const Ui = popover.ComptimePage(State, spec, th, C);

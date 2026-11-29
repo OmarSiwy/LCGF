@@ -7,6 +7,7 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const label_zig = @import("label.zig");
 const types = @import("../core/types.zig");
 const Frame = @import("../runtime/frame.zig").Frame;
 const spec_zig = @import("../comptime/spec.zig");
@@ -85,13 +86,13 @@ pub fn Page(comptime th: Theme) type {
         pub const App = struct {
             pub fn build(_: *App, f: *Frame) void {
                 _ = f.open(.none, column);
-                _ = base.label(f, &th, "Above");
+                _ = label_zig.label(f, &th, "Above");
                 _ = separator(f, &th, .horizontal);
-                _ = base.label(f, &th, "Below");
+                _ = label_zig.label(f, &th, "Below");
                 _ = f.open(.none, row);
-                _ = base.label(f, &th, "Left");
+                _ = label_zig.label(f, &th, "Left");
                 _ = separator(f, &th, .vertical);
-                _ = base.label(f, &th, "Right");
+                _ = label_zig.label(f, &th, "Right");
                 f.close();
                 f.close();
             }
@@ -103,10 +104,10 @@ pub fn Page(comptime th: Theme) type {
             right: []const u8 = "Right",
         };
         pub const spec = spec_zig.col(column, .{
-            base.ct.label(th, .above),
+            label_zig.ct.label(th, .above),
             ct.separator(th, .horizontal),
-            base.ct.label(th, .below),
-            spec_zig.row(row, .{ base.ct.label(th, .left), ct.separator(th, .vertical), base.ct.label(th, .right) }),
+            label_zig.ct.label(th, .below),
+            spec_zig.row(row, .{ label_zig.ct.label(th, .left), ct.separator(th, .vertical), label_zig.ct.label(th, .right) }),
         });
         pub const Ui = base.ComptimeUi(State, spec, th);
         pub const Run = base.Harness(App, Ui, .{ .nodes = 32, .texts = 8, .customs = 1, .strings = 256, .depth = 8 });

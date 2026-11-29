@@ -13,6 +13,8 @@
 
 const std = @import("std");
 const base = @import("base.zig");
+const button_zig = @import("button.zig");
+const label_zig = @import("label.zig");
 const types = @import("../core/types.zig");
 const Input = @import("../core/input.zig").Input;
 const Frame = @import("../runtime/frame.zig").Frame;
@@ -196,12 +198,12 @@ pub fn Page(comptime th: Theme) type {
             zooms: u32 = 0,
             pub fn build(app: *App, f: *Frame) void {
                 _ = f.open(.none, column);
-                _ = base.label(f, &th, "Photo");
+                _ = label_zig.label(f, &th, "Photo");
                 _ = image(f, &th, photo, .{});
                 _ = image(f, &th, photo, boxed);
-                const b = f.open(.from("zoom"), base.buttonStyle(&th));
+                const b = f.open(.from("zoom"), button_zig.buttonStyle(&th));
                 const r = f.interact(b, .button);
-                f.setFill(b, base.buttonFill(&th, r));
+                f.setFill(b, button_zig.buttonFill(&th, r));
                 _ = image(f, &th, photo, thumb);
                 f.close();
                 app.zooms += @intFromBool(r.clicked);
@@ -212,9 +214,9 @@ pub fn Page(comptime th: Theme) type {
             caption: []const u8 = "Photo",
         };
         pub const spec = spec_zig.col(column, .{
-            base.ct.label(th, .caption), ct.image(th, photo, .{}), ct.image(th, photo, boxed),
+            label_zig.ct.label(th, .caption), ct.image(th, photo, .{}), ct.image(th, photo, boxed),
             blk: {
-                var b = spec_zig.row(base.buttonStyle(&th), .{ct.image(th, photo, thumb)});
+                var b = spec_zig.row(button_zig.buttonStyle(&th), .{ct.image(th, photo, thumb)});
                 b.id = "zoom";
                 break :blk b;
             },

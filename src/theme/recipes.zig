@@ -4,11 +4,9 @@
 pub const model = @import("recipe.zig");
 pub const controls = @import("recipe_controls.zig");
 pub const ct = @import("recipe_comptime.zig");
-pub const tests = @import("recipe_tests.zig");
 pub const parts = @import("recipe_parts.zig");
 pub const comptime_parts = @import("recipe_part_comptime.zig");
 pub const extra_controls = @import("recipe_extra_controls.zig");
-pub const extra_tests = @import("recipe_extra_tests.zig");
 pub const overlays = @import("recipe_overlays.zig");
 pub const defaults = model;
 pub const Recipe = model.Recipe;
@@ -46,4 +44,6 @@ pub const spinner = extra_controls.spinner;
 
 test {
     @import("std").testing.refAllDecls(@This());
+    _ = @import("recipe_tests.zig");
+    _ = @import("recipe_extra_tests.zig");
 }

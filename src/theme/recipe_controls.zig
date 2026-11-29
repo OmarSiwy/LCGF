@@ -666,10 +666,6 @@ pub fn slider(f: *Frame, id: types.Id, value: *f32, lo: f32, hi: f32, options: O
     return response;
 }
 
-/// Opens a plain box whose style is the recipe's root resolved this frame, over the
-/// environment and, when `interactive`, over hover and press of `id` (CSS `.card:hover`,
-/// `@media` on a `<div>`). It takes no focus and has no role of its own; children go before
-/// `endBox`. A box that is not interactive takes `.none` or any id.
 /// A box `beginBox` opened, for `endBox`.
 pub const OpenBox = struct {
     node: types.Node,
@@ -682,6 +678,10 @@ pub const OpenBox = struct {
     margin: [4]f32 = @splat(0),
 };
 
+/// Opens a plain box whose style is the recipe's root resolved this frame, over the
+/// environment and, when `interactive`, over hover and press of `id` (CSS `.card:hover`,
+/// `@media` on a `<div>`). It takes no focus and has no role of its own; children go before
+/// `endBox`. A box that is not interactive takes `.none` or any id.
 pub fn beginBox(f: *Frame, id: types.Id, interactive: bool, options: Options) style.Error!OpenBox {
     const recipe = options.recipe orelse model.Recipe{};
     const follower = options.follows != .none;

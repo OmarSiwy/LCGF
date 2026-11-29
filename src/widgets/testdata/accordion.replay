@@ -18,7 +18,7 @@ frame
 buttons
 # 4: Space on the focused header: it closes
 frame
-press 44
+release 44
 # 5: Enter: it opens again
 frame
 press 40
