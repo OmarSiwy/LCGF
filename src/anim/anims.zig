@@ -143,8 +143,12 @@ pub inline fn stepVector(comptime width: usize, c: anytype, i: usize, dt: f32) @
     const x: V = c.x[i..][0..width].*;
     const v: V = c.v[i..][0..width].*;
     const target: V = c.target[i..][0..width].*;
-    const k: V = c.stiffness[i..][0..width].*;
-    const d: V = c.damping[i..][0..width].*;
+    const k_in: V = c.stiffness[i..][0..width].*;
+    // Semi-implicit Euler is stable while `2 * d * h + k * h * h < 4` (the step matrix has trace
+    // `2 - k*h*h - d*h` and determinant `1 - d*h`). Clamp each lane just inside that bound
+    // (`d < 2 / h`, then `k` from what is left); a stable spring is not touched.
+    const d = @min(@as(V, c.damping[i..][0..width].*), @as(V, @splat(1.9)) / h);
+    const k = @min(k_in, (@as(V, @splat(3.9)) - @as(V, @splat(2)) * d * h) / (h * h));
     const v1 = v + (k * (target - x) - d * v) * h;
     const x1 = x + v1 * h;
     const left = @abs(target - x1);
@@ -312,7 +316,7 @@ test "step: every row is stepped as the scalar reference, across vectors and pad
     var ref_v: [n]f32 = undefined;
     for (0..n) |k| {
         const fk: f32 = @floatFromInt(k);
-        const i = aim(&a, Id.from("s").with(@intCast(k)), fk, 10 - fk, .{ .stiffness = 100 + fk, .damping = 10 + fk });
+        const i = aim(&a, Id.from("s").with(@intCast(k)), fk, 10 - fk, .{ .stiffness = 100 + fk, .damping = 10 + fk / 4 });
         ref_x[i] = fk;
         ref_v[i] = 0;
     }
@@ -494,4 +498,34 @@ test "comptime springs keep the host awake until they land" {
     try testing.expectEqual(1, ui.animated(.wireframe));
     try testing.expectEqual(types.inf, out.wake);
     try testing.expect(!ui.needsAnimationFrame());
+}
+
+test "step: a stiff, critically damped spring stays stable at the frame-time cap" {
+    var a = fixture(1);
+    const i = a.slot(Id.from("stiff"), 0);
+    a.c.target[i] = 100;
+    a.c.stiffness[i] = 800;
+    a.c.damping[i] = 56; // 2 * 56 / 30 + 800 / 900 is 4.62, past the explicit step's bound of 4
+    for (0..120) |_| {
+        _ = a.step(1.0 / 30.0);
+        try testing.expect(a.c.x[i] >= 0 and a.c.x[i] <= 150);
+    }
+    try testing.expect(@abs(a.c.x[i] - 100) < 1);
+}
+
+test "step: a stable spring follows the plain semi-implicit Euler trajectory" {
+    var a = fixture(1);
+    const i = a.slot(Id.from("soft"), 0);
+    a.c.target[i] = 100;
+    a.c.stiffness[i] = 170;
+    a.c.damping[i] = 26;
+    var x: f32 = 0;
+    var v: f32 = 0;
+    const h: f32 = 1.0 / 60.0;
+    for (0..30) |_| {
+        _ = a.step(h);
+        v += (170 * (100 - x) - 26 * v) * h;
+        x += v * h;
+        try testing.expectApproxEqAbs(x, a.c.x[i], 1e-3);
+    }
 }

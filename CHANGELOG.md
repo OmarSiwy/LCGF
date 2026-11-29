@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+- Touching a signal that was never set (`Cell.of` before its first change) is a no-op; it indexed 16 GiB past the version column.
+- Canvas rows survive a frame that was begun and not finished: `Context.canvas_gen` records which generation of the host's rows `DrawList.canvases` points at, so the next canvas no longer lands past them.
+- A stiff spring stays stable at a low frame rate: `step` clamps damping and stiffness per lane where the step would diverge (`2*d*h + k*h*h >= 4`); stable springs move as before.
+
 ### New
 
 - One text leaf in several styles: `f.textSpans(str, style, &spans, leaf_style)` takes `protocol.Span`s (from a byte on: size, colour, font), and `lcgf_app` lays the paragraph out and draws it so, each span in its face of `Options.fonts` through the text service (`Frame.endTextStyled`) and at its size and colour in the bundled font (`MonoParagraphs`). A host turns it on with `Context.enableSpans`; a frame without spans ends as before. The software `app-example` grew by the bundled font's paragraph code (1,198,672 bytes ReleaseSmall, within its gate). [Text](docs/guide/text.md)

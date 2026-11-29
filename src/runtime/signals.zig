@@ -44,8 +44,10 @@ pub const Signals = struct {
     pub fn bump(s: *Signals, sig: Signal, changed: bool) void {
         const open = s.depth != 0;
         const col = if (open) s.staged else s.version;
-        col[@backingInt(sig)] +%= @intFromBool(changed);
-        s.dirty = simd.orB(s.dirty, simd.andB(changed, !open));
+        // `unset` is no signal: it lands on the last (padding) row and adds nothing.
+        const real = simd.andB(changed, sig != .unset);
+        col[@min(@backingInt(sig), col.len - 1)] +%= @intFromBool(real);
+        s.dirty = simd.orB(s.dirty, simd.andB(real, !open));
     }
 
     /// Opens a transaction: changes until the matching `commit` become visible together, as one
@@ -525,4 +527,14 @@ test "Cell.of, Derived.of: no Signals until the first change; update computes on
     try testing.expectEqual(@as(u32, 2), app.calls);
     // A memo's own signal follows the same rule: created when its value first changes.
     try testing.expect(app.doubled.signal() != .unset);
+}
+
+test "touch: a signal never set is a no-op" {
+    var s = fixture(4);
+    const App = struct { items: Cell(u32) = .of(0) };
+    const app: App = .{};
+    s.touch(app.items.signal);
+    s.bump(.unset, false);
+    try testing.expect(!s.dirty);
+    try testing.expectEqual(@as(u32, 0), s.version[s.version.len - 1]);
 }

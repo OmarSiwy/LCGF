@@ -121,6 +121,8 @@ pub const Context = struct {
     customs: [2]Customs,
     strings: [2]Strings,
     cur: u1 = 0,
+    /// Which generation of the host's rows `draw.canvases` points at.
+    canvas_gen: u1 = 0,
     draw: DrawList,
     signals: Signals,
     anims: Anims,
@@ -179,8 +181,6 @@ pub const Context = struct {
     /// Set by `enableCanvas`: turns this frame's canvas nodes' custom commands into `canvas`
     /// commands after paint.
     canvas_hook: ?*const fn (ctx: *Context) void = null,
-    /// `frame` when `DrawList.canvases` last moved to its generation's rows.
-    canvas_frame: u32 = 0,
     /// Set by `enableKept`: text runs a shaper laid out, kept for the widgets that asked
     /// (src/runtime/kept.zig).
     kept: ?*@import("kept.zig").Kept = null,
@@ -282,24 +282,20 @@ pub const Context = struct {
         // No stamp may be this frame's or the last one's: those rows would read as canvases.
         for (rows) |*r| r.stamp = ctx.frame -% 2;
         ctx.draw.canvases = rows[@as(usize, ctx.cur) * n ..][0..n];
-        ctx.canvas_frame = ctx.frame;
+        ctx.canvas_gen = ctx.cur;
         ctx.canvas_hook = &markCanvases;
     }
 
-    /// This frame's canvas rows and last frame's. `DrawList.canvases` holds one generation:
-    /// until it moves in a frame it is last frame's, and the other lies `limits.customs` rows
-    /// before or after it, by generation. (No field for the rows: one cost the embedded
-    /// image's `Context.build` 70 bytes.)
+    /// This frame's canvas rows and last frame's. `DrawList.canvases` holds one generation,
+    /// `canvas_gen`; the other lies `limits.customs` rows before or after it. (No field for the
+    /// rows: one cost the embedded image's `Context.build` 70 bytes. `canvas_gen` is a `u1`
+    /// next to `cur`, and packs into the same byte.)
     pub fn canvasRows(ctx: *Context) [2][]draw_list.CanvasDraw {
         const n = ctx.limits.customs;
         const d = &ctx.draw;
-        if (ctx.canvas_frame != ctx.frame) {
-            const held = ctx.cur ^ 1;
-            const base = d.canvases.ptr - @as(usize, held) * n;
-            d.canvases = base[@as(usize, ctx.cur) * n ..][0..n];
-            ctx.canvas_frame = ctx.frame;
-        }
-        const base = d.canvases.ptr - @as(usize, ctx.cur) * n;
+        const base = d.canvases.ptr - @as(usize, ctx.canvas_gen) * n;
+        d.canvases = base[@as(usize, ctx.cur) * n ..][0..n];
+        ctx.canvas_gen = ctx.cur;
         return .{ d.canvases, base[@as(usize, ctx.cur ^ 1) * n ..][0..n] };
     }
 
@@ -1260,4 +1256,44 @@ test "Limits.depth below 2 is raised to 2: open and close under the root" {
         try testing.expectEqual(@as(u32, 0), f.tree().c.parent[1]);
         _ = f.end(.{});
     }
+}
+
+test "canvasRows: a frame begun and never finished leaves the host's rows where they were" {
+    const canvas = @import("../draw/canvas.zig");
+    const CanvasDraw = draw_list.CanvasDraw;
+    const limits: Limits = .{
+        .nodes = 16,
+        .texts = 4,
+        .customs = 4,
+        .strings = 64,
+        .signals = 2,
+        .memos = 2,
+        .depth = 6,
+    };
+    const S = struct {
+        var buffer: [Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    };
+    var ctx = try Context.init(&S.buffer, limits);
+    const n = limits.customs;
+    // The context's rows are the middle half; the quarters around them are not its to write.
+    var rows: [4 * n]CanvasDraw = undefined;
+    for (&rows) |*r| r.stamp = 0xdead_beef;
+    ctx.enableCanvas(rows[n .. 3 * n]);
+    var buf: [canvas.Instances.requiredBytes(2, 0, 1, .{})]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &buf };
+    var shapes: canvas.Instances = .init(&carver, 2, 0, 1, .{});
+    _ = shapes.segment(.{ 0, 0 }, .{ 10, 0 }, .{});
+    const all = [_]canvas.Range{shapes.since(0)};
+    const in: Input = .{ .viewport = .{ 200, 100 } };
+    var f = ctx.begin(&in);
+    _ = f.canvas(.from("sheet"), .{ .size = .{ .fill, .fill } }, &shapes, .{ .ranges = &all });
+    _ = f.end(.{});
+    _ = ctx.begin(&in); // given up, as frame.zig's tests do
+    f = ctx.begin(&in);
+    _ = f.canvas(.from("sheet"), .{ .size = .{ .fill, .fill } }, &shapes, .{ .ranges = &all });
+    _ = f.end(.{});
+    const at = @intFromPtr(ctx.draw.canvases.ptr);
+    try testing.expect(at >= @intFromPtr(&rows[n]) and at <= @intFromPtr(&rows[2 * n]));
+    for (rows[0..n]) |r| try testing.expectEqual(@as(u32, 0xdead_beef), r.stamp);
+    for (rows[3 * n ..]) |r| try testing.expectEqual(@as(u32, 0xdead_beef), r.stamp);
 }
