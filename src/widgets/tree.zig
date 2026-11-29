@@ -126,7 +126,9 @@ pub fn markStyle(th: *const Theme, parent: bool, expanded: bool) Style {
 /// The visible position at height `y`, for a tree view whose last rect starts at `top`, clamped
 /// into the `count` visible rows.
 pub fn rowAt(th: *const Theme, top: f32, y: f32, count: u32) u32 {
-    return list_zig.rowAt(th, top, y, count);
+    // An empty tree has no row to click: keep row 0 for `update`'s index.
+    const at = list_zig.rowAt(top + list_zig.inset(th), list_zig.rowHeight(th), y, count);
+    return @min(at, count -| 1);
 }
 
 /// Whether `x` is on item `depth`'s disclosure mark (or before it), for a tree view whose last

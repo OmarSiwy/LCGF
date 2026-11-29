@@ -14,6 +14,7 @@
 const std = @import("std");
 const types = @import("../core/types.zig");
 const mem = @import("../core/mem.zig");
+const simd = @import("../core/simd.zig");
 const Tree = @import("../core/tree.zig").Tree;
 const Input = @import("../core/input.zig").Input;
 const Frame = @import("../runtime/frame.zig").Frame;
@@ -117,12 +118,13 @@ pub fn optionFill(th: *const Theme, hot: bool, selected: bool) Color {
     return optionFills(th)[@as(u2, @intFromBool(hot)) | (@as(u2, @intFromBool(selected)) << 1)];
 }
 
-/// The option row at height `y`, for a list whose last rect starts at `top`: clamped into the
-/// `count` rows, so the border and padding pick the nearest row.
-pub fn rowAt(th: *const Theme, top: f32, y: f32, count: u32) u32 {
-    const k = @floor((y - top - inset(th)) / rowHeight(th));
+/// The option row at height `y`, for rows of height `pitch` the first of which starts at
+/// `top` (the list's top edge plus its top padding): clamped into the `count` rows, so the
+/// border and padding pick the nearest row; `none` for no rows.
+pub fn rowAt(top: f32, pitch: f32, y: f32, count: u32) u32 {
+    const k = @floor((y - top) / pitch);
     const hi: f32 = @floatFromInt(count -| 1);
-    return @intFromFloat(std.math.clamp(k, 0, hi));
+    return simd.selU(count == 0, none, @intFromFloat(std.math.clamp(k, 0, hi)));
 }
 
 // ---- behaviour: pure functions of the value and what happened -------------------------------
@@ -215,8 +217,9 @@ pub fn listFace(f: *Frame, th: *const Theme, id: Id, items: []const []const u8, 
     const n: u32 = @intCast(items.len);
     const box = f.open(id, face);
     const r = f.interact(box, .button);
-    const top = f.lastRect(id).y0;
-    const under = rowAt(th, top, f.in.pointer[1], n);
+    // ponytail: the rows are `optionStyle(th)`'s, so their pitch is the theme's, not `text`'s.
+    const top = f.lastRect(id).y0 + face.pad[1];
+    const under = rowAt(top, rowHeight(th), f.in.pointer[1], n);
     selected.* = click(selected.*, r.clicked, under);
     if (r.focused) selected.* = keys(selected.*, items, f.in, &default_keys);
     const t = f.tree();
@@ -273,7 +276,9 @@ fn ListWidget(comptime selected: []const u8, comptime options: []const Spec) typ
                 str.* = spec_zig.labelBytes(caption, &ui.signals.state);
             }
             var sel: u32 = @field(ui.signals.state, selected);
-            sel = click(sel, ctClicked(ui, row, event), rowAt(&Ui.theme, ctRect(ui, row).y0, in.pointer[1], options.len));
+            const top = ctRect(ui, row).y0 + inset(&Ui.theme);
+            const at = rowAt(top, rowHeight(&Ui.theme), in.pointer[1], options.len);
+            sel = click(sel, ctClicked(ui, row, event), at);
             if (ctResponse(ui, row, in).focused) sel = keys(sel, &items, in, &default_keys);
             ui.signals.set(comptime Ui.field(selected), sel);
         }
@@ -287,7 +292,8 @@ fn ListWidget(comptime selected: []const u8, comptime options: []const Spec) typ
             const r = ctResponse(ui, row, in);
             const count: u32 = n.children.len;
             const sel: u32 = @field(state, selected);
-            const under = rowAt(th, ctRect(ui, row).y0, in.pointer[1], count);
+            const top = ctRect(ui, row).y0 + n.style.pad[1];
+            const under = rowAt(top, rowHeight(th), in.pointer[1], count);
             const box = tb.t.push(parent, .hash(n.id.?), &n.style);
             tb.t.c.look[box].border_color = listBorder(th, r.focused).bitsOf();
             const first = tb.t.len;
@@ -606,11 +612,72 @@ test "step, typeAhead, rowAt, click: the behaviour as pure functions" {
     try testing.expectEqual(@as(u32, 1), typeAhead(&items, 2, 'a'));
     try testing.expectEqual(@as(u32, 2), typeAhead(&items, 2, 'z'));
     const h = rowHeight(&theme);
-    try testing.expectEqual(@as(u32, 0), rowAt(&theme, 10, 0, 4));
-    try testing.expectEqual(@as(u32, 1), rowAt(&theme, 10, 12 + h * 1.5, 4));
-    try testing.expectEqual(@as(u32, 3), rowAt(&theme, 10, 1000, 4));
+    try testing.expectEqual(@as(u32, 0), rowAt(12, h, 0, 4));
+    try testing.expectEqual(@as(u32, 1), rowAt(12, h, 12 + h * 1.5, 4));
+    try testing.expectEqual(@as(u32, 3), rowAt(12, h, 1000, 4));
+    try testing.expectEqual(none, rowAt(12, h, 20, 0));
     try testing.expectEqual(@as(u32, 5), click(5, false, 1));
     try testing.expectEqual(@as(u32, 1), click(5, true, 1));
+}
+
+test "listFace: a padded face selects the row the pointer is on" {
+    const limits: context.Limits = .{
+        .nodes = 32,
+        .texts = 8,
+        .customs = 1,
+        .strings = 256,
+        .depth = 8,
+    };
+    const S = struct {
+        var buf: [context.Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    };
+    var ctx = try context.Context.init(&S.buf, limits);
+    var face = listStyle(&theme);
+    face.pad = @splat(20);
+    const items = [_][]const u8{ "one", "two", "three" };
+    var sel: u32 = none;
+    var in: Input = .{ .viewport = .{ 400, 300 } };
+    for ([_]bool{ false, false, true, false }, 0..) |left, i| {
+        in.buttons.left = left;
+        var f = ctx.begin(&in);
+        _ = listFace(&f, &theme, .from("l"), &items, &sel, face, base.labelText(&theme));
+        const out = f.end(.{});
+        if (i == 0) {
+            // The first option row, two pixels above its bottom edge: still on "one".
+            const row0 = out.tree.rect(out.tree.find(.from("l")) + 1);
+            in.pointer = .{ (row0.x0 + row0.x1) * 0.5, row0.y1 - 2 };
+        }
+    }
+    // Failed before: `rowAt` took the theme's 2 px inset, not the face's padding, and chose row 1.
+    try testing.expectEqual(@as(u32, 0), sel);
+}
+
+test "list: a click on a list with no items selects nothing" {
+    const limits: context.Limits = .{
+        .nodes = 32,
+        .texts = 8,
+        .customs = 1,
+        .strings = 256,
+        .depth = 8,
+    };
+    const S = struct {
+        var buf: [context.Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    };
+    var ctx = try context.Context.init(&S.buf, limits);
+    var sel: u32 = none;
+    var in: Input = .{ .viewport = .{ 400, 300 } };
+    for ([_]bool{ false, false, true, false }, 0..) |left, i| {
+        in.buttons.left = left;
+        var f = ctx.begin(&in);
+        _ = list(&f, &theme, .from("l"), &.{}, &sel);
+        const out = f.end(.{});
+        if (i == 0) {
+            const box = out.tree.rect(out.tree.find(.from("l")));
+            in.pointer = .{ (box.x0 + box.x1) * 0.5, (box.y0 + box.y1) * 0.5 };
+        }
+    }
+    // Failed before: `rowAt` with no rows was 0, so the click selected row 0.
+    try testing.expectEqual(none, sel);
 }
 
 test "look: fills by table index from hover and selection; outline by focus" {

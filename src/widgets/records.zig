@@ -242,7 +242,7 @@ fn walk(f: *Frame, th: *const Theme, id: Id, t: Table, looks: []const Look, st: 
                 var c = r + 1;
                 const end = t.subtreeEnd(r);
                 while (c < end and n < ids.len) : (c = t.subtreeEnd(c)) {
-                    ids[n] = id.with(c).with(1);
+                    ids[n] = rid.with(0x7461_6200 + n);
                     titles[n] = t.text[c];
                     n += 1;
                 }
@@ -279,7 +279,11 @@ fn walk(f: *Frame, th: *const Theme, id: Id, t: Table, looks: []const Look, st: 
             .progress => _ = progress.progressFace(f, th, st.value[r], look.style),
             .separator => _ = separator.separatorFace(f, look.style),
             .toolbar => {
-                const ids = [_]Id{ rid.with(1), rid.with(2), rid.with(3) };
+                const ids = [_]Id{
+                    rid.with(0x746f_6f00),
+                    rid.with(0x746f_6f01),
+                    rid.with(0x746f_6f02),
+                };
                 _ = toolbar.barFace(f, th, &ids, &tool_titles, &st.sel[r], look.style, look.text);
             },
             .statusbar => _ = statusbar.barFace(f, &.{str}, look.style, look.text),
@@ -520,6 +524,49 @@ test "build: a token changed at run time shows on the next frame, nothing else r
     try testing.expectEqual(len, out.tree.len);
 }
 
+test "build: a press on a tab whose panel is a split does not move the split" {
+    const S = struct {
+        const lim: context.Limits = .{
+            .nodes = 64,
+            .texts = 16,
+            .customs = 1,
+            .strings = 512,
+            .depth = 16,
+        };
+        var buf: [context.Context.requiredBytes(lim)]u8 align(mem.column_align) = undefined;
+        const tbl: Table = .{
+            .kind = &.{ .tabs, .split, .label, .label },
+            .depth = &.{ 0, 1, 2, 2 },
+            .text = &.{ "", "Panel", "left", "right" },
+            .look = &.{
+                @backingInt(Kind.tabs),
+                @backingInt(Kind.split),
+                @backingInt(Kind.label),
+                @backingInt(Kind.label),
+            },
+        };
+    };
+    var ctx = try context.Context.init(&S.buf, S.lim);
+    var st: SceneState(4) = .{};
+    const th: Theme = .default;
+    const looks = kindLooks(&th);
+    var in: Input = .{ .viewport = .{ 400, 300 } };
+    const tab_id = page_id.with(0).with(0x7461_6200);
+    for ([_]bool{ false, false, true, true, false }, 0..) |left, i| {
+        in.buttons.left = left;
+        var f = ctx.begin(&in);
+        build(&f, &th, page_id, S.tbl, &looks, st.state());
+        const out = f.end(.{});
+        if (i == 0) {
+            const r = out.tree.rect(out.tree.find(tab_id));
+            in.pointer = .{ (r.x0 + r.x1) * 0.5, (r.y0 + r.y1) * 0.5 };
+        }
+    }
+    // Failed before: the tab and the split's handle shared an id, and the split jumped to the
+    // pointer.
+    try testing.expectEqual(@as(f32, 0.5), st.value[1]);
+}
+
 test "build: the data-built tree names its widgets and gives them their roles" {
     const p = &test_page;
     try p.init();
@@ -580,8 +627,12 @@ test "build: the data-built tree names its widgets and gives them their roles" {
     // And each tab is a tab named by its title.
     const tab_row = std.mem.indexOfScalar(Kind, scene.kind, .tabs).?;
     var c: u32 = @intCast(tab_row + 1);
-    while (scene.depth[c] > scene.depth[tab_row]) : (c = scene.subtreeEnd(c)) {
-        const id = @backingInt(page_id.with(c).with(1));
+    var tab_ix: u32 = 0;
+    while (scene.depth[c] > scene.depth[tab_row]) : ({
+        c = scene.subtreeEnd(c);
+        tab_ix += 1;
+    }) {
+        const id = @backingInt(page_id.with(@intCast(tab_row)).with(0x7461_6200 + tab_ix));
         const row = for (0..e.len) |k| {
             if (e.c.id[k] == id) break k;
         } else return error.NotExported;

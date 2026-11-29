@@ -152,6 +152,8 @@ pub fn show(f: *Frame, th: *const Theme, comptime name: []const u8, t: *ToastSta
     t.* = advance(t.*, trigger, f.ctx.inter.response(id).hovered, f.in.dt);
     _ = f.open(.none, layerStyle(th, f.in.viewport));
     if (t.shown) {
+        // Frames keep coming (30 Hz steps the fade) until it hides: an idle host would not.
+        _ = f.timer(id.with(0x7469), 1.0 / 30.0, .repeat);
         const n = f.open(id, toastStyle(th, t.*));
         _ = f.interact(n, .{ .hover = true });
         f.tree().c.role[n.ix()] = @backingInt(role);
@@ -247,6 +249,40 @@ test "Toast: the page agrees in both front ends, hidden and shown" {
     const r = t.rect(t.find(.from("saved")));
     try testing.expectEqual(@as(f32, 300 - 2 * Theme.default.pad), r.y1);
     try testing.expectApproxEqAbs(@as(f32, 200), (r.x0 + r.x1) * 0.5, 1);
+}
+
+test "show: a shown toast keeps the host building frames until it hides" {
+    const mem = @import("../core/mem.zig");
+    const limits: context.Limits = .{
+        .nodes = 32,
+        .texts = 8,
+        .customs = 1,
+        .strings = 256,
+        .depth = 8,
+    };
+    const S = struct {
+        var buf: [context.Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    };
+    var ctx = try context.Context.init(&S.buf, limits);
+    const th: Theme = .default;
+    var t: ToastState = .{};
+    var in: Input = .{ .viewport = .{ 400, 300 } };
+    var wake: f32 = 0;
+    for (0..4) |i| {
+        in.time = @as(f64, @floatFromInt(i)) / 60.0;
+        if (i > 0 and !ctx.needsFrame(&in)) continue;
+        var f = ctx.begin(&in);
+        show(&f, &th, "saved", &t, i == 0, "Saved");
+        wake = f.end(.{}).wake;
+    }
+    // Failed before: wake was inf and needsFrame false, so an idle host never hid the toast.
+    try testing.expect(t.shown);
+    try testing.expect(std.math.isFinite(wake) and wake <= duration);
+    // Hidden: no timer is asked for, so the host may sleep.
+    t = .{};
+    var f = ctx.begin(&in);
+    show(&f, &th, "saved", &t, false, "Saved");
+    try testing.expect(!std.math.isFinite(f.end(.{}).wake));
 }
 
 test "layerStyle, toastStyle: the theme's tokens and the fade" {

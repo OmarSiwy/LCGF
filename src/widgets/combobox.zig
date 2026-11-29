@@ -400,6 +400,9 @@ pub fn input(f: *Frame, th: *const Theme, comptime name: []const u8, comptime de
     };
     inline for (def.items, 0..) |o, k| hits.add(k, inter.response(.from(partName(name, o))));
     st.* = advance(texts, st.*, hits, f.in);
+    // Focus moved to another widget (Tab): the box no longer takes text. A press on the list
+    // or on nothing leaves focus at 0 and `advance` decides.
+    if (inter.focus != 0 and inter.focus != @backingInt(types.Id.from(name))) st.focused = false;
     const b = f.open(.from(name), valued(inputStyle(th, st.focused, r), st.*));
     _ = f.interact(b, .button);
     role(f, b, .combobox);
@@ -809,6 +812,61 @@ test "ComboState.setText: cut to the capacity, the caret at the end" {
     st.setText(&long);
     try testing.expectEqual(@as(u8, capacity), st.len);
     try testing.expectEqual(st.len, st.anchor);
+}
+
+test "input: text typed after Tab leaves the box goes to the focused field only" {
+    const wkeys = @import("keys.zig");
+    const textfield = @import("textfield.zig");
+    const mem = @import("../core/mem.zig");
+    const limits: context.Limits = .{
+        .nodes = 128,
+        .texts = 48,
+        .customs = 1,
+        .strings = 2048,
+        .depth = 16,
+    };
+    const S = struct {
+        var buf: [context.Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+        const def: menu.Def = .{ .items = &.{ "apple", "banana" } };
+    };
+    var ctx = try context.Context.init(&S.buf, limits);
+    const th: Theme = .default;
+    var cst: ComboState = .{};
+    var field: textfield.Text(16) = .{};
+    var in: Input = .{ .viewport = .{ 400, 300 } };
+    const texts = [_][]const u8{ "Apple", "Banana" };
+    const Frame1 = struct {
+        left: bool = false,
+        text: []const u8 = "",
+        events: []const Input.Event = &.{},
+    };
+    const steps = [_]Frame1{
+        .{}, // rest: learn the box's rect
+        .{ .left = true }, // press on the box: it takes the keyboard
+        .{}, // release: the list opens
+        .{ .events = &.{.{ .kind = .press, .code = popover.keys.escape }} }, // the list closes
+        .{ .events = &.{.{ .kind = .press, .code = wkeys.map.tab }} }, // focus moves to the field
+        .{ .text = "q", .events = &.{.{ .kind = .text, .at = 0, .len = 1 }} },
+    };
+    for (steps, 0..) |st, i| {
+        in.buttons.left = st.left;
+        in.text = st.text;
+        in.events = st.events;
+        var f = ctx.begin(&in);
+        _ = f.open(.from("page"), .{ .pad = @splat(8), .gap = 8 });
+        _ = input(&f, &th, "fruit", S.def, &cst, &texts);
+        _ = textfield.textfield(&f, &th, .from("name"), &field, "Name");
+        f.close();
+        list(&f, &th, "fruit", S.def, &cst, &texts);
+        const out = f.end(.{});
+        if (i == 0) {
+            const b = out.tree.rect(out.tree.find(.from("fruit")));
+            in.pointer = .{ (b.x0 + b.x1) * 0.5, (b.y0 + b.y1) * 0.5 };
+        }
+    }
+    try testing.expectEqualStrings("q", field.text());
+    // Failed before: the box, no longer focused, took the same "q" (and opened its list).
+    try testing.expectEqualStrings("", cst.text());
 }
 
 test "checkCombobox: the state field, the box's text and the options" {

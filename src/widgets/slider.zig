@@ -50,7 +50,10 @@ pub fn bindError(comptime State: type, comptime name: []const u8) ?[]const u8 {
 /// slider pattern), in event order, clamped to the ends. Auto-repeat moves again.
 pub fn keyed(value: f32, lo: f32, hi: f32, in: *const Input) ?f32 {
     const k = keys;
-    const step = (hi - lo) / 100;
+    // A reversed range keys as its ordered one (the pointer still runs right to left).
+    const a = @min(lo, hi);
+    const b = @max(lo, hi);
+    const step = (b - a) / 100;
     var v = value;
     var any = false;
     for (in.events) |e| {
@@ -67,14 +70,14 @@ pub fn keyed(value: f32, lo: f32, hi: f32, in: *const Input) ?f32 {
         else if (e.code == k.page_down)
             v - 10 * step
         else if (e.code == k.home)
-            lo
+            a
         else if (e.code == k.end)
-            hi
+            b
         else blk: {
             any = before;
             break :blk v;
         };
-        v = std.math.clamp(v, lo, hi);
+        v = std.math.clamp(v, a, b);
     }
     return if (any) v else null;
 }
@@ -104,6 +107,8 @@ pub fn slider(f: *Frame, th: *const Theme, id: Id, value: *f32, lo: f32, hi: f32
 /// `slider` with its track laid out by `face` instead of `sliderTrack(th)`, as `spec.styled`
 /// restyles `ct.slider`; the thumb is the theme's.
 pub fn sliderFace(f: *Frame, th: *const Theme, id: Id, value: *f32, lo: f32, hi: f32, face: Style) Response {
+    std.debug.assert(!std.math.isNan(lo));
+    std.debug.assert(!std.math.isNan(hi));
     const track = f.open(id, face);
     const r = f.interact(track, .{ .hover = true, .click = true, .drag = true, .focus = true });
     // `heldRect` is this slider's last rect exactly when `r.held` is set.
@@ -321,6 +326,41 @@ test "slider look: an 8 px track filled to the value's fraction, in both front e
     S.small.init();
     const narrow = try S.small.frame(&.{ .viewport = .{ 30, 40 } });
     try testing.expectEqual(@as(f32, 40), narrow.runtime.tree.rect(2).w());
+}
+
+test "slider: a focused slider over a reversed range keys within its ordered ends" {
+    const mem = @import("../core/mem.zig");
+    const context = @import("../runtime/context.zig");
+    const limits: context.Limits = .{
+        .nodes = 16,
+        .texts = 4,
+        .customs = 1,
+        .strings = 256,
+        .depth = 8,
+    };
+    const S = struct {
+        var buf: [context.Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    };
+    var ctx = try context.Context.init(&S.buf, limits);
+    const th: Theme = .default;
+    var v: f32 = 2;
+    var in: Input = .{ .viewport = .{ 200, 100 } };
+    const right = [_]Input.Event{.{ .kind = .press, .code = keys.right }};
+    const home = [_]Input.Event{.{ .kind = .press, .code = keys.home }};
+    for (0..5) |i| {
+        in.buttons.left = i == 1;
+        in.events = if (i == 3) &right else if (i == 4) &home else &.{};
+        var f = ctx.begin(&in);
+        _ = slider(&f, &th, .from("s"), &v, 4, 0);
+        const out = f.end(.{});
+        // Failed before: `clamp` asserted lo <= hi (a panic in Debug and ReleaseSafe).
+        try testing.expect(v >= 0 and v <= 4);
+        if (i == 0) {
+            const b = out.tree.rect(out.tree.find(.from("s")));
+            in.pointer = .{ (b.x0 + b.x1) * 0.5, (b.y0 + b.y1) * 0.5 };
+        }
+    }
+    try testing.expectEqual(@as(f32, 0), v);
 }
 
 test "keyed: arrows a hundredth, pages a tenth, Home and End the ends, clamped, in order" {

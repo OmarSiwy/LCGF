@@ -34,6 +34,8 @@ pub const Number = struct {
     value: f32 = 0,
     /// The text shown and edited: the value while not focused, what is typed while focused.
     text: tf.Text(24) = .{},
+    /// Focus last frame: the frame it is lost commits the text.
+    was_focused: bool = false,
 };
 
 /// The ends of a number field's value and its step (Up and Down; Page Up and Page Down step
@@ -78,7 +80,7 @@ pub fn show(s: *Number) void {
 pub fn parse(text: []const u8, range: Range) ?f32 {
     const v = std.fmt.parseFloat(f32, std.mem.trim(u8, text, " ")) catch return null;
     if (std.math.isNan(v)) return null;
-    return std.math.clamp(v, range.lo, range.hi);
+    return std.math.clamp(v, @min(range.lo, range.hi), @max(range.lo, range.hi));
 }
 
 /// The value after key `code` on a focused field, or null for a key that does not step:
@@ -98,7 +100,7 @@ pub fn stepped(value: f32, code: u8, range: Range) ?f32 {
         range.hi
     else
         return null;
-    return std.math.clamp(v, range.lo, range.hi);
+    return std.math.clamp(v, @min(range.lo, range.hi), @max(range.lo, range.hi));
 }
 
 /// Takes the typed text as the value (or, if it is not a number, the value back as the text).
@@ -115,8 +117,10 @@ pub fn commit(s: *Number, range: Range) void {
 pub fn behave(s: *Number, th: *const Theme, id: Id, r: Response, last: Rect, range: Range, in: *const Input) bool {
     const before = s.value;
     const t = &s.text;
-    // Unfocused, the text is the value: so this is also where losing focus takes the text.
-    if (!r.focused) commit(s, range);
+    // Unfocused, the value is the master and the text follows it; the frame focus is lost
+    // takes the typed text first.
+    if (s.was_focused and !r.focused) commit(s, range);
+    if (!r.focused) show(s);
     const ed = tf.point(t, th, r, last, in);
     const cx: edit.Context = .{ .clipboard = &t.clipboard, .copy_buf = &t.copied };
     var res: edit.Result = .{};
@@ -138,11 +142,14 @@ pub fn behave(s: *Number, th: *const Theme, id: Id, r: Response, last: Rect, ran
     last_cx.composition = k.composition(id, &t.ime);
     tf.orResult(&res, tf.feed(ed, in, id, null, last_cx));
     if (r.hovered and in.wheel[1] != 0) {
-        s.value = std.math.clamp(s.value + in.wheel[1] * range.step, range.lo, range.hi);
+        const a = @min(range.lo, range.hi);
+        const b = @max(range.lo, range.hi);
+        s.value = std.math.clamp(s.value + in.wheel[1] * range.step, a, b);
         show(s);
     }
     t.result = res;
     tf.follow(t, th, r, last);
+    s.was_focused = r.focused;
     return s.value != before;
 }
 
@@ -179,6 +186,8 @@ pub fn number(f: *Frame, th: *const Theme, id: Id, s: *Number, range: Range) Res
 /// `number` with its root laid out by `face` instead of `numberStyle(th, false, 0)`, as
 /// `spec.styled` restyles `ct.number`; focus still sets the border (`textfield.fieldFace`).
 pub fn numberFace(f: *Frame, th: *const Theme, id: Id, s: *Number, range: Range, face: Style) Response {
+    std.debug.assert(!std.math.isNan(range.lo));
+    std.debug.assert(!std.math.isNan(range.hi));
     const r0 = f.ctx.inter.response(id);
     _ = behave(s, th, id, r0, f.lastRect(id), range, f.in);
     tf.platform(f, &s.text);
@@ -327,6 +336,107 @@ test "parse, stepped: typed text and steps of a value" {
     try testing.expectEqual(@as(?f32, -1), stepped(0.5, keys.home, r));
     try testing.expectEqual(@as(?f32, 1), stepped(0.5, keys.end, r));
     try testing.expectEqual(@as(?f32, null), stepped(0.5, keys.enter, r));
+}
+
+test "parse, stepped, wheel: a reversed range clamps into its ordered ends" {
+    const mem = @import("../core/mem.zig");
+    const context = @import("../runtime/context.zig");
+    const limits: context.Limits = .{
+        .nodes = 16,
+        .texts = 4,
+        .customs = 1,
+        .strings = 256,
+        .depth = 8,
+    };
+    const S = struct {
+        var buf: [context.Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    };
+    const r: Range = .{ .lo = 10, .hi = 0 };
+    try testing.expectEqual(@as(?f32, 10), parse("50", r));
+    try testing.expectEqual(@as(?f32, 5), stepped(4, keys.up, r));
+    var ctx = try context.Context.init(&S.buf, limits);
+    const th: Theme = .default;
+    var n: Number = .{ .value = 3 };
+    var in: Input = .{ .viewport = .{ 200, 100 } };
+    var five = "5".*;
+    const typed = [_]Input.Event{
+        press(0x04, .{ .ctrl = true }),
+        .{ .kind = .text, .at = 0, .len = 1 },
+        press(keys.enter, .{}),
+    };
+    for (0..3) |i| {
+        in.buttons.left = i == 1;
+        if (i == 2) {
+            in.text = &five;
+            in.events = &typed;
+        }
+        var f = ctx.begin(&in);
+        _ = number(&f, &th, .from("n"), &n, r);
+        const out = f.end(.{});
+        if (i == 0) {
+            const b = out.tree.rect(out.tree.find(.from("n")));
+            in.pointer = .{ (b.x0 + b.x1) * 0.5, (b.y0 + b.y1) * 0.5 };
+        }
+    }
+    // Failed before: `clamp` asserted lo <= hi.
+    try testing.expectEqual(@as(f32, 5), n.value);
+}
+
+test "behave: the value is the master while unfocused; the text is taken when focus is lost" {
+    const mem = @import("../core/mem.zig");
+    const context = @import("../runtime/context.zig");
+    const limits: context.Limits = .{
+        .nodes = 32,
+        .texts = 8,
+        .customs = 1,
+        .strings = 256,
+        .depth = 8,
+    };
+    const S = struct {
+        var buf: [context.Context.requiredBytes(limits)]u8 align(mem.column_align) = undefined;
+    };
+    var ctx = try context.Context.init(&S.buf, limits);
+    const th: Theme = .default;
+    var n: Number = .{ .value = 5 };
+    var in: Input = .{ .viewport = .{ 400, 300 } };
+    // N1: a value the application writes to an unfocused field is kept (it was overwritten
+    // by the old text "5" before).
+    for (0..3) |i| {
+        if (i == 2) n.value = 9;
+        var f = ctx.begin(&in);
+        _ = number(&f, &th, .from("n"), &n, .{});
+        _ = f.end(.{});
+    }
+    try testing.expectEqual(@as(f32, 9), n.value);
+    try testing.expectEqualStrings("9", n.text.text());
+    // Type "7" into the focused field, then press elsewhere: the value is 7.
+    var seven = "7".*;
+    const Step = struct { at: [2]f32, left: bool, typed: bool = false };
+    const typed = [_]Input.Event{
+        press(0x04, .{ .ctrl = true }),
+        .{ .kind = .text, .at = 0, .len = 1 },
+    };
+    var box: Rect = .{ .x0 = 0, .y0 = 0, .x1 = 0, .y1 = 0 };
+    const steps = [_]Step{
+        .{ .at = .{ 0, 0 }, .left = false }, // rest: learn the box
+        .{ .at = .{ 0, 0 }, .left = true }, // press on the box (set below)
+        .{ .at = .{ 0, 0 }, .left = false },
+        .{ .at = .{ 0, 0 }, .left = false, .typed = true },
+        .{ .at = .{ 390, 290 }, .left = true }, // press elsewhere: focus lost
+        .{ .at = .{ 390, 290 }, .left = false },
+    };
+    for (steps, 0..) |st, i| {
+        const mid: [2]f32 = .{ (box.x0 + box.x1) * 0.5, (box.y0 + box.y1) * 0.5 };
+        in.pointer = if (i >= 1 and i <= 3) mid else st.at;
+        in.buttons.left = st.left;
+        in.text = seven[0..if (st.typed) 1 else 0];
+        in.events = typed[0..if (st.typed) 2 else 0];
+        var f = ctx.begin(&in);
+        _ = number(&f, &th, .from("n"), &n, .{});
+        const out = f.end(.{});
+        box = out.tree.rect(out.tree.find(.from("n")));
+    }
+    try testing.expectEqual(@as(f32, 7), n.value);
 }
 
 var page: Page.Run = .{};

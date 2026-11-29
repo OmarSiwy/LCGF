@@ -87,7 +87,8 @@ pub fn vlistStyle(th: *const Theme, visible: u32, scroll: f32) Style {
 /// The option row at height `y`, for a list whose last rect starts at `top` scrolled by
 /// `scroll`; clamped into the `count` rows.
 pub fn rowAt(th: *const Theme, top: f32, y: f32, scroll: f32, count: u32) u32 {
-    return list_zig.rowAt(th, top - scroll, y, count);
+    const at = list_zig.rowAt(top - scroll + list_zig.inset(th), list_zig.rowHeight(th), y, count);
+    return @min(at, count -| 1);
 }
 
 // ---- behaviour ---------------------------------------------------------------------------------

@@ -37,9 +37,17 @@ buttons left
 # 9: release: To back chosen, the menu closes
 frame
 buttons
-# 10: the context-menu key: opens at the canvas's corner
+# 10: press on the canvas: it takes the keyboard
+frame
+pointer 100 80
+buttons left
+# 11: release it, the pointer back at rest (the canvas keeps the keyboard, not the hover)
+frame
+buttons
+pointer 400 300
+# 12: the context-menu key: opens at the canvas's corner
 frame
 press 101
-# 11: Escape: closed
+# 13: Escape: closed
 frame
 press 41

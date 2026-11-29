@@ -28,6 +28,13 @@
 - The desktop examples are packages on `lcgf_app`, written as an application is: `main` calls `lcgf_app.run`, build.zig calls `lcgf.addApp` with the render back end left at its default. dashboard draws its charts with `Frame.canvas`; viewport's sphere is a `Surface` drawn by a WGSL shader, and a CPU-shaded `lcgf_app.Image` in the software window; texture gives its inner UI as an `lcgf_app.Image`. `ci/run.sh examples` builds and tests each package, `examples-x11` runs each window on the GPU and in software. [Examples](examples/README.md)
 - `zig build examples` tests the microcontroller demo and links it for a Cortex-M7; it no longer builds `example-<name>` X11 programs.
 - The window-resize comparison (bench/vs/window-resize) runs LCGF through `lcgf_app`'s X11 software window, where it ran on the example host.
+- A combo box loses its typing focus with the page's focus (Tab away no longer leaves it taking text).
+- `number.Number`: the value is the master while the field is not focused; a value the application writes is shown, and the text is committed when focus leaves or on Enter.
+- A shown toast keeps the host building frames until it hides.
+- The context-menu key opens only the menu of the focused target. `contextmenu.advance` takes `target_focused`.
+- `records.build`: tab and toolbar ids are derived from their own row, so a tab whose panel is a split no longer moves the split.
+- `list.rowAt(top, pitch, y, count)` takes the row geometry; `listFace` with its own padding or text size hits the row under the pointer; a click on an empty list selects nothing.
+- A run-time slider or number field over a reversed range clamps into it instead of panicking.
 
 ### Removed
 

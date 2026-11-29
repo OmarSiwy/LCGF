@@ -81,7 +81,9 @@ pub fn ContextMenu(comptime th: Theme, comptime name: @EnumLiteral(), comptime t
         pub fn step(sig: anytype, v: anytype) void {
             var hits: menu.Hits = .{ .outside = v.responseOf(partName(id, "scrim")).pressed };
             inline for (0..comptime def.count()) |k| hits.add(k, v.responseOf(partName(id, def.name(k))));
-            sig.set(field, advance(def, @field(sig.state, field_name), v.last.of(target_name), hits, v.in));
+            // one ComptimePage holds one context menu: the key is its own
+            const st = @field(sig.state, field_name);
+            sig.set(field, advance(def, st, v.last.of(target_name), true, hits, v.in));
         }
 
         pub fn part(comptime n: Spec, st: anytype, v: anytype) ?Part {
@@ -122,9 +124,18 @@ pub fn listStyle(th: *const Theme, at: [2]f32) Style {
 /// One frame of a context menu. A press of the secondary button on the target (its rect last
 /// frame) opens the menu with its corner at the pointer, also when it is already open; one
 /// anywhere else closes it. The context-menu key, or Shift+F10 (the APG's keys for it), opens a
-/// closed menu at the target's top-left corner. While it is open it follows `menu.advance`
-/// (a primary press outside it closes it, keys move, choose and close).
-pub fn advance(comptime def: menu.Def, st: ContextState, target: Rect, hits: menu.Hits, in: *const Input) ContextState {
+/// closed menu at the target's top-left corner, when `target_focused` (the target has the
+/// keyboard: the key opens the menu of one target, not of every one on the page). While it
+/// is open it follows `menu.advance` (a primary press outside it closes it, keys move, choose
+/// and close).
+pub fn advance(
+    comptime def: menu.Def,
+    st: ContextState,
+    target: Rect,
+    target_focused: bool,
+    hits: menu.Hits,
+    in: *const Input,
+) ContextState {
     var s = st;
     s.right = in.buttons.right;
     s.menu.chosen = 0;
@@ -138,7 +149,7 @@ pub fn advance(comptime def: menu.Def, st: ContextState, target: Rect, hits: men
     if (!s.menu.open) {
         const k = popover.keys;
         const key = popover.keyCount(in, k.menu, .{}, false) + popover.keyCount(in, k.f10, .{ .shift = true }, true);
-        if (key != 0) {
+        if (key != 0 and target_focused) {
             s.menu = .{ .open = true };
             s.at = .{ target.x0, target.y0 };
         }
@@ -174,7 +185,8 @@ pub fn show(f: *Frame, th: *const Theme, comptime name: []const u8, comptime tar
     const inter = &f.ctx.inter;
     var hits: menu.Hits = .{ .outside = inter.response(.from(partName(name, "scrim"))).pressed };
     inline for (0..comptime def.count()) |k| hits.add(k, inter.response(.from(partName(name, def.name(k)))));
-    st.* = advance(def, st.*, f.lastRect(.from(target)), hits, f.in);
+    const focused = inter.focus == @backingInt(types.Id.from(target));
+    st.* = advance(def, st.*, f.lastRect(.from(target)), focused, hits, f.in);
     if (!st.menu.open) return st.menu.chosen;
     _ = f.interact(f.open(.from(partName(name, "scrim")), popover.scrimStyle(f.in.viewport)), popover.overlay_sense);
     const list = f.open(.from(partName(name, "panel")), listStyle(th, st.at));
@@ -270,7 +282,7 @@ pub const golden_frames = .{
     .{ "contextmenu-open", 1 },
     .{ "contextmenu-keyed", 5 },
     .{ "contextmenu-sub", 7 },
-    .{ "contextmenu-key", 10 },
+    .{ "contextmenu-key", 12 },
 };
 
 /// What tools/golden/ dumps: the page's harness over `replay`.
@@ -341,7 +353,7 @@ test "ContextMenu: the example replay gives the same frames in both front ends" 
     var contacts: [1]Input.Contact = undefined;
     const buf: Replay.Buffers = .{ .text = &text, .events = &evs, .contacts = &contacts };
     var r: Replay = .{ .src = replay };
-    var st: [12]ContextState = undefined;
+    var st: [14]ContextState = undefined;
     while (try r.next(buf)) |in| {
         const k = h.frames;
         const out = try h.frame(in);
@@ -360,44 +372,57 @@ test "ContextMenu: the example replay gives the same frames in both front ends" 
             for (want) |w| try testing.expectEqual(w[1], t.rect(t.find(.hash(w[0]))));
         }
     }
-    try testing.expectEqual(@as(u32, 12), h.frames);
+    try testing.expectEqual(@as(u32, 14), h.frames);
     try testing.expect(!st[0].menu.open and st[1].menu.open);
     try testing.expectEqual([2]f32{ 150, 100 }, st[1].at);
     try testing.expectEqual(@as(u8, 1), st[3].menu.active);
     try testing.expectEqual(@as(u8, 3), st[5].menu.active);
     try testing.expect(st[6].menu.sub and st[7].menu.sub_active == 1);
     try testing.expect(!st[9].menu.open and st[9].menu.chosen == 6);
-    try testing.expect(st[10].menu.open);
-    try testing.expectEqual([2]f32{ 8, 34 }, st[10].at);
-    try testing.expect(!st[11].menu.open);
+    try testing.expect(st[12].menu.open);
+    try testing.expectEqual([2]f32{ 8, 34 }, st[12].at);
+    try testing.expect(!st[13].menu.open);
+}
+
+test "advance: the menu key opens the menu of the focused target only" {
+    const k = popover.keys;
+    const a: Rect = .{ .x0 = 0, .y0 = 0, .x1 = 50, .y1 = 50 };
+    const b: Rect = .{ .x0 = 100, .y0 = 0, .x1 = 150, .y1 = 50 };
+    const in: Input = .{ .events = &.{.{ .kind = .press, .code = k.menu }} };
+    // Failed before: `advance` took no focus, so both menus of a page opened at once.
+    const sa = advance(edit_menu, .{}, a, false, .{}, &in);
+    const sb = advance(edit_menu, .{}, b, true, .{}, &in);
+    try testing.expect(!sa.menu.open);
+    try testing.expect(sb.menu.open);
+    try testing.expectEqual([2]f32{ 100, 0 }, sb.at);
 }
 
 test "golden_frames: name frames the replay has" {
-    inline for (golden_frames) |g| try testing.expect(g[1] < 12);
+    inline for (golden_frames) |g| try testing.expect(g[1] < 14);
 }
 
 test "advance: the secondary button and the menu key open it; it then works as a menu" {
     const target: Rect = .{ .x0 = 10, .y0 = 20, .x1 = 110, .y1 = 120 };
     const k = popover.keys;
     var in: Input = .{ .pointer = .{ 50, 60 }, .buttons = .{ .right = true } };
-    var s = advance(edit_menu, .{}, target, .{}, &in);
+    var s = advance(edit_menu, .{}, target, true, .{}, &in);
     try testing.expect(s.menu.open and s.right);
     try testing.expectEqual([2]f32{ 50, 60 }, s.at);
     // Held: not a new press.
     in.pointer = .{ 70, 80 };
-    s = advance(edit_menu, s, target, .{}, &in);
+    s = advance(edit_menu, s, target, true, .{}, &in);
     try testing.expectEqual([2]f32{ 50, 60 }, s.at);
     in.buttons.right = false;
-    s = advance(edit_menu, s, target, .{}, &in);
+    s = advance(edit_menu, s, target, true, .{}, &in);
     // Pressed again elsewhere on the target: opens there; off the target: closes.
     in.buttons.right = true;
-    s = advance(edit_menu, s, target, .{}, &in);
+    s = advance(edit_menu, s, target, true, .{}, &in);
     try testing.expect(s.menu.open);
     try testing.expectEqual([2]f32{ 70, 80 }, s.at);
     in.buttons.right = false;
-    s = advance(edit_menu, s, target, .{}, &in);
+    s = advance(edit_menu, s, target, true, .{}, &in);
     in = .{ .pointer = .{ 300, 300 }, .buttons = .{ .right = true } };
-    s = advance(edit_menu, s, target, .{}, &in);
+    s = advance(edit_menu, s, target, true, .{}, &in);
     try testing.expect(!s.menu.open);
     // The menu key and Shift+F10 open at the target's corner; F10 alone does not.
     const ev = struct {
@@ -407,18 +432,18 @@ test "advance: the secondary button and the menu key open it; it then works as a
     }.of;
     var e = ev(k.f10, .{});
     in = .{ .events = &e };
-    try testing.expect(!advance(edit_menu, .{}, target, .{}, &in).menu.open);
+    try testing.expect(!advance(edit_menu, .{}, target, true, .{}, &in).menu.open);
     e = ev(k.f10, .{ .shift = true });
-    s = advance(edit_menu, .{}, target, .{}, &in);
+    s = advance(edit_menu, .{}, target, true, .{}, &in);
     try testing.expect(s.menu.open);
     try testing.expectEqual([2]f32{ 10, 20 }, s.at);
     e = ev(k.menu, .{});
-    try testing.expect(advance(edit_menu, .{}, target, .{}, &in).menu.open);
+    try testing.expect(advance(edit_menu, .{}, target, true, .{}, &in).menu.open);
     // Open, it is a menu: Down, Enter chooses Copy.
     e = ev(k.down, .{});
-    s = advance(edit_menu, s, target, .{}, &in);
+    s = advance(edit_menu, s, target, true, .{}, &in);
     e = ev(k.enter, .{});
-    s = advance(edit_menu, s, target, .{}, &in);
+    s = advance(edit_menu, s, target, true, .{}, &in);
     try testing.expectEqual(@as(u8, 2), s.menu.chosen);
     try testing.expect(!s.menu.open);
 }
@@ -459,12 +484,13 @@ fn runScript(comptime n: usize, script: [n]Step) ![n]ContextState {
 
 test "ContextMenu: secondary click, pointer and keys in both front ends" {
     const k = popover.keys;
-    const s = try runScript(10, .{
+    const s = try runScript(11, .{
         .{ .aim = .{ .at = .{ 100, 80 } }, .right = true }, // on the canvas: open at the pointer
         .{ .aim = .{ .at = .{ 100, 80 } } },
         .{ .aim = .{ .part = "ctx_paste" } }, // highlight Paste
         .{ .aim = .{ .part = "ctx_paste" }, .left = true },
         .{ .aim = .{ .part = "ctx_paste" } }, // chosen: 3
+        .{ .aim = .{ .at = .{ 100, 80 } }, .left = true }, // press the canvas: it takes the keys
         .{ .aim = .{ .at = .{ 390, 290 } }, .key = k.menu }, // the menu key: open at the canvas
         .{ .aim = .{ .at = .{ 390, 290 } }, .key = k.up }, // wraps to Arrange
         .{ .aim = .{ .at = .{ 390, 290 } }, .key = k.right }, // its submenu
@@ -475,10 +501,10 @@ test "ContextMenu: secondary click, pointer and keys in both front ends" {
     try testing.expectEqual([2]f32{ 100, 80 }, s[0].at);
     try testing.expectEqual(@as(u8, 2), s[2].menu.active);
     try testing.expectEqual(@as(u8, 3), s[4].menu.chosen);
-    try testing.expect(s[5].menu.open);
-    try testing.expectEqual(@as(u8, 3), s[6].menu.active);
-    try testing.expect(s[7].menu.sub);
-    try testing.expect(!s[8].menu.open and !s[9].menu.open);
+    try testing.expect(s[6].menu.open);
+    try testing.expectEqual(@as(u8, 3), s[7].menu.active);
+    try testing.expect(s[8].menu.sub);
+    try testing.expect(!s[9].menu.open and !s[10].menu.open);
 }
 
 var sem: [2]popover.Semantic(64) = .{ .{}, .{} };
