@@ -527,10 +527,12 @@ test "metal not shown: a refused frame owes the whole window, drawn when it is s
     try fx.run(&app, seconds(0.3));
     if (fx.gw.stats.presents == 0) return error.SkipZigTest;
     const whole = fx.gw.stats.whole;
+    const refused = fx.gw.stats.not_shown;
     fx.gw.refuse = 2;
     app.toggles = 1;
     fx.ctx.waker.post();
     try fx.run(&app, seconds(2 * gpu_loop.retry_seconds + 0.5));
-    try testing.expectEqual(@as(u32, 2), fx.gw.stats.not_shown);
+    // Two refused here; more when a hidden or occluded window (a CI runner's) takes no drawable.
+    try testing.expect(fx.gw.stats.not_shown - refused >= 2);
     try testing.expect(fx.gw.stats.whole > whole);
 }
