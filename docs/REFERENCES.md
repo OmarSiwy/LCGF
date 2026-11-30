@@ -19,9 +19,9 @@ Historical source paths in this index refer to the archived revision. [Source tr
 | Zed commit | Zed commit: Linux renderer moved from Blade to wgpu (memory discussion) | https://git.secluded.site/zed/commit/af8ea0d6c26192c45f44f473c0d4a7d6f72ed018 | 20 |
 | LVGL requirements | LVGL requirements: minimum flash and RAM | https://docs.lvgl.io/9.5/introduction/requirements.html | 19 |
 | 135 MB to 30 MB by dropping the GPU renderer | 135 MB to 30 MB by dropping the GPU renderer (where GUI memory goes) | https://dev.to/trystan_sarrade/how-i-took-my-rust-gui-from-135-mb-to-30-mb-by-ditching-the-gpu-2i7d | 18 |
-| Casey Muratori | Casey Muratori: Designing and Evaluating Reusable Components (granularity, redundancy, coupling, retention, flow control) | .claude/skills/system-api-design/SKILL.md (summary); original: caseymuratori.com/blog_0024 | 17 |
-| Casey Muratori | Casey Muratori: Semantic Compression | .claude/skills/system-api-design/SKILL.md (summary); original: caseymuratori.com/blog_0015 | 17 |
-| Casey Muratori | Casey Muratori: Clean Code, Horrible Performance | .claude/skills/data-oriented-design/SKILL.md (summary); original: computerenhance.com | 17 |
+| Casey Muratori | Casey Muratori: Designing and Evaluating Reusable Components (granularity, redundancy, coupling, retention, flow control) | docs/design/system-api-design.md (summary); original: caseymuratori.com/blog_0024 | 17 |
+| Casey Muratori | Casey Muratori: Semantic Compression | docs/design/system-api-design.md (summary); original: caseymuratori.com/blog_0015 | 17 |
+| Casey Muratori | Casey Muratori: Clean Code, Horrible Performance | docs/design/data-oriented-design.md (summary); original: computerenhance.com | 17 |
 | Clay README | Clay README: arena memory, bounded-pass layout, renderer-agnostic commands | https://github.com/nicbarker/clay | 14 |
 | Makepad docs | Makepad docs: shader-styled widgets, live DSL | https://publish.obsidian.md/makepad-docs | 13 |
 | Iced 0.14 release notes | Iced 0.14 release notes: reactive rendering, animation API, input method support | https://github.com/iced-rs/iced/releases/tag/0.14.0 | 11 |
@@ -40,19 +40,19 @@ Historical source paths in this index refer to the archived revision. [Source tr
 | Dear ImGui wiki | Dear ImGui wiki: implementing power save / idling | https://github.com/ocornut/imgui/wiki/Implementing-Power-Save%2C-aka-Idling-outside-of-ImGui | 3 |
 | Zig 0.17 build system | Zig 0.17 build system: configurer / maker split | prototype/build.zig (verified example); background: https://dispatch-blog.hashnode.dev/zig-0-17-split-its-build-into-two-processes-why-that-matters | 3 |
 | Laine and Karras 2011 | Laine and Karras 2011: High-Performance Software Rasterization on GPUs | https://diglib.eg.org/handle/10.2312/14912 | 3 |
-| Mike Acton | Mike Acton: Data-Oriented Design and C++ (CppCon 2014) | .claude/skills/data-oriented-design/SKILL.md (summary); original: Mike Acton, CppCon 2014 (talk) | 3 |
+| Mike Acton | Mike Acton: Data-Oriented Design and C++ (CppCon 2014) | docs/design/data-oriented-design.md (summary); original: Mike Acton, CppCon 2014 (talk) | 3 |
 | egui feature list | egui feature list (immediate mode, AccessKit) | https://docs.rs/crate/egui/0.37.0 | 2 |
 | Qt custom render node | Qt custom render node: the three ways to integrate custom rendering | https://doc.qt.io/qt-6/qtquick-scenegraph-customrendernode-example.html | 2 |
 | Floem README | Floem README: signals over a view tree built once, virtual list, renderers | https://github.com/lapce/floem | 2 |
 | Zig 0.17 upgrade guide | Zig 0.17 upgrade guide: breaking changes | docs/ZIG_0_17_1.md (verified on the compiler); background: https://blog.codercops.com/blog/zig-0-17-upgrade-guide-breaking-changes-2026 | 2 |
 | CUDA programming guide | CUDA programming guide: graphics interoperability | https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/graphics-interop.html | 2 |
-| Andrew Kelley | Andrew Kelley: Practical Data-Oriented Design (talk) | .claude/skills/data-oriented-design/SKILL.md (summary); original: Andrew Kelley, Practical Data-Oriented Design (talk) | 2 |
+| Andrew Kelley | Andrew Kelley: Practical Data-Oriented Design (talk) | docs/design/data-oriented-design.md (summary); original: Andrew Kelley, Practical Data-Oriented Design (talk) | 2 |
 | egui-wgpu CallbackTrait | egui-wgpu CallbackTrait: prepare / finish_prepare / paint in the same pass | https://docs.rs/egui-wgpu/latest/egui_wgpu/trait.CallbackTrait.html | 1 |
 | Iced Shader widget | Iced Shader widget: custom wgpu pipeline per widget | https://docs.iced.rs/iced/widget/shader/index.html | 1 |
 | Qt RHI Under QML | Qt RHI Under QML: underlay / overlay in the same pass | https://doc.qt.io/QT-6/qtquick-scenegraph-rhiunderqml-example.html | 1 |
 | Proving Immediate Mode GUIs are Performant | Proving Immediate Mode GUIs are Performant (power measurements) | https://www.forrestthewoods.com/blog/proving-immediate-mode-guis-are-performant/ | 1 |
 | Ziggit | Ziggit: @Vector rules in 0.17 | docs/ZIG_0_17_1.md (verified on the compiler); background: https://ziggit.dev/t/vector-abuse/17854 | 1 |
-| Richard Fabian | Richard Fabian: Data-Oriented Design (book) | .claude/skills/data-oriented-design/SKILL.md (summary); original: dataorienteddesign.com | 1 |
+| Richard Fabian | Richard Fabian: Data-Oriented Design (book) | docs/design/data-oriented-design.md (summary); original: dataorienteddesign.com | 1 |
 
 `Targets matrix` in a commit means the same thing as `GUI framework targets matrix`.
 

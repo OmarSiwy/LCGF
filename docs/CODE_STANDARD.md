@@ -1,7 +1,7 @@
 # Code standard
 
 How code in this repository is written. The reasons behind it are in `docs/DESIGN.md` (the four
-rules) and in the two guides under `.claude/skills/`. Where this file and the compiler disagree
+rules) and in the two guides under `docs/design/`. Where this file and the compiler disagree
 about Zig, `docs/ZIG_0_17_1.md` and the compiler win.
 
 ## Which "clean code" rules apply

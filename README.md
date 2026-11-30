@@ -244,7 +244,7 @@ Use `nix develop -c zig build test` to run the framework tests and `nix develop 
 | `docs/CHECKS.md` | How to repeat every measurement, with the recorded output. |
 | `docs/TARGETS.md`, `GATES.md`, `DEPENDENCIES.md`, `REFERENCES.md` | Framework targets, release gates, dependencies and implementation references. |
 | `ci/zigcheck.py` | 70 compile checks behind the Zig notes. Run it on your machine first. |
-| `.claude/skills/` | The two design guides the API follows (system API design, data-oriented design). |
+| `docs/design/` | The two design guides the API follows (system API design, data-oriented design). |
 
 ## Build and verify
 

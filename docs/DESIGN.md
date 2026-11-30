@@ -59,7 +59,7 @@ coefficients or table indices, filtering is "write always, advance by 0 or 1". W
 control and one coarse branch per reused subtree. Checked by: the branch census (`docs/CHECKS.md`),
 which counts conditional jumps in the compiled passes.
 
-**API design.** Five properties, from `.claude/skills/system-api-design/SKILL.md`: granularity (see
+**API design.** Five properties, from `docs/design/system-api-design.md`: granularity (see
 above), redundancy (one-call shortcuts exist for the common case), no coupling (nothing requires
 hidden global state), no retention at the lowest tier (the caller owns all memory), and flow control
 stays with the caller (no callbacks, no framework-owned loop). Write the usage code first: a new
