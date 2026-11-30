@@ -955,6 +955,31 @@ test "wayland: display pacing waits for the frame callback, and not forever" {
     try testing.expect(slept >= Wayland.display_limit * 0.9 and slept < 2);
 }
 
+test "wayland: settle does not sleep past a frame callback that already came" {
+    var ctx = try Fixture.ctx();
+    var app: example.App = .{};
+    var shell, var fake = Fixture.pair();
+    defer shell.deinit();
+    defer fake.deinit();
+    var ev: Events = .{};
+    fake.start(&shell, &core_globals);
+    _ = shell.poll(&ev);
+    fake.configure(&shell, 800, 600);
+    _ = turn(&shell, &ctx, &app, &ev).?;
+    try testing.expect(shell.framePending());
+    // The compositor answers while the host is busy: a click's frame, with no event after it.
+    fake.pump(&shell);
+    const t0 = shell.clock();
+    while (shell.framePending() and shell.clock() - t0 < 10) shell.settle(5000);
+    try testing.expect(!shell.framePending());
+    try testing.expect(shell.clock() - t0 < 1);
+    // A wake, which only `poll` drains, does not turn the wait into a spin.
+    shell.wake();
+    const t1 = shell.clock();
+    shell.settle(20);
+    try testing.expect(shell.clock() - t1 > 0.015);
+}
+
 test "wayland: two windows, each with its own size, frames and share of the input" {
     var ctx = try Fixture.ctx();
     var app: example.App = .{};

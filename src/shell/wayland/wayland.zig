@@ -655,12 +655,14 @@ pub const Wayland = struct {
         w.presents += 1;
     }
 
-    /// Handles what the compositor sent, sleeping up to `ms` for it once: for a host that
-    /// waits on a frame callback or a release (`framePending`, `holds`) outside `wait`.
+    /// Sleeps up to `ms` for the compositor to send something, then handles what it sent: for
+    /// a host that waits on a frame callback or a release (`framePending`, `holds`) outside
+    /// `wait`. Nothing is handled before the sleep (what the host waits for would be slept
+    /// past), so call `settle(0)` before the first check. A `wake` does not end the sleep.
     pub fn settle(w: *Wayland, ms: i32) void {
-        w.dispatch();
         if (w.closed) return;
-        _ = w.sleep(ms);
+        var fd = [1]linux.pollfd{.{ .fd = w.conn.fd, .events = linux.POLL.IN, .revents = 0 }};
+        _ = linux.poll(&fd, 1, ms);
         w.dispatch();
     }
 

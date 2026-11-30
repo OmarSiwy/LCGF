@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- The Wayland GPU window froze for up to 100 ms after a click, a key or anything else followed by no more events: `Wayland.settle` handled the events already there, the frame callback among them, and then slept its whole timeout. Test "wayland: settle does not sleep past a frame callback that already came".
+
 ## 0.3.3 — 2026-11-30
 
 [v0.3.3](https://github.com/OmarSiwy/LCGF/releases/tag/v0.3.3) ([v0.3.2...v0.3.3](https://github.com/OmarSiwy/LCGF/compare/v0.3.2...v0.3.3)): a text fix for composing Apps. No API changes; `text_stack.Stack` gains `styled_tx` and the public `richOf` and `options`.

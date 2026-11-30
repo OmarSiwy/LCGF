@@ -117,14 +117,7 @@ pub const Window = struct {
             try p.target.resize(&p.g, .{ .width = px[0], .height = px[1] });
             p.share();
         }
-        const t0 = w.clock();
-        // tidy: allow(unbounded-loop) bounded by `wait_ms` of the shell's clock
-        const free = while (true) {
-            if (!w.framePending()) if (p.freeImage()) |k| break k;
-            const left = wait_ms - (w.clock() - t0) * 1000;
-            if (!(left > 0) or w.closed) return error.NotShown;
-            w.settle(@intFromFloat(@ceil(left)));
-        };
+        const free = p.shown() orelse return error.NotShown;
         const f = try p.target.begin(&p.g);
         p.current = free;
         return f;
@@ -220,6 +213,21 @@ pub const Window = struct {
 
     pub fn background(p: *const Window) Color {
         return p.w.background;
+    }
+
+    /// The image the next frame goes to, once the last frame's callback came; null when
+    /// neither is there within `wait_ms`.
+    fn shown(p: *Window) ?u32 {
+        const w = p.w;
+        const t0 = w.clock();
+        w.settle(0);
+        // tidy: allow(unbounded-loop) bounded by `wait_ms` of the shell's clock
+        while (true) {
+            if (!w.framePending()) if (p.freeImage()) |k| return k;
+            const left = wait_ms - (w.clock() - t0) * 1000;
+            if (!(left > 0) or w.closed) return null;
+            w.settle(@intFromFloat(@ceil(left)));
+        }
     }
 
     /// An image the compositor does not hold, the one after the last committed first.
