@@ -156,37 +156,40 @@ const draw = out.draw; // hand it to a renderer
 
 Numbers below are copied with their conditions; the sources say how to reproduce them. Where LCGF is not the fastest, the table says so.
 
-### Against other GUI frameworks (gate run recorded 2026-11-16)
+### Against other GUI frameworks
 
-CI measures LCGF and eleven alternatives on one Linux runner and publishes every result, including losses: [latest comparison](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/README.md) · [raw data](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/measurements.json). The table is the run of the release gates recorded on 2026-11-16, before the November 27 layout and paint work: it is not the v0.3.0 code ([bench/gates/README.md](bench/gates/README.md)): every framework in one `ci/run.sh gates-vs` run on one machine (32 CPUs, Linux, no GPU), pinned to the same CPU. Frame CPU time is the median of 3,000 frames per scene, median of 5 runs; the lowest of each row is the best. What a frame contains in each harness is in [docs/perf/vs.md](docs/perf/vs.md): the harnesses end at different stages, and Qt Quick, Slint and LVGL include rasterisation.
+CI measures LCGF and eleven other toolkits in one Linux job on every push to `main` and publishes every result, losses included: [latest comparison](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/README.md) · [raw data](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/measurements.json). The tables below are that comparison at the v0.3.0 code ([`188b8303`](https://github.com/OmarSiwy/LCGF/commit/188b8303e3021c2f0c0da288142398a2867e00b1), [CI run](https://github.com/OmarSiwy/LCGF/actions/runs/46334858900)): Intel Xeon 6975P-C, Linux, every harness pinned to the same CPU, load 0.6 to 1.9. A cell is the median of five runs of 3,000 polls, in µs per poll; the lowest of each column is in bold. What a frame contains differs by toolkit (command generation, tessellation or software rasterisation): see [docs/perf/vs.md](docs/perf/vs.md).
 
-| | LCGF | Clay | egui | Iced | Dear ImGui | LVGL | Qt Quick | Slint |
-|---|---|---|---|---|---|---|---|---|
-| Frame, form (median µs) | **0.1** | 28.6 | 215.9 | 21.3 | 15.7 | 0.7 | 116.4 | 46.2 |
-| Frame, list (median µs) | 11.6 | 23.6 | 236.1 | 217.1 | **11.0** | 798.7 | 206.2 | 2,234.4 |
-| Frame, text (median µs) | **0.1** | 34.2 | 129.3 | 20.0 | 89.4 | 1.0 | 215.2 | 31.6 |
-| Frame, springs (median µs) | 74.6 | 121.0 | 316.9 | 161.1 | **52.6** | 3,253.4 | 12,267.4 | 5,285.2 |
-| Frame, resize (median µs) | **16.7** | 34.3 | 282.6 | 142.2 | 90.7 | 1,967.7 | 322.7 | 2,623.2 |
-| Time to first frame (ms) | 0.32 | **0.31** | 2.44 | 9.01 | 0.93 | 2.91 | 60.72 | 26.64 |
+| Framework | Form | List | Text | Springs | Resize |
+|---|---:|---:|---:|---:|---:|
+| **LCGF** | **0.1** | 6.9 | **0.1** | 27.5 | **22.8** |
+| microui | 9.3 | **4.2** | 22.5 | **15.5** | 22.9 |
+| Nuklear | 8.0 | 5.8 | 55.9 | 27.2 | 56.2 |
+| Dear ImGui | 13.7 | 9.4 | 95.1 | 50.9 | 94.2 |
+| Clay | 25.9 | 21.8 | 31.7 | 118.9 | 31.8 |
+| Iced | 22.9 | 110.4 | 19.1 | 155.0 | 152.4 |
+| egui | 204.7 | 230.0 | 119.5 | 282.1 | 270.9 |
+| LVGL | 0.7 | 774.6 | 1.0 | 3,081.8 | 1,846.3 |
+| Qt Quick | 157.2 | 301.7 | 306.9 | 12,811.2 | 406.3 |
+| Slint | 43.9 | 1,613.8 | 30.3 | 5,568.3 | 2,390.6 |
+| GTK 4 | 37.5 | 2,564.9 | 17.9 | 1,206.7 | 2,228.7 |
+| Qt Widgets | 4,137.7 | 641.9 | 1,246.1 | 9,158.1 | 5,691.7 |
 
-A poll in which nothing changed builds no frame, so the 0.1 µs medians of form and text are the cost of a poll that builds nothing: in the Capy run of [docs/perf/vs.md](docs/perf/vs.md), 908 of 3,000 form polls and 2 of 3,000 text polls built a frame. The comparison also covers GTK 4, Qt Widgets and Capy ([Capy beside GTK 4 and LCGF](docs/perf/vs.md#capy-beside-gtk-4-and-lcgf-on-one-machine)), a pixel-verified window resize ([docs/perf/RESULTS.md](docs/perf/RESULTS.md)) and the [capability matrix](docs/TARGETS.md).
+Where LCGF is not the fastest: microui builds list in 4.2 µs against LCGF's 6.9 and springs in 15.5 against 27.5, and Nuklear ties springs (27.2). Both are immediate-mode toolkits without a layout engine. LCGF retains its tree, so a poll in which nothing changed builds no frame: the 0.1 µs medians of form and text are such polls (908 of 3,000 form polls and 2 of 3,000 text polls built a frame).
 
-Re-measured at v0.3.0 on one machine (AMD Ryzen 7 8700F, ReleaseFast with `-Dcpu=x86_64_v3`, the `bench/vs` harnesses, pinned to one core, 11 interleaved pairs):
+| Framework | First frame (ms) | Idle resident (KiB) | Executable bytes | Window grow, median / p95 (ms) |
+|---|---:|---:|---:|---:|
+| **LCGF** | 0.271 | **416** | 86,375 | 9.72 / 10.88 |
+| Nuklear | **0.244** | **416** | 202,313 | 6.48 / 9.62 |
+| microui | 0.283 | 436 | **27,498** | **6.21** / 7.56 |
+| Clay | 0.289 | 424 | 99,573 | 7.03 / 9.27 |
+| Dear ImGui | 1.026 | 3,772 | 763,991 | 7.08 / 9.66 |
+| egui | 2.527 | 7,152 | 3,939,941 | 7.21 / 10.00 |
+| Qt Quick | 67.192 | 66,896 | 47,927 | 10.36 / 10.85 |
 
-- springs: LCGF 32.5 µs, Dear ImGui 78.8 µs (LCGF faster in 11 of 11 pairs);
-- list: LCGF 8.6 µs, Dear ImGui 15.3 µs (11 of 11);
-- resident after one idle frame: LCGF 368 KiB, Clay 376 KiB;
-- first frame: level with Clay, within noise.
-
-The frames do not contain the same work: Dear ImGui emits 8 anti-aliased vertices per springs bar and builds glyph vertices on list, which LCGF does not ([docs/perf/vs.md](docs/perf/vs.md)). CI re-measures every framework on each push to main and publishes the result (the links above).
+First frame is the median of 11 launches; idle resident memory counts touched shared pages; executable bytes are text, read-only data and initialised data of the size build (Qt Quick and GTK keep their code in shared libraries). The window resize is a grow verified pixel by pixel by an independent X11 observer: LCGF is slower there than most toolkits (9.72 against 6.2 to 7.2 ms). The full tables, with shrink, drag, peak memory, wake-ups and mapped libraries, are in the [latest comparison](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/README.md).
 
 ### Binary size and memory
-
-| | LCGF | Clay | egui | Iced | Dear ImGui | LVGL | Qt Quick | Slint |
-|---|---|---|---|---|---|---|---|---|
-| Resident after one idle frame (KiB) | 436 | **420** | 6,632 | 6,152 | 3,904 | 3,496 | 70,712 | 15,008 |
-
-Same run and conditions as above: VmRSS after the idle scene's first frame, median of 5; GPU driver memory is not included because no harness opens a device. [bench/gates/README.md](bench/gates/README.md)
 
 - Binary size, recorded gates at v0.3.0 (`zig build size -Dtarget=x86_64-linux -Dcpu=x86_64_v3`; text + rodata + data, then bss): the golden-dump example 102,903 B loaded and 1,551,312 B bss; the bench harness 522,134 B loaded and 11,558,796 B bss. The bench harness's static buffers are sized for 8,192 nodes, so these are upper bounds, not a footprint. [bench/gates/README.md](bench/gates/README.md)
 - Embedded demos: the Cortex-M7 demo takes 67,020 B of flash (limit 70 KiB) and the RV32IMAC demo 106,628 B (limit 110 KiB); static RAM is 26,740 B, and `-Dno-float` builds take 30,638 and 30,834 B.
