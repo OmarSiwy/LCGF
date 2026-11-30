@@ -12,9 +12,10 @@ pub const Input = struct {
     time: f64 = 0,
     /// Seconds since the previous frame.
     dt: f32 = 1.0 / 60.0,
-    /// Logical pixels.
+    /// Logical pixels. Finite and not negative; 0 x 0 is a minimised window. `Context.begin`
+    /// asserts it.
     viewport: [2]f32 = .{ 800, 600 },
-    /// Physical pixels per logical pixel.
+    /// Physical pixels per logical pixel. Finite and above 0; `Context.begin` asserts it.
     scale: f32 = 1,
     /// Logical pixels; `outside` when the pointer is outside the window.
     pointer: [2]f32 = outside,

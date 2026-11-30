@@ -464,6 +464,13 @@ pub const Context = struct {
         ctx.flips.remember();
         ctx.flips.len = 0;
 
+        // The host is a trust boundary: a NaN, infinite or negative size has no rect to lay out.
+        std.debug.assert(in.viewport[0] >= 0); // NaN fails here too
+        std.debug.assert(in.viewport[0] < std.math.inf(f32));
+        std.debug.assert(in.viewport[1] >= 0);
+        std.debug.assert(in.viewport[1] < std.math.inf(f32));
+        std.debug.assert(in.scale > 0);
+        std.debug.assert(in.scale < std.math.inf(f32));
         // Damage is in logical pixels: a new scale, or a new size, moves every physical pixel.
         const view: [3]f32 = .{ in.viewport[0], in.viewport[1], in.scale };
         ctx.redraw_all = ctx.redraw_all or !std.mem.eql(f32, &view, &ctx.last_view);
@@ -543,6 +550,19 @@ test "init: carves every table from the caller's buffer, or refuses a short one"
     try testing.expect(@intFromPtr(ctx.stack.ptr + ctx.stack.len) <= hi);
 
     try testing.expectError(error.BufferTooSmall, Context.init(S.buffer[0 .. n - mem.column_align], example_limits));
+}
+
+test "begin: accepts a minimised 0 x 0 window and a normal size" {
+    const n = comptime Context.requiredBytes(example_limits);
+    const S = struct {
+        var buffer: [n]u8 align(mem.column_align) = undefined;
+    };
+    var ctx = try Context.init(&S.buffer, example_limits);
+    for ([_][2]f32{ .{ 0, 0 }, .{ 800, 600 } }) |size| {
+        const in: Input = .{ .viewport = size };
+        var f = ctx.begin(&in);
+        _ = f.end(.{});
+    }
 }
 
 test "begin: swaps generations, empties the new one and opens the root at the viewport" {

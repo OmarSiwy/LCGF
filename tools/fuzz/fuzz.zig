@@ -30,12 +30,30 @@ const limits: lcgf.context.Limits = .{ .nodes = 64, .texts = 16, .customs = 4, .
 var buffer: [Context.requiredBytes(limits)]u8 align(lcgf.mem.column_align) = undefined;
 
 /// One frame's worth of host input. `text` backs `Input.text`.
+/// `Input.viewport` is finite and not negative (`Context.begin` asserts it): the host never
+/// reports a NaN, infinite or negative window, and a NaN root rect has no area to agree on
+/// (`geometry.nodeShown`). Every finite size, 0 included, is still drawn.
+fn finite(v: f32) f32 {
+    return if (std.math.isFinite(v)) @abs(v) else 0;
+}
+
+/// `slider` asserts its ends are numbers (they may be infinite, equal or reversed).
+fn notNan(v: f32) f32 {
+    return if (std.math.isNan(v)) 0 else v;
+}
+
+/// `Input.scale` is finite and above 0.
+fn positive(v: f32) f32 {
+    const a = finite(v);
+    return if (a > 0) a else 1;
+}
+
 fn input(s: anytype, text: []u8) Input {
     return .{
         .time = s.value(f64),
         .dt = s.value(f32),
-        .viewport = s.value([2]f32),
-        .scale = s.value(f32),
+        .viewport = .{ finite(s.value(f32)), finite(s.value(f32)) },
+        .scale = positive(s.value(f32)),
         .pointer = s.value([2]f32),
         .buttons = s.value(Input.Buttons),
         .wheel = s.value([2]f32),
@@ -103,6 +121,14 @@ pub fn inputStream(s: anytype) !void {
     }
 }
 
+/// `Frame.custom` asserts a floating node is not sized by a share, so a style that is both is
+/// not a program anyone can write: it drops the float and keeps every other field.
+fn customStyle(style: lcgf.types.Style) lcgf.types.Style {
+    var out = style;
+    if (out.float and (out.size[0].kind == .grow or out.size[1].kind == .grow)) out.float = false;
+    return out;
+}
+
 /// Entry point: arbitrary trees of arbitrary styles, built in any call order, under arbitrary input.
 pub fn styleValues(s: anytype) !void {
     var ctx = try Context.init(&buffer, limits);
@@ -121,12 +147,12 @@ pub fn styleValues(s: anytype) !void {
                 1 => f.close(),
                 2 => _ = f.leaf(id, s.value(lcgf.types.Style)),
                 3 => _ = f.textStyled(label[0..s.slice(&label)], s.value(lcgf.types.TextStyle), s.value(lcgf.types.Style)),
-                4 => _ = f.custom(id, s.value(lcgf.types.Style), s.value(u64)),
+                4 => _ = f.custom(id, customStyle(s.value(lcgf.types.Style)), s.value(u64)),
                 5 => _ = f.interact(f.open(id, s.value(lcgf.types.Style)), s.value(lcgf.types.Sense)),
                 6 => _ = f.animate(id, s.value(f32), s.value(lcgf.anims.Spring)),
                 7 => _ = button_zig.button(&f, &th, id, label[0..s.slice(&label)]),
                 8 => _ = checkbox_zig.checkbox(&f, &th, id, &flag, label[0..s.slice(&label)]),
-                9 => _ = slider_zig.slider(&f, &th, id, &level, s.value(f32), s.value(f32)),
+                9 => _ = slider_zig.slider(&f, &th, id, &level, notNan(s.value(f32)), notNan(s.value(f32))),
                 else => unreachable,
             }
         }
