@@ -1,30 +1,58 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 320" width="1060" height="320" role="img" aria-labelledby="t">
-  <title id="t">LCGF: Lightweight Comptime Graphics Framework</title>
-  <!-- The mark: a panel laid out in columns, as an LCGF frame is, and its mascot, an original
-       lightning-bolt sprite (fast frames), sitting on its top edge. -->
-  <g transform="translate(56 64)">
-    <rect width="208" height="208" rx="42" fill="#1E1F24"/>
-    <rect x="0.75" y="0.75" width="206.5" height="206.5" rx="41.25" fill="none" stroke="#5A8CFF" stroke-opacity="0.35" stroke-width="1.5"/>
-    <rect x="26" y="58" width="44" height="122" rx="9" fill="#E6E6EB"/>
-    <rect x="82" y="58" width="44" height="72" rx="9" fill="#5A8CFF" fill-opacity="0.9"/>
-    <rect x="82" y="142" width="44" height="38" rx="9" fill="#E6E6EB" fill-opacity="0.55"/>
-    <rect x="138" y="58" width="44" height="34" rx="9" fill="#FF8C5A"/>
-    <rect x="138" y="104" width="44" height="76" rx="9" fill="#E6E6EB" fill-opacity="0.8"/>
-  </g>
-  <!-- The sprite: a chubby bolt with a face, hopping off the panel. -->
-  <g transform="translate(118 8) rotate(-8 60 60)">
-    <path d="M70 4 L22 66 Q18 72 25 73 L52 73 L38 116 Q36 122 42 118 L98 52 Q102 46 95 46 L68 46 L82 10 Q84 2 70 4 Z"
-          fill="#FFD43B" stroke="#E0A800" stroke-width="4" stroke-linejoin="round"/>
-    <circle cx="58" cy="52" r="5.5" fill="#1F2328"/>
-    <circle cx="74" cy="52" r="5.5" fill="#1F2328"/>
-    <circle cx="59.6" cy="50.2" r="1.8" fill="#FFFFFF"/>
-    <circle cx="75.6" cy="50.2" r="1.8" fill="#FFFFFF"/>
-    <path d="M60 61 Q66 67 72 61" fill="none" stroke="#1F2328" stroke-width="3" stroke-linecap="round"/>
-    <ellipse cx="50" cy="62" rx="5" ry="3.2" fill="#FF8C9A" fill-opacity="0.75"/>
-    <ellipse cx="82" cy="62" rx="5" ry="3.2" fill="#FF8C9A" fill-opacity="0.75"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 320" width="1100" height="320" role="img" aria-labelledby="t"><title id="t">LCGF: Lightweight Comptime Graphics Framework</title><!-- The mascot: an original fox kit peeking over a window laid out in columns. --><defs>
+    <radialGradient id="fur" cx="50%" cy="38%" r="70%"><stop offset="0" stop-color="#FFA05A"/><stop offset="1" stop-color="#FF8A3D"/></radialGradient>
+    <linearGradient id="tailg" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#FF8A3D"/><stop offset="1" stop-color="#FF9B50"/></linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#262830"/><stop offset="1" stop-color="#1A1B20"/></linearGradient>
+  </defs><g transform="translate(28 6) scale(0.88)"><g transform="translate(0 0)">
+  <!-- tail, curling up behind the window's right edge -->
+  <path d="M244 300 C 318 300 352 238 330 178 C 320 150 296 128 274 136 C 262 142 262 156 274 162 C 296 176 304 214 286 244 C 276 260 262 270 244 276 Z"
+        fill="url(#tailg)" stroke="#D85F24" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M274 136 C 296 128 320 150 330 178 C 318 176 304 170 292 160 C 282 156 274 150 274 136 Z" fill="#FFF6EA" stroke="#D85F24" stroke-width="3" stroke-linejoin="round"/>
+  <!-- ears: dark tips, pink inside -->
+  <path d="M96 118 L 80 30 Q 79 18 90 23 L 164 82 Z" fill="url(#fur)" stroke="#D85F24" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M84 52 L 80 30 Q 79 18 90 23 L 112 41 Q 96 42 84 52 Z" fill="#5B3428"/>
+  <path d="M103 104 L 94 58 L 142 86 Z" fill="#FFC9BD"/>
+  <path d="M244 118 L 260 30 Q 261 18 250 23 L 176 82 Z" fill="url(#fur)" stroke="#D85F24" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M256 52 L 260 30 Q 261 18 250 23 L 228 41 Q 244 42 256 52 Z" fill="#5B3428"/>
+  <path d="M237 104 L 246 58 L 198 86 Z" fill="#FFC9BD"/>
+  <!-- head with cheek fluff -->
+  <path d="M170 56 C 232 56 266 94 268 136 L 284 150 L 262 158 C 250 186 214 206 170 206 C 126 206 90 186 78 158 L 56 150 L 72 136 C 74 94 108 56 170 56 Z"
+        fill="url(#fur)" stroke="#D85F24" stroke-width="3" stroke-linejoin="round"/>
+  <!-- forehead tuft -->
+  <path d="M158 60 Q 166 44 172 58 Q 180 46 184 62" fill="none" stroke="#D85F24" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- cream mask: cheeks and muzzle -->
+  <path d="M84 152 C 104 150 124 140 140 150 C 150 156 160 166 170 166 C 180 166 190 156 200 150 C 216 140 236 150 256 152 C 244 184 210 202 170 202 C 130 202 96 184 84 152 Z" fill="#FFF6EA"/>
+  <!-- eyes: big, low, two highlights -->
+  <ellipse cx="132" cy="136" rx="15" ry="17" fill="#2B2024"/>
+  <ellipse cx="208" cy="136" rx="15" ry="17" fill="#2B2024"/>
+  <circle cx="137" cy="129" r="5.8" fill="#FFFFFF"/>
+  <circle cx="213" cy="129" r="5.8" fill="#FFFFFF"/>
+  <circle cx="127" cy="143" r="2.6" fill="#FFFFFF" fill-opacity="0.85"/>
+  <circle cx="203" cy="143" r="2.6" fill="#FFFFFF" fill-opacity="0.85"/>
+  <!-- blush -->
+  <ellipse cx="106" cy="166" rx="13" ry="7.5" fill="#FF6F86" fill-opacity="0.45"/>
+  <ellipse cx="234" cy="166" rx="13" ry="7.5" fill="#FF6F86" fill-opacity="0.45"/>
+  <!-- nose and a small :3 mouth -->
+  <path d="M161 158 Q 170 153 179 158 Q 177 167 170 169 Q 163 167 161 158 Z" fill="#2B2024"/>
+  <path d="M170 169 L 170 174 M 170 174 Q 163 182 156 175 M 170 174 Q 177 182 184 175" fill="none" stroke="#2B2024" stroke-width="3" stroke-linecap="round"/>
+  <!-- the window it peeks over: a panel laid out in columns -->
+  <rect x="54" y="200" width="232" height="132" rx="26" fill="url(#panel)"/>
+  <rect x="54.75" y="200.75" width="230.5" height="130.5" rx="25.25" fill="none" stroke="#5A8CFF" stroke-opacity="0.5" stroke-width="1.5"/>
+  <rect x="80" y="226" width="180" height="16" rx="7" fill="#5A8CFF"/>
+  <rect x="80" y="252" width="54" height="58" rx="8" fill="#E6E6EB"/>
+  <rect x="143" y="252" width="54" height="34" rx="8" fill="#5A8CFF" fill-opacity="0.85"/>
+  <rect x="143" y="294" width="54" height="16" rx="6" fill="#E6E6EB" fill-opacity="0.55"/>
+  <rect x="206" y="252" width="54" height="16" rx="6" fill="#FF8A3D"/>
+  <rect x="206" y="276" width="54" height="34" rx="8" fill="#E6E6EB" fill-opacity="0.8"/>
+  <!-- paws on the top edge, with toe beans -->
+  <ellipse cx="124" cy="203" rx="22" ry="14" fill="url(#fur)" stroke="#D85F24" stroke-width="3"/>
+  <ellipse cx="216" cy="203" rx="22" ry="14" fill="url(#fur)" stroke="#D85F24" stroke-width="3"/>
+  <circle cx="114" cy="200" r="3.2" fill="#FFC9BD"/><circle cx="124" cy="197" r="3.4" fill="#FFC9BD"/><circle cx="134" cy="200" r="3.2" fill="#FFC9BD"/>
+  <circle cx="206" cy="200" r="3.2" fill="#FFC9BD"/><circle cx="216" cy="197" r="3.4" fill="#FFC9BD"/><circle cx="226" cy="200" r="3.2" fill="#FFC9BD"/>
+  <!-- a sparkle -->
+  <path d="M42 70 L 47 84 L 61 89 L 47 94 L 42 108 L 37 94 L 23 89 L 37 84 Z" fill="#FFD43B"/>
+  <path d="M296 54 L 299 62 L 307 65 L 299 68 L 296 76 L 293 68 L 285 65 L 293 62 Z" fill="#5A8CFF"/>
+</g></g>
   <g font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
-    <text x="316" y="196" font-size="132" font-weight="800" letter-spacing="6" fill="#F0F6FC">LCGF</text>
-    <text x="322" y="256" font-size="34" font-weight="500" fill="#9198A1">Lightweight Comptime Graphics Framework</text>
-  </g>
-</svg>
+    <text x="352" y="186" font-size="132" font-weight="800" letter-spacing="6" fill="#F0F6FC">LCGF</text>
+    <text x="358" y="246" font-size="34" font-weight="500" fill="#9198A1">Lightweight Comptime Graphics Framework</text>
+  </g></svg>

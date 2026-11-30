@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg">
-    <img alt="LCGF: Lightweight Comptime Graphics Framework" src=".github/assets/banner-light.svg" width="640">
+    <img alt="LCGF: Lightweight Comptime Graphics Framework" src=".github/assets/banner-light.svg" width="680">
   </picture>
 </p>
 
