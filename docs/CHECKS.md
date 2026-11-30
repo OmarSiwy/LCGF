@@ -257,6 +257,10 @@ jump those merges added was removed). Each remaining jump was read in the disass
   copy whose text rows held a styled leaf last frame, one more interleaved rank search over
   `Spanned`'s previous rows (an entry test and a back edge) and one test, once per call, of whether
   the context has spans at all.
+- Then `p_reuse` jcc 63 -> 69, back 27 -> 30: `rangeRanks` scans up to 32 vectors of rows and
+  searches above that (three more inlined copies of the scan loop, trip-count jumps only). At 100
+  rows the dependent loads of the search cost more than the scan's independent ones: reuse100 was
+  0.8 us slower than v0.2.0 with the search alone and is 0.6 us faster with both (20 of 21 pairs).
 
 ## 3. Benchmark
 

@@ -182,10 +182,36 @@ pub fn reuse(f: *Frame, id: Id, deps: []const Signal) bool {
 }
 
 /// The insertion ranks of `low` and `high` in a column of owners, ascending (duplicates
-/// allowed): O(log len) per call whatever the frame holds. Both searches halve the same length,
-/// so they run in one loop as two independent load-compare-select chains that overlap, instead
-/// of one chain twice as long.
-fn rangeRanks(nodes: []const u32, len: u32, low: u32, high: u32) [2]u32 {
+/// allowed). A short column is scanned in whole vectors, which at a few vectors costs less than
+/// a chain of dependent loads; past `scan_limit` rows each rank is a binary search instead,
+/// O(log len) per call whatever the frame holds (the crossover is measured, see
+/// docs/perf/RESULTS.md).
+inline fn rangeRanks(nodes: []const u32, len: u32, low: u32, high: u32) [2]u32 {
+    // Constant per frame, so the branch predicts.
+    if (len <= scan_limit) return scanRanks(nodes, len, low, high);
+    return searchRanks(nodes, len, low, high);
+}
+
+/// Rows a scan may cover before the binary search is cheaper.
+const scan_limit = 32 * simd.lanes;
+
+/// Both insertion ranks share the same owner column and live mask: one pass over the vectors.
+fn scanRanks(nodes: []const u32, len: u32, low: u32, high: u32) [2]u32 {
+    var before_low: simd.U = @splat(0);
+    var before_high: simd.U = @splat(0);
+    var i: usize = 0;
+    while (i < simd.padded(len)) : (i += simd.lanes) {
+        const live = simd.iota + simd.u(@intCast(i)) < simd.u(len);
+        const node = simd.loadU(nodes, i);
+        before_low += @intFromBool(live & (node < simd.u(low)));
+        before_high += @intFromBool(live & (node < simd.u(high)));
+    }
+    return .{ @reduce(.Add, before_low), @reduce(.Add, before_high) };
+}
+
+/// Both searches halve the same length, so they run in one loop as two independent
+/// load-compare-select chains that overlap, instead of one chain twice as long.
+fn searchRanks(nodes: []const u32, len: u32, low: u32, high: u32) [2]u32 {
     std.debug.assert(len <= nodes.len);
     var lo_a: u32 = 0;
     var lo_b: u32 = 0;
@@ -217,7 +243,8 @@ fn rangeRanks(nodes: []const u32, len: u32, low: u32, high: u32) [2]u32 {
 /// text row in [k0, k1): one rank for each end. No spans enabled: false.
 fn styledIn(ctx: *const Context, k0: u32, k1: u32) bool {
     const s = ctx.spanned orelse return false;
-    const lo, const hi = rangeRanks(s.prev_rows, s.prev_len, k0, k1);
+    // The spans' column is not padded to whole vectors, so the search, never the scan.
+    const lo, const hi = searchRanks(s.prev_rows, s.prev_len, k0, k1);
     return hi != lo;
 }
 
@@ -437,12 +464,17 @@ test "reuse range ranks match independent ranks with duplicate owners and partia
         // one call agree with the plain rank whichever ends first).
         for (0..13) |low| for (low..14) |high| {
             const lh: [2]u32 = .{ @intCast(low), @intCast(high) };
-            const got = rangeRanks(&nodes, len, lh[0], lh[1]);
-            try testing.expectEqual(simd.rank(&nodes, len, lh[0]), got[0]);
-            try testing.expectEqual(simd.rank(&nodes, len, lh[1]), got[1]);
+            // The scan, the binary search and the dispatcher, whichever side of `scan_limit`.
+            inline for (.{ scanRanks, searchRanks, rangeRanks }) |ranks| {
+                const got = ranks(&nodes, len, lh[0], lh[1]);
+                try testing.expectEqual(simd.rank(&nodes, len, lh[0]), got[0]);
+                try testing.expectEqual(simd.rank(&nodes, len, lh[1]), got[1]);
+            }
         };
-        const past = rangeRanks(&nodes, len, 11, none);
-        try testing.expectEqual(simd.rank(&nodes, len, none), past[1]);
+        inline for (.{ scanRanks, searchRanks }) |ranks| {
+            const past = ranks(&nodes, len, 11, none);
+            try testing.expectEqual(simd.rank(&nodes, len, none), past[1]);
+        }
     }
 }
 
