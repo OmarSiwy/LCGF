@@ -35,6 +35,8 @@ pub const Fake = struct {
     /// Keep frame callbacks unanswered (a hidden window), remembering the last.
     hold_frames: bool = false,
     held_frame: u32 = 0,
+    /// Keep every committed buffer (release none), as a compositor still reading them does.
+    hold_buffers: bool = false,
 
     const Pool = struct { id: u32 = 0, map: []align(4096) u8 = &.{} };
     const Buffer = struct { pool: u32 = 0, id: u32 = 0, offset: u32 = 0, width: u32 = 0, height: u32 = 0, stride: u32 = 0 };
@@ -133,7 +135,7 @@ pub const Fake = struct {
                         f.send(1, 1, .{arg0});
                     },
                     6 => if (f.attached != 0 and m.id != c.cursor_fallback.surface) {
-                        if (f.committed != 0 and f.committed != f.attached) f.send(f.committed, 0, .{});
+                        if (!f.hold_buffers and f.committed != 0 and f.committed != f.attached) f.send(f.committed, 0, .{});
                         f.committed = f.attached;
                         f.attached = 0;
                     },
@@ -271,6 +273,43 @@ test "wayland: the example opens a toplevel, follows configure and close, and it
     fake.flush();
     try testing.expectEqual(null, turn(&shell, &ctx, &app, &ev));
     try testing.expectEqual(null, shell.err);
+}
+
+test "wayland: a frame drawn while the compositor holds both buffers is shown at the next release" {
+    const damage_limits: context.Limits = .{ .nodes = 64, .texts = 16, .damage = true };
+    const Store = struct {
+        const bytes = context.Context.requiredBytes(damage_limits);
+        var ctx_buffer: [bytes]u8 align(lcgf.mem.column_align) = undefined;
+    };
+    var ctx = try context.Context.init(&Store.ctx_buffer, damage_limits);
+    ctx.trackDamage();
+    var shell, var fake = Fixture.pair();
+    defer shell.deinit();
+    defer fake.deinit();
+    var ev: Events = .{};
+    fake.start(&shell, &core_globals);
+    try testing.expect(shell.poll(&ev));
+    fake.configure(&shell, 64, 64);
+    try testing.expect(shell.poll(&ev));
+    fake.hold_buffers = true;
+    // Red and green take both buffers; blue, a damage-only frame, finds none free.
+    const colors = [_]Color{ .rgb(255, 0, 0), .rgb(0, 255, 0), .rgb(0, 0, 255) };
+    for (colors) |c| {
+        var f = ctx.begin(&ev.in);
+        _ = f.leaf(.none, .{ .size = .{ .px(64), .px(64) }, .fill = c });
+        const out = f.end(.{});
+        shell.present(&out);
+        fake.pump(&shell);
+    }
+    try testing.expectEqual(@as(u32, 1), shell.dropped);
+    try testing.expectEqual(colors[1], fake.pixel(10, 10));
+    // The compositor lets go of both: blue is committed without another frame being built.
+    for (shell.windows[0].shm.buffers) |b| fake.send(b, 0, .{});
+    fake.flush();
+    try testing.expect(shell.poll(&ev));
+    fake.pump(&shell);
+    try testing.expectEqual(colors[2], fake.pixel(10, 10));
+    try testing.expectEqual(@as(u32, 3), shell.presents);
 }
 
 test "wayland: a compositor without xdg_wm_base fails the start-up and says why" {

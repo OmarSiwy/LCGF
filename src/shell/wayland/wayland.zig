@@ -253,8 +253,6 @@ pub const Window = struct {
     /// Physical pixels per logical pixel.
     scale: f32 = 1,
     shm: Shm = .{},
-    /// The buffer (0 or 1) of the last frame committed.
-    shown: u1 = 0,
     /// A frame was committed and its frame callback (`frame`) has not come yet.
     frame: u32 = 0,
     /// Held input of this window, carried from poll to poll.
@@ -526,29 +524,39 @@ pub const Wayland = struct {
         if (!win.configured or win.closed or w.closed) return;
         const px = physical(win.size, win.scale);
         if (px[0] != win.shm.width or px[1] != win.shm.height) w.resizeBuffers(win, px) catch |e| return w.fail(e);
+        // A frame that redraws only its damage (`Context.trackDamage`) goes over the last frame:
+        // the store holds it, whether or not a buffer was free to show it.
+        var store = win.shm.framebuffer(Shm.store);
+        w.gfx.gfx.images = images;
+        w.gfx.draw(&store, out.draw, glyphs, w.background, win.scale);
+        const r = lcgf.damage.Region.scissor(out.draw.damage.bounds(), px, win.scale);
+        win.shm.drew(.{ r[0], r[1], r[0] + r[2], r[1] + r[3] });
+        // The compositor holds both buffers: the frame waits in the store for a release.
+        win.shm.pending = !w.show(win);
+        w.dropped += @intFromBool(win.shm.pending);
+    }
+
+    /// Commits the store's picture in a buffer the compositor does not hold, after copying in
+    /// the rows that buffer lacks. False, and nothing sent, when it holds both.
+    fn show(w: *Wayland, win: *Window) bool {
+        const s = &win.shm;
+        std.debug.assert(s.map.len == s.one * 3);
+        std.debug.assert(s.width > 0);
         const slot = for (0..2) |b| {
-            if (!win.shm.busy[b]) break b;
-        } else {
-            w.dropped += 1;
-            return;
-        };
-        var fb = win.shm.framebuffer(slot);
-        // A frame that redraws only its damage (`Context.trackDamage`) goes over the last frame, but
-        // this buffer holds the one before: first copy in what the last frame drew.
-        if (slot != win.shown) {
-            const last = win.shm.framebuffer(win.shown);
-            const rows = win.shm.drawn_rows;
+            if (!s.busy[b]) break b;
+        } else return false;
+        var fb = s.framebuffer(slot);
+        const rows = s.stale[slot];
+        if (rows[0] < rows[1]) {
             const from = @min(rows[0], fb.height) * fb.stride;
             const to = @min(rows[1], fb.height) * fb.stride;
-            @memcpy(fb.pixels[from..to], last.pixels[from..to]);
+            @memcpy(fb.pixels[from..to], s.framebuffer(Shm.store).pixels[from..to]);
         }
-        w.gfx.gfx.images = images;
-        w.gfx.draw(&fb, out.draw, glyphs, w.background, win.scale);
-        const r = lcgf.damage.Region.scissor(out.draw.damage.bounds(), px, win.scale);
-        win.shm.drawn_rows = .{ r[1], r[1] + r[3] };
-        win.shm.busy[slot] = true;
-        win.shown = @intCast(slot);
-        w.request(win.surface, op.surface_attach, .{ win.shm.buffers[slot], @as(i32, 0), @as(i32, 0) });
+        s.stale[slot] = Shm.none;
+        const d = s.unshown;
+        s.unshown = .{ std.math.maxInt(u32), std.math.maxInt(u32), 0, 0 };
+        s.busy[slot] = true;
+        w.request(win.surface, op.surface_attach, .{ s.buffers[slot], @as(i32, 0), @as(i32, 0) });
         // Fractional scale draws `px` pixels and has the compositor show them at the logical
         // size; the integer fallback (wl_surface.preferred_buffer_scale) tells it the factor.
         if (win.viewport != 0) {
@@ -556,7 +564,13 @@ pub const Wayland = struct {
         } else {
             w.request(win.surface, op.surface_set_buffer_scale, .{@as(i32, @intFromFloat(win.scale))});
         }
-        w.request(win.surface, op.surface_damage_buffer, .{ @as(i32, @intCast(r[0])), @as(i32, @intCast(r[1])), @as(i32, @intCast(r[2])), @as(i32, @intCast(r[3])) });
+        const x0 = @min(d[0], s.width);
+        const y0 = @min(d[1], s.height);
+        const dw = @min(d[2], s.width) -| x0;
+        const dh = @min(d[3], s.height) -| y0;
+        w.request(win.surface, op.surface_damage_buffer, .{
+            @as(i32, @intCast(x0)), @as(i32, @intCast(y0)), @as(i32, @intCast(dw)), @as(i32, @intCast(dh)),
+        });
         // Ask when this frame is shown: `wait` paces animations to it.
         if (win.frame == 0) {
             win.frame = w.new(.frame);
@@ -565,6 +579,7 @@ pub const Wayland = struct {
         w.request(win.surface, op.surface_commit, .{});
         w.flush();
         w.presents += 1;
+        return true;
     }
 
     /// A wl_buffer over plane `p` of a dma-buf of `size` pixels, XRGB8888 and LINEAR: the
@@ -877,6 +892,10 @@ pub const Wayland = struct {
             .buffer => if (m.opcode == 0) { // release
                 for (&w.windows) |*win| {
                     for (0..2) |b| win.shm.busy[b] = win.shm.busy[b] and win.shm.buffers[b] != m.id;
+                    // A frame drawn while both buffers were held is shown now, not at the next
+                    // frame, which may not come (an idle UI).
+                    if (win.shm.pending and win.open and !win.closed)
+                        win.shm.pending = !w.show(win);
                 }
                 for (&w.held) |*h| h.* = if (h.* == m.id) 0 else h.*;
             },
@@ -1036,16 +1055,16 @@ pub const Wayland = struct {
         const fd_rc = linux.memfd_create("lcgf-wayland", linux.MFD.CLOEXEC);
         if (linux.errno(fd_rc) != .SUCCESS) return error.OutOfMemory;
         const fd: i32 = @intCast(fd_rc);
-        if (linux.errno(linux.ftruncate(fd, @intCast(one * 2))) != .SUCCESS) {
+        if (linux.errno(linux.ftruncate(fd, @intCast(one * 3))) != .SUCCESS) {
             _ = linux.close(fd);
             return error.OutOfMemory;
         }
-        const addr = linux.mmap(null, one * 2, .{ .READ = true, .WRITE = true }, .{ .TYPE = .SHARED }, fd, 0);
+        const addr = linux.mmap(null, one * 3, .{ .READ = true, .WRITE = true }, .{ .TYPE = .SHARED }, fd, 0);
         if (linux.errno(addr) != .SUCCESS) {
             _ = linux.close(fd);
             return error.OutOfMemory;
         }
-        win.shm = .{ .map = @as([*]align(4096) u8, @ptrFromInt(addr))[0 .. one * 2], .width = px[0], .height = px[1], .stride = stride, .one = one };
+        win.shm = .{ .map = @as([*]align(4096) u8, @ptrFromInt(addr))[0 .. one * 3], .width = px[0], .height = px[1], .stride = stride, .one = one };
         win.shm.pool = w.new(.shm_pool);
         w.request(w.globals.get(.wl_shm), op.shm_create_pool, .{ win.shm.pool, wire.Fd{ .fd = fd }, @as(i32, @intCast(one * 2)) });
         for (0..2) |b| {
@@ -1090,7 +1109,11 @@ comptime {
     iface.check(Wayland);
 }
 
-/// A window's buffers in shared memory: two of `width` x `height`, `one` bytes apart.
+/// A window's pictures in shared memory, `width` x `height` each, `one` bytes apart: the two
+/// buffers the compositor shows, in the pool, and after them the store, which only the client
+/// sees. Every frame draws over the store, which holds the last frame as a damage-tracking
+/// list needs; a buffer gets the rows it lacks copied from it just before it is shown. A frame
+/// drawn while the compositor holds both buffers is so shown at the next release, not lost.
 pub const Shm = struct {
     map: []align(4096) u8 = &.{},
     pool: u32 = 0,
@@ -1101,9 +1124,24 @@ pub const Shm = struct {
     height: u32 = 0,
     stride: u32 = 0,
     one: usize = 0,
-    /// Rows the last frame drew (all, unless its draw list tracked damage): the other buffer,
-    /// a frame older, still has the frame before there.
-    drawn_rows: [2]u32 = .{ 0, std.math.maxInt(u32) },
+    /// Rows (first, end) of the store each buffer lacks; `none` for none, all of them at first.
+    stale: [2][2]u32 = .{ all, all },
+    /// What changed since the last commit (x0, y0, x1, y1): that commit's surface damage.
+    unshown: [4]u32 = .{ 0, 0, std.math.maxInt(u32), std.math.maxInt(u32) },
+    /// A frame is in the store that no buffer shows yet.
+    pending: bool = false,
+
+    pub const store = 2;
+    pub const none: [2]u32 = .{ std.math.maxInt(u32), 0 };
+    const all: [2]u32 = .{ 0, std.math.maxInt(u32) };
+
+    /// The store changed inside `box` (x0, y0, x1, y1).
+    fn drew(s: *Shm, box: [4]u32) void {
+        if (box[1] >= box[3]) return;
+        for (&s.stale) |*r| r.* = .{ @min(r[0], box[1]), @max(r[1], box[3]) };
+        const u = s.unshown;
+        s.unshown = .{ @min(u[0], box[0]), @min(u[1], box[1]), @max(u[2], box[2]), @max(u[3], box[3]) };
+    }
 
     pub fn framebuffer(s: *const Shm, slot: usize) sw.Framebuffer {
         const px: [*]u32 = @ptrCast(@alignCast(s.map[s.one * slot ..].ptr));

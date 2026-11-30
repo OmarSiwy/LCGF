@@ -113,7 +113,7 @@ pub fn main(init: std.process.Init) !void {
     try w.interface.flush();
     if (dump) |path| {
         const main_win = &shell.windows[0];
-        const fb = main_win.shm.framebuffer(main_win.shown);
+        const fb = main_win.shm.framebuffer(@import("wayland.zig").Shm.store);
         const file = try std.Io.Dir.cwd().createFile(init.io, path, .{});
         defer file.close(init.io);
         var fbuf: [4096]u8 = undefined;
