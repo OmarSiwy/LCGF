@@ -282,8 +282,14 @@ pub fn checkAllWithin(
     try drawSw(list, glyphs, a, scale, size, sw_px);
     var rig: Rig = undefined;
     rig.init(.{ .width = size[0], .height = size[1] }, a) catch |e| switch (e) {
-        // No Vulkan loader or no device with the window's features: nothing to compare.
-        error.NoLoader, error.NoDevice => return error.SkipZigTest,
+        // No usable Vulkan here: no loader, a loader with no driver (the instance fails, or the
+        // headless surface extension is missing), or no device with the window's features.
+        error.NoLoader,
+        error.NoDevice,
+        error.InitializationFailed,
+        error.MissingExtension,
+        error.VulkanTooOld,
+        => return error.SkipZigTest,
         else => return e,
     };
     defer rig.deinit();
