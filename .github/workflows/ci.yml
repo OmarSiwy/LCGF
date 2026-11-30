@@ -26,7 +26,7 @@ jobs:
           elif [ "${{ github.event.before }}" != 0000000000000000000000000000000000000000 ]; then
             range="${{ github.event.before }}..${{ github.sha }}"
           else
-            range="${{ github.sha }}"
+            range="${{ github.sha }}^!"
           fi
           python3 ci/commitlint.py "$range"
 
