@@ -211,6 +211,10 @@ pub const Stack = struct {
     normalization: ?whitespace.Buffer = null,
     fallback: ?Fallback = null,
     rich: []const ?Rich = &.{},
+    /// The run table `paragraphs` and `rich` belong to, set by `style`: another table's row of
+    /// the same index (a composed page's) takes `default_paragraph` and no spans. Null: rows
+    /// set directly apply to any table.
+    styled_tx: ?*const Texts = null,
     /// Current paint/size tables, borrowed from the rich row when present. Plain paragraphs
     /// use TextRun.color and px. The metadata remains valid until the next paragraph call.
     paint_colors: []const u32 = &.{},
@@ -270,6 +274,18 @@ pub const Stack = struct {
         }
         st.paragraphs = rows.paragraphs[0..n];
         st.rich = rows.rich[0..n];
+        st.styled_tx = tx;
+    }
+
+    /// Whether `paragraphs` and `rich` are `tx`'s rows.
+    fn styles(st: *const Stack, tx: *const Texts) bool {
+        return st.styled_tx == null or st.styled_tx == tx;
+    }
+
+    /// The spans of row `k` of `tx`; null for a plain row or another table's.
+    pub fn richOf(st: *const Stack, tx: *const Texts, k: usize) ?Rich {
+        if (!st.styles(tx) or k >= st.rich.len) return null;
+        return st.rich[k];
     }
 
     /// After `paint.emit`: the decorations of `s`'s decorated runs as solid quads right after
@@ -323,12 +339,12 @@ pub const Stack = struct {
 
     /// Whether this stack measures row `k`.
     pub fn serves(st: *const Stack, tx: *const Texts, k: usize) bool {
-        if (k < st.rich.len) if (st.rich[k]) |r| {
+        if (st.richOf(tx, k)) |r| {
             if (r.spans.len == 0) return false;
             for (r.spans.font[0..r.spans.len]) |font_ix|
                 if (font_ix >= st.shapers.len) return false;
             return true;
-        };
+        }
         return tx.c.font[k] < st.shapers.len;
     }
 
@@ -339,8 +355,10 @@ pub const Stack = struct {
         return st.layoutRow(tx, strings, k, width, true);
     }
 
-    fn options(st: *const Stack, k: usize) Paragraph {
-        return if (k < st.paragraphs.len) st.paragraphs[k] else st.default_paragraph;
+    /// The paragraph options of row `k` of `tx`: its own when styled, else the default.
+    pub fn options(st: *const Stack, tx: *const Texts, k: usize) Paragraph {
+        if (!st.styles(tx) or k >= st.paragraphs.len) return st.default_paragraph;
+        return st.paragraphs[k];
     }
 
     fn shapeRun(st: *Stack, ix: u16, text: []const u8, opts: Features) error{NoSpace}!shape.Run {
@@ -355,8 +373,8 @@ pub const Stack = struct {
 
     fn layoutRow(st: *Stack, tx: *const Texts, strings: *const Strings, k: usize, width: f32, wraps: bool) error{NoSpace}!void {
         const c = &tx.c;
-        const p = st.options(k);
-        const rich = if (k < st.rich.len) st.rich[k] else null;
+        const p = st.options(tx, k);
+        const rich = st.richOf(tx, k);
         const primary_font = if (rich) |r| r.spans.font[0] else c.font[k];
         const px = if (rich) |r| r.spans.px[0] else c.px[k];
         const sh = &st.shapers[primary_font];
@@ -474,7 +492,8 @@ pub const Stack = struct {
     pub fn wrap(st: *Stack, tx: *Texts, strings: *const Strings, ascent: []f32) void {
         std.debug.assert(ascent.len >= tx.len);
         for (0..tx.len) |k| {
-            if (!st.serves(tx, k) or (tx.c.wrap[k] == 0 and !st.options(k).needsWidth())) continue;
+            const plain = tx.c.wrap[k] == 0 and !st.options(tx, k).needsWidth();
+            if (!st.serves(tx, k) or plain) continue;
             st.fill(tx, strings, k, tx.c.avail[k], ascent);
         }
     }
@@ -520,6 +539,7 @@ pub const Stack = struct {
                 st.overflow = true;
                 st.paragraphs = &.{};
                 st.rich = &.{};
+                st.styled_tx = null;
             };
             st.measure(tx, f.strings, f.ascent);
         }
@@ -540,8 +560,8 @@ pub const Stack = struct {
         const c = &tx.c;
         // A row styled apart from the default (paragraph or spans) is not in the key: such rows
         // are not kept.
-        const own = (k < st.rich.len and st.rich[k] != null) or
-            (k < st.paragraphs.len and !std.meta.eql(st.paragraphs[k], st.default_paragraph));
+        const own = st.richOf(tx, k) != null or
+            !std.meta.eql(st.options(tx, k), st.default_paragraph);
         const kept = if (own) null else st.extents;
         var key: u64 = 0;
         if (kept) |e| {
@@ -563,7 +583,7 @@ pub const Stack = struct {
         };
         c.w[k] = lines.widest(&st.l);
         c.h[k] = lines.stackHeight(&st.l);
-        ascent[k] = metrics_.baseline(&st.l, st.options(k).baseline_source);
+        ascent[k] = metrics_.baseline(&st.l, st.options(tx, k).baseline_source);
         if (kept) |e| e.put(key, c.w[k], c.h[k], ascent[k]);
     }
 };
@@ -852,6 +872,69 @@ test "a nonzero font row retains its actual face identity independently of metri
         try testing.expectEqual(0, st.g.span[i]);
         try testing.expectEqual(1, st.g.fontAt(i));
     }
+}
+
+test "styled rows belong to their table: another table's row of the same index stays plain" {
+    const mem = @import("../../core/mem.zig");
+    const opentype = @import("../font/opentype.zig");
+    const shapers = [_]shape.Shaper{
+        .init(try opentype.Face.parse(golden.font, 0)),
+        .init(try opentype.Face.parse(fallback_.test_latin, 0)),
+    };
+    var buf: [8192]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &buf };
+    // A frame's table, its row 0 styled at 24 px in font 1 and centred, and a composed page's
+    // table whose row 0 is plain 10 px text in font 0.
+    var frame_tx: Texts = .init(&carver, 1);
+    var page_tx: Texts = .init(&carver, 1);
+    var bytes: [32]u8 = undefined;
+    var strings: Strings = .{ .buf = &bytes };
+    _ = frame_tx.push(0, strings.add("styled"), &.{ .px = 10 });
+    _ = page_tx.push(0, strings.add("plains"), &.{ .px = 10 });
+    var p: golden.Para = .{};
+    p.bind();
+    var cols: golden.RunCols = .{};
+    var st: Stack = .{ .shapers = &shapers, .run = cols.run(), .g = p.g, .l = p.l };
+    const TextStyle = @import("../../core/types.zig").TextStyle;
+    const big: TextStyle = .{ .px = 24, .font = @fromBackingInt(1) };
+    const span_list = [_]protocol.Span{.{ .start = 0, .style = big }};
+    const lists = [_][]const protocol.Span{&span_list};
+    const table = [_]Paragraph{.{ .alignment = .center }};
+    var paragraphs: [1]Paragraph = undefined;
+    var rich: [1]?Rich = undefined;
+    var sp: [1]spans_.Spans = undefined;
+    var start: [2]u32 = undefined;
+    var font: [2]u16 = undefined;
+    var px: [2]f32 = undefined;
+    var color: [2]u32 = undefined;
+    var metrics: [2]lines.Metrics = undefined;
+    const styled: protocol.Styled = .{
+        .rows = &.{0},
+        .styles = &.{0},
+        .table = &table,
+        .spans = &lists,
+    };
+    try st.style(&frame_tx, styled, .{
+        .paragraphs = &paragraphs,
+        .rich = &rich,
+        .spans = &sp,
+        .start = &start,
+        .font = &font,
+        .px = &px,
+        .color = &color,
+        .metrics = &metrics,
+    });
+    try st.paragraph(&frame_tx, &strings, 0);
+    try testing.expectEqual(24, st.pxAt(0));
+    try testing.expectEqual(1, st.g.fontAt(0));
+    try testing.expect(st.richOf(&frame_tx, 0) != null);
+    try testing.expectEqual(table[0], st.options(&frame_tx, 0));
+    // The page's row 0 has neither the frame row's spans nor its paragraph.
+    try st.paragraph(&page_tx, &strings, 0);
+    try testing.expectEqual(10, st.pxAt(0));
+    try testing.expectEqual(0, st.g.fontAt(0));
+    try testing.expectEqual(null, st.richOf(&page_tx, 0));
+    try testing.expectEqual(st.default_paragraph, st.options(&page_tx, 0));
 }
 
 test "rich rows preserve shaping and expose per-glyph font size and inherited-opacity paint" {

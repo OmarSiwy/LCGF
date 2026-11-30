@@ -280,6 +280,7 @@ pub const Text = struct {
         };
         t.stack.paragraphs = &.{};
         t.stack.rich = &.{};
+        t.stack.styled_tx = null;
         return f.end(.{ .text = t.stack.font(t.ascent) });
     }
 
@@ -510,14 +511,14 @@ pub const Text = struct {
         hash.update(std.mem.asBytes(&run));
         hash.update(bytes);
         // The run's spans and paragraph are not in the draw-list row: a moved highlight must miss.
-        if (row < t.stack.rich.len) if (t.stack.rich[row]) |rich| {
+        if (t.stack.richOf(tx, row)) |rich| {
             const sp = rich.spans;
             hash.update(std.mem.sliceAsBytes(sp.start[0..sp.len]));
             hash.update(std.mem.sliceAsBytes(sp.font[0..sp.len]));
             hash.update(std.mem.sliceAsBytes(sp.px[0..sp.len]));
             hash.update(std.mem.sliceAsBytes(sp.color[0..sp.len]));
-        };
-        if (row < t.stack.paragraphs.len) hash.update(std.mem.asBytes(&t.stack.paragraphs[row]));
+        }
+        hash.update(std.mem.asBytes(&t.stack.options(tx, row)));
         return hash.final() | 1;
     }
 
