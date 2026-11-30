@@ -64,11 +64,12 @@ pub fn main() void {
     const font: lcgf.protocol.Mono = .{};
     const n = font.quads(d, &glyph_quads, .{ .first = &first, .count = &count });
 
-    // The reference atlas uses interpolated UVs for nearest sampling. The stock
-    // material resolves texel ties from screen coordinates for backend conformance.
+    // A user material samples the nearest texel by quad.wgsl's `nearest_uv`, as the stock
+    // one does: a pixel centre on a texel edge takes the texel after it, as sw does. The
+    // interpolated `in.uv` rounds that tie either way, so it moved with the quad's 1/64 px slack.
     out(3, gfx.shader(
         \\fn material(in: Frag) -> vec4f {
-        \\    return in.fill * textureSample(tex, samp, in.uv);
+        \\    return in.fill * textureSample(tex, samp, nearest_uv(in));
         \\}
     ));
     out(4, d.quadBytes());

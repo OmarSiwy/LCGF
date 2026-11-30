@@ -161,7 +161,7 @@ metal::float4 glyph_texel(
 metal::float4 gradient(
     Frag in_4
 ) {
-    bool local_7 = {};
+    bool local_8 = {};
     metal::float4 to = metal::unpack_unorm4x8_to_float(in_4.params.y);
     float a_1 = as_type<float>(in_4.params.z);
     metal::float2 dir = metal::float2(metal::cos(a_1), metal::sin(a_1));
@@ -171,11 +171,11 @@ metal::float4 gradient(
     float t_rad = metal::length(in_4.local - centre) / metal::max(as_type<float>(in_4.params.w), 0.000001);
     float t = metal::clamp((in_4.params.x == k_radial) ? t_rad : t_lin, 0.0, 1.0);
     if (!((in_4.params.x == k_linear))) {
-        local_7 = in_4.params.x == k_radial;
+        local_8 = in_4.params.x == k_radial;
     } else {
-        local_7 = true;
+        local_8 = true;
     }
-    bool graded = local_7;
+    bool graded = local_8;
     return graded ? metal::mix(in_4.fill, to, t) : in_4.fill;
 }
 
@@ -368,7 +368,7 @@ vertex vsOutput vs(
 
 
 struct fsInput {
-    metal::float2 local_8 [[user(loc0), center_perspective]];
+    metal::float2 local_9 [[user(loc0), center_perspective]];
     metal::float2 uv [[user(loc1), center_perspective]];
     metal::float2 pixel [[user(loc2), center_perspective]];
     metal::float2 half_2 [[user(loc3), flat]];
@@ -392,79 +392,87 @@ fragment fsOutput fs(
 , metal::float4 position [[position]]
 , constant Globals& globals [[user(fake0)]]
 ) {
-    const Frag in = { position, varyings_1.local_8, varyings_1.uv, varyings_1.pixel, varyings_1.half_2, varyings_1.radii_1, varyings_1.fill, varyings_1.border_color, varyings_1.clip, varyings_1.params, varyings_1.uv_rect, varyings_1.border, varyings_1.opacity, {}, varyings_1.clip_radii, varyings_1.to_rect, varyings_1.to_rect_off };
-    float pattern = 1.0;
+    const Frag in = { position, varyings_1.local_9, varyings_1.uv, varyings_1.pixel, varyings_1.half_2, varyings_1.radii_1, varyings_1.fill, varyings_1.border_color, varyings_1.clip, varyings_1.params, varyings_1.uv_rect, varyings_1.border, varyings_1.opacity, {}, varyings_1.clip_radii, varyings_1.to_rect, varyings_1.to_rect_off };
     bool local_3 = {};
-    float cover = {};
-    float rounded = 1.0;
     bool local_4 = {};
     bool local_5 = {};
+    float pattern = 1.0;
     bool local_6 = {};
-    float _e4 = corner_radius(in.local, in.half_, in.radii);
-    float _e7 = rounded_box(in.local, in.half_, _e4);
-    float _e10 = globals.scale;
-    float d_1 = _e7 * _e10;
-    float shape = metal::clamp(0.5 - d_1, 0.0, 1.0);
-    float _e20 = globals.scale;
-    float inner = metal::clamp(0.5 - (d_1 + (in.border * _e20)), 0.0, 1.0);
-    float has_border = metal::step(0.001, in.border);
+    float cover = {};
+    float rounded = 1.0;
+    bool local_7 = {};
     bool is_shadow = in.params.x == k_shadow;
-    if (!((in.params.x == k_dashed))) {
-        local_3 = in.params.x == k_dotted;
+    metal::float2 size_6 = in.half_ * 2.0;
+    metal::float2 _e8 = rect_pos(in);
+    if ((metal::abs(in.to_rect.y) + metal::abs(in.to_rect.z)) == 0.0) {
+        float _e24 = globals.scale;
+        local_3 = metal::abs((in.to_rect.x * _e24) - 1.0) < 0.0001;
     } else {
-        local_3 = true;
+        local_3 = false;
     }
-    bool _e49 = local_3;
-    if (_e49) {
-        float _e50 = border_pattern(in, globals);
-        pattern = _e50;
+    bool _e32 = local_3;
+    if (_e32) {
+        float _e39 = globals.scale;
+        local_4 = metal::abs((in.to_rect.w * _e39) - 1.0) < 0.0001;
+    } else {
+        local_4 = false;
     }
-    float _e55 = pattern;
-    float on_border = (1.0 - metal::mix(1.0, inner, has_border)) * _e55;
-    metal::float4 _e57 = material(in);
-    metal::float4 color = is_shadow ? in.fill : metal::mix(_e57, in.border_color, on_border);
+    bool upright_1 = local_4;
+    if (upright_1) {
+        local_5 = !(is_shadow);
+    } else {
+        local_5 = false;
+    }
+    bool _e55 = local_5;
+    metal::float2 local_9 = _e55 ? (_e8 - in.half_) : in.local;
+    float _e59 = corner_radius(local_9, in.half_, in.radii);
+    float _e61 = rounded_box(local_9, in.half_, _e59);
+    float _e64 = globals.scale;
+    float d_1 = _e61 * _e64;
+    float shape = metal::clamp(0.5 - d_1, 0.0, 1.0);
+    float _e74 = globals.scale;
+    float inner = metal::clamp(0.5 - (d_1 + (in.border * _e74)), 0.0, 1.0);
+    float has_border = metal::step(0.001, in.border);
+    if (!((in.params.x == k_dashed))) {
+        local_6 = in.params.x == k_dotted;
+    } else {
+        local_6 = true;
+    }
+    bool _e99 = local_6;
+    if (_e99) {
+        float _e100 = border_pattern(in, globals);
+        pattern = _e100;
+    }
+    float _e105 = pattern;
+    float on_border = (1.0 - metal::mix(1.0, inner, has_border)) * _e105;
+    metal::float4 _e107 = material(in);
+    metal::float4 color = is_shadow ? in.fill : metal::mix(_e107, in.border_color, on_border);
     cover = shape;
     if (is_shadow) {
-        float _e65 = globals.scale;
-        float _e70 = shadow_coverage(d_1 / _e65, as_type<float>(in.params.y));
-        cover = _e70;
+        float _e115 = globals.scale;
+        float _e120 = shadow_coverage(d_1 / _e115, as_type<float>(in.params.y));
+        cover = _e120;
     }
     metal::float2 inside = metal::step(in.clip.xy, in.pixel) * metal::step(in.pixel, in.clip.zw);
     if (metal::any(in.clip_radii > metal::float4(0.0))) {
         metal::float2 clip_centre = (in.clip.xy + in.clip.zw) * 0.5;
         metal::float2 clip_half = (in.clip.zw - in.clip.xy) * 0.5;
         metal::float2 to_clip = in.pixel - clip_centre;
-        float _e104 = corner_radius(to_clip, clip_half, in.clip_radii);
-        float _e105 = rounded_box(to_clip, clip_half, _e104);
-        float _e108 = globals.scale;
-        float clip_d = _e105 * _e108;
+        float _e154 = corner_radius(to_clip, clip_half, in.clip_radii);
+        float _e155 = rounded_box(to_clip, clip_half, _e154);
+        float _e158 = globals.scale;
+        float clip_d = _e155 * _e158;
         rounded = metal::clamp(0.5 - clip_d, 0.0, 1.0);
     }
-    metal::float2 size_6 = in.half_ * 2.0;
-    metal::float2 _e118 = rect_pos(in);
-    if ((metal::abs(in.to_rect.y) + metal::abs(in.to_rect.z)) == 0.0) {
-        float _e134 = globals.scale;
-        local_4 = metal::abs((in.to_rect.x * _e134) - 1.0) < 0.0001;
-    } else {
-        local_4 = false;
-    }
-    bool _e142 = local_4;
-    if (_e142) {
-        float _e149 = globals.scale;
-        local_5 = metal::abs((in.to_rect.w * _e149) - 1.0) < 0.0001;
-    } else {
-        local_5 = false;
-    }
-    bool upright_1 = local_5;
     if (upright_1) {
-        local_6 = !(is_shadow);
+        local_7 = !(is_shadow);
     } else {
-        local_6 = false;
+        local_7 = false;
     }
-    bool _e172 = local_6;
-    metal::float2 member_2 = _e172 ? (metal::step(metal::float2(0.0), _e118) * (metal::float2(1.0) - metal::step(size_6, _e118))) : metal::float2(1.0);
-    float _e174 = cover;
-    float _e183 = rounded;
-    float alpha = (((((_e174 * member_2.x) * member_2.y) * inside.x) * inside.y) * _e183) * in.opacity;
+    bool _e179 = local_7;
+    metal::float2 member_2 = _e179 ? (metal::step(metal::float2(0.0), _e8) * (metal::float2(1.0) - metal::step(size_6, _e8))) : metal::float2(1.0);
+    float _e181 = cover;
+    float _e190 = rounded;
+    float alpha = (((((_e181 * member_2.x) * member_2.y) * inside.x) * inside.y) * _e190) * in.opacity;
     return fsOutput { metal::float4(color.xyz * color.w, color.w) * alpha };
 }

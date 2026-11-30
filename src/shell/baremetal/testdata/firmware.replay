@@ -19,9 +19,8 @@ frame
 buttons left
 frame
 buttons
-# Turn the encoder one detent, then push it: Tab and Enter. The example's buttons
-# (widgets/base.zig) read no keys, so nothing changes; shell.zig's tests show Enter
-# firing widgets/button.zig.
+# Turn the encoder one detent, then push it: Tab and Enter. Tab focuses the first
+# button, Reset, and Enter fires it: a second reset (widgets/button.zig, one keyboard rule).
 frame
 wheel 0 1
 frame

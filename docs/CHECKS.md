@@ -18,7 +18,7 @@ nix develop -c ci/run.sh cross
 | `lanes-1`, `lanes-2`, `lanes-16` | the root package's tests at a lane count no x86-64 CPU query gives (`lanes-1`: the microcontroller targets' one lane), forced with `-Dlanes=N` |
 | `cross` | `zig build test-build` for aarch64-linux, aarch64-macos, x86_64-windows, wasm32-wasi and riscv64-linux |
 | `windows`, `macos` | what only that OS can show, on a GitHub runner of it (header `# runner: windows` or `# runner: macos`; outside `all`) |
-| `app` | `lcgf_app`'s tests on Xvfb (the GPU window on lavapipe); examples/app for a second on Xvfb and on a headless Weston; examples/surface on Vulkan over Xvfb, failing when no ring was drawn; a `-Drender=sw` build that must not link libc, must stay within 1,211,034 bytes (ReleaseSmall, x86_64_v3: no text service in a program that cannot use it) and passes `lcgf_app`'s tests; examples/app compiled for x86_64-windows and aarch64-macos. Golden shell, outside `all`. examples/app runs with `DISPLAY` on the Xvfb, `WAYLAND_DISPLAY` empty (so a software window does not open on a compositor) and `LCGF_APP_SECONDS=1`; docs/guide/runtime.md says which window `run` picks |
+| `app` | `lcgf_app`'s tests on Xvfb (the GPU window on lavapipe); examples/app for a second on Xvfb and on a headless Weston; examples/surface on Vulkan over Xvfb, failing when no ring was drawn; a `-Drender=sw` build that must not link libc, must carry no text service symbol (`text.font.opentype`, checked against the Vulkan build as control) and passes `lcgf_app`'s tests; examples/app compiled for x86_64-windows and aarch64-macos. Golden shell, outside `all`. examples/app runs with `DISPLAY` on the Xvfb, `WAYLAND_DISPLAY` empty (so a software window does not open on a compositor) and `LCGF_APP_SECONDS=1`; docs/guide/runtime.md says which window `run` picks |
 | `x11-gpu` | Vulkan over an X window (`src/shell/x11/gpu.zig`) on Xvfb and lavapipe: a whole frame, a frame damaged in one rect, a resize and an out-of-date swapchain, read back from the server. Golden shell, outside `all` |
 
 A job's header lines choose how it runs: `# shell: <name>` the Nix dev shell (`golden` has
@@ -269,7 +269,7 @@ nix develop -c zig build bench
 nix develop -c zig build bench -- --scene springs --counters
 ```
 
-The Linux benchmark reports median and p99 per pass. The default rows scene builds 3,961 nodes and 1,320 text runs per frame for 3,000 frames. Use `--scene` to select form, list, text, springs, resize or idle. The following numbers came from two runs of the original prototype on the same 2.1 GHz Xeon VM core with eight SIMD lanes.
+The Linux benchmark reports median and p99 per pass. The default rows scene builds 4,291 nodes and 1,320 text runs per frame for 3,000 frames. Use `--scene` to select form, list, text, springs, resize or idle. The following numbers came from two runs of the original prototype on the same 2.1 GHz Xeon VM core with eight SIMD lanes.
 
 | Pass | Run A (median) | Run B (median) |
 |---|---|---|
@@ -287,7 +287,9 @@ The production benchmark also reports individual layout passes and polling time.
 nix develop .#golden -c ci/run.sh golden
 ```
 
-`tools/golden/dump.zig` builds the toolbar and custom viewport with the production runtime. Mesa lavapipe renders the dumped draw commands, including the host pipeline for the custom viewport. The job checks individual pixels and compares the entire frame with `tools/golden/reference.png`, the image from the original fixture.
+`tools/golden/dump.zig` builds the toolbar and custom viewport with the production runtime. Mesa lavapipe renders the dumped draw commands, including the host pipeline for the custom viewport. The job checks individual pixels and compares the entire frame with `tools/golden/reference.png`, regenerated for v0.3.0 when
+the GPU quad began keeping only the pixels sw gives it (its stand-in atlas puts texel edges on
+pixel centres, so those ties follow the f32 rects).
 
 ### lcgf_render.gpu
 

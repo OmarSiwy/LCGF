@@ -354,9 +354,9 @@ test "inspector runs inside the example: the recording does what it did without 
     try testing.expectEqual(@as(u32, 1), host.app.resets);
     try testing.expectEqual(@as(u32, 4), host.app.layers);
     try testing.expectApproxEqAbs(@as(f32, 3), host.app.exposure, 0.01);
-    // It inspected the application's rows only: the example's 18 rows with 4 layers (root,
-    // toolbar 8, body, sidebar 7, viewport); its own rows (outlines, then the panel) follow.
-    try testing.expectEqual(@as(u32, 18), host.insp.rows);
+    // It inspected the application's rows only: the example's 19 rows with 4 layers (root,
+    // toolbar 9, body, sidebar 7, viewport); its own rows (outlines, then the panel) follow.
+    try testing.expectEqual(@as(u32, 19), host.insp.rows);
     try testing.expectEqual(host.insp.rows, host.insp.own_first);
     try testing.expect(ctx.trees[ctx.cur].find(id_panel) > host.insp.own_first);
     // Drawn: the panel's border and face in the bottom-right corner, the app's sidebar untouched.
@@ -427,12 +427,12 @@ test "inspector: names the node under the pointer, takes the pointer, hides on F
     f = ctx.begin(&in);
     host.build(&f, &.{ .in = in });
     var out = f.end(.{});
-    // The sidebar: a 160 x 550 node at (0, 50), row 10 of the example's tree (it has no role).
+    // The sidebar: a 160 x 550 node at (0, 50), row 11 of the example's tree (it has no role).
     const sidebar = out.tree.find(example.id_sidebar);
     try testing.expectEqual(sidebar, host.insp.hovered);
-    try testing.expect(shows(&out, "hover: #10 none 160x550 at 0,50"));
+    try testing.expect(shows(&out, "hover: #11 none 160x550 at 0,50"));
     try testing.expect(shows(&out, ">    none 160x550"));
-    try testing.expect(shows(&out, "Inspector  17 nodes"));
+    try testing.expect(shows(&out, "Inspector  18 nodes"));
 
     // Over the panel the pointer belongs to the panel, not the viewport under it.
     in.pointer = .{ 700, 500 };
@@ -599,14 +599,14 @@ test "inspector runs inside the example and logs what reached it" {
         \\4 press left at 37,25
         \\5 release left at 37,25
         \\5 click #2 button
-        \\6 hover #11 button
+        \\6 hover #12 button
         \\7 press left at 54,74
         \\8 release left at 54,74
-        \\8 click #11 button
-        \\9 hover #7 slider
+        \\8 click #12 button
+        \\9 hover #8 slider
         \\10 press left at 639,25
         \\11 release left at 639,25
-        \\11 click #7 slider
+        \\11 click #8 slider
         \\12 hover nothing
         \\
     , all[0..n]);

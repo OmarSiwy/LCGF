@@ -1,4 +1,4 @@
-//! The default scene: 330 rows of label, two buttons, checkbox, slider and accent leaf, 3,961
+//! The default scene: 330 rows of label, two buttons, checkbox, slider and accent leaf, 4,291
 //! nodes and 1,320 text runs (the scene of docs/CHECKS.md section 3, so the numbers compare),
 //! with the pointer moving across it.
 const ui = @import("ui");

@@ -115,7 +115,7 @@ ivec3 glyph_axis(int px, int edge, int rate, int c0_, int size_1) {
 }
 
 vec4 gradient(Frag in_4) {
-    bool local_7 = false;
+    bool local_8 = false;
     uint _e2 = in_4.params.y;
     vec4 to = (vec4(_e2 & 0xFFu, _e2 >> 8 & 0xFFu, _e2 >> 16 & 0xFFu, _e2 >> 24) / 255.0);
     float a_1 = uintBitsToFloat(in_4.params.z);
@@ -126,11 +126,11 @@ vec4 gradient(Frag in_4) {
     float t_rad = (length((in_4.local - centre)) / max(uintBitsToFloat(in_4.params.w), 1e-6));
     float t = clamp(((in_4.params.x == k_radial) ? t_rad : t_lin), 0.0, 1.0);
     if (!((in_4.params.x == k_linear))) {
-        local_7 = (in_4.params.x == k_radial);
+        local_8 = (in_4.params.x == k_radial);
     } else {
-        local_7 = true;
+        local_8 = true;
     }
-    bool graded = local_7;
+    bool graded = local_8;
     return (graded ? mix(in_4.fill, to, t) : in_4.fill);
 }
 

@@ -63,8 +63,8 @@ comptime {
 
 test "firmware: the bare-metal example runs its recording" {
     try std.testing.expect(run());
-    // Tapped Reset, then Add layer twice; the encoder's keys reach no button of the example.
-    try std.testing.expectEqual(@as(u32, 1), app.resets);
+    // Tapped Reset, then Add layer twice; the encoder's Tab focuses Reset and its Enter fires it.
+    try std.testing.expectEqual(@as(u32, 2), app.resets);
     try std.testing.expectEqual(@as(u32, 5), app.layers);
     try std.testing.expectEqual(app.theme.panel, sim.panel.at(80, 230));
     try std.testing.expectEqual(app.theme.control, sim.panel.at(12, 74));

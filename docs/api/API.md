@@ -8,7 +8,7 @@ simd: vector width, column access and branch-free scalar selects.
 
 ### Top level
 
-- `lanes: comptime_int = build_options.lanes orelse (std.simd.suggestVectorLength(f32) orelse if (small_mcu) 1 else 4)`
+- `lanes: comptime_int = build_options.lanes orelse @min(8, suggested)`
 - `F = @Vector(lanes, f32)`
 - `U = @Vector(lanes, u32)`
 - `B = @Vector(lanes, bool)`
@@ -389,7 +389,7 @@ layout: a fixed sequence of linear passes over the tree columns.
 
 ### Top level
 
-- `pass_call: std.builtin.CallModifier = if (inline_passes) .always_inline else .auto`: SIMD.
+- `pass_call: std.builtin.CallModifier = .always_inline`: SIMD.
 - `fn prepare(t: anytype) void`
 - `fn applyText(t: anytype, tx: *const Texts, axis: Axis) void`: Scatters measured text extents into their leaf nodes for one axis.
 - `fn fit(t: anytype, axis: Axis) void`: Bottom-up: natural size of every node on one axis.
@@ -1154,14 +1154,16 @@ The measure / wrap protocol: how text extents reach layout.
 ### `Mono` (struct)
 A fixed-advance font: every byte is `advance` ems wide, every line `line` ems tall.
 
-Fields: `advance`, `line`
+Fields: `advance`, `line`, `strings`, `bitmap`
 
+- `Bitmap = struct { px: f32, cell: [2]u16 }`: A bitmap atlas's size: `px` is the size it was baked at and `cell` one glyph's texels.
 - `atlas: Atlas = .{}`: Mono's glyph atlas: a 16 x 16 grid of cells indexed by byte.
 - `Glyphs = struct { first: []u32, count: []u32 }`: Where glyph quads for run k landed in the output of `quads`.
 - `fn encode(text: []const u8, out: []u8) []u8`: UTF-8 `text` as the bytes that show it in the bundled bitmap fonts, one byte and one cell per character: ASCII as it is, a control character as a space, a character with a cell (`high_cells`, Latin-1) as that cell's byte, and any other character, or a byte that is not UTF-8, as '?'.
 - `fn cellOf(point: u21) u8`: The byte whose cell shows `point` in the bundled bitmap fonts, or '?'.
 - `fn measure(font: Mono, tx: *Texts) void`: SIMD.
 - `fn wrap(font: Mono, tx: *Texts) void`: SIMD.
+- `fn fitBitmap(font: Mono, q: *Quad, px: f32, scale: f32) void`: Fits glyph quad `q`, drawn at `px` in a frame of `scale` device pixels per logical one, to the bitmap atlas (`bitmap`); it keeps the layout's metrics.
 - `fn quads(font: Mono, d: *const DrawList, out: []Quad, glyphs: Glyphs) u32`: Expands the draw list's text runs into glyph quads for a 16x16 byte-indexed atlas: byte b samples cell (b & 15, b >> 4).
 - `fn quadsFor(font: Mono, comptime Grid: type, d: *const DrawList, out: []Quad, glyphs: Glyphs) error{GlyphOutsideSubset}!u32`: The same metrics and geometry, with UVs from a static atlas subset.
 - `fn canvasGlyphs(font: Mono, s: *Instances, text: []const u8, at: [2]i32, o: Label) Range`: `text`'s bytes on one line of canvas glyph rows from `at` (the first glyph's anchor), in this font's metrics and a bitmap-font atlas (coverage glyphs: an `Instances` that holds these holds no distance glyph).
@@ -2441,7 +2443,7 @@ Fields: `quads`, `text`, `custom`, `canvas`
 ### `DrawList` (struct)
 One frame's paint output.
 
-Fields: `quads`, `quad_len`, `runs`, `run_len`, `customs`, `custom_len`, `canvases`, `strings`, `cmd`, `cmd_len`, `op`, `op_len`, `damage`, `depth`, `opaque_len`
+Fields: `quads`, `quad_len`, `runs`, `run_len`, `customs`, `custom_len`, `canvases`, `scale`, `strings`, `cmd`, `cmd_len`, `op`, `op_len`, `damage`, `depth`, `opaque_len`
 
 - `Kind = enum(u8) { quads, text, custom, canvas }`
 - `CmdColumns = struct { kind: []u8, first: []u32, count: []u32, key: []u32 }`: `key` is texture << 16 | material for quad batches, 0 otherwise.
@@ -3671,6 +3673,7 @@ Fields: `ctx`, `in`
 - `fn layout(f: *Frame, with: anytype) Result(@TypeOf(with), void)`: The layout half of `end`: `arrange`, then `finalizeLayout` on `with.rounding`'s grid (the default grid when it is not named).
 - `fn arrange(f: *Frame, with: anytype) Arranged(@TypeOf(with))`: Measures and places, leaving positions fractional for the caller's own placement passes.
 - `fn finish(f: *Frame, with: anytype) Output`: The paint half of `end`, for callers who ran `layout` themselves: paint (in layer order when `layers` is named, whose rows go back to layer 0), bookkeeping, then the font's decorations after their runs, before the host reads the draw list.
+- `fn withStrings(f: *const Frame, font: anytype) @TypeOf(font)`: `font` over this frame's strings: a font with a `strings` field takes the bytes (a `[]const u8`) or the table (a `*const Strings`); any other font is returned as it is.
 - `fn finalizeLayout(f: *Frame, options: rounding.Options) error{InvalidScale}!void`: Apply layout transitions after all placement passes, then snap, transform and clip.
 
 ## `lcgf.kept` (src/runtime/kept.zig)
@@ -7119,6 +7122,8 @@ The bundled bitmap font for the software renderer: DejaVu Sans Mono at 14 px (th
 
 ### Top level
 
+- `bake_px = 14`: The size, in pixels, the face was baked at: drawn at it, a glyph is its cell, 1:1.
+- `mono: Mono = .{ .bitmap = .{ .px = bake_px, .cell = .{ cell_w, cell_h } } }`: `Mono` for this atlas: at `bake_px` (in device pixels) a glyph is its cell, unscaled, at a whole device pixel; at any other size the 4-tap integer blend samples it (`Mono.fitBitmap`).
 - `width = 16 * cell_w`
 - `height = 16 * cell_h`
 - `image: sw.Image = .{ .alpha8 = &alpha, .width = width, .height = height }`

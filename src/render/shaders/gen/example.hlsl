@@ -54,7 +54,7 @@ StructuredBuffer<uint> nagaGroup1SamplerIndexArray : register(t1, space255);
 static const SamplerState samp = nagaSamplerHeap[nagaGroup1SamplerIndexArray[1]];
 
 struct VertexOutput_vs {
-    float2 local_8 : LOC0;
+    float2 local_9 : LOC0;
     float2 uv : LOC1;
     float2 pixel : LOC2;
     nointerpolation float2 half_2 : LOC3;
@@ -73,7 +73,7 @@ struct VertexOutput_vs {
 };
 
 struct FragmentInput_fs {
-    float2 local_9 : LOC0;
+    float2 local_10 : LOC0;
     float2 uv_1 : LOC1;
     float2 pixel_1 : LOC2;
     nointerpolation float2 half_3 : LOC3;
@@ -182,7 +182,7 @@ float4 glyph_texel(Frag in_3)
 
 float4 gradient(Frag in_4)
 {
-    bool local_7 = (bool)0;
+    bool local_8 = (bool)0;
 
     uint _e2 = in_4.params.y;
     float4 to = (float4(_e2 & 0xFF, _e2 >> 8 & 0xFF, _e2 >> 16 & 0xFF, _e2 >> 24) / 255.0);
@@ -195,11 +195,11 @@ float4 gradient(Frag in_4)
     float t_rad = (length((in_4.local - centre)) / max(asfloat(in_4.params.w), 1e-6));
     float t = clamp(((in_4.params.x == k_radial) ? t_rad : t_lin), 0.0, 1.0);
     if (!((in_4.params.x == k_linear))) {
-        local_7 = (in_4.params.x == k_radial);
+        local_8 = (in_4.params.x == k_radial);
     } else {
-        local_7 = true;
+        local_8 = true;
     }
-    bool graded = local_7;
+    bool graded = local_8;
     return (graded ? lerp(in_4.fill, to, t) : in_4.fill);
 }
 
@@ -349,80 +349,88 @@ VertexOutput_vs vs(uint vi : SV_VertexID, Instance inst)
 
 float4 fs(FragmentInput_fs fragmentinput_fs) : SV_Target0
 {
-    Frag in_ = { fragmentinput_fs.position_1, fragmentinput_fs.local_9, fragmentinput_fs.uv_1, fragmentinput_fs.pixel_1, fragmentinput_fs.half_3, fragmentinput_fs.radii_2, fragmentinput_fs.fill_1, fragmentinput_fs.border_color_1, fragmentinput_fs.clip_1, fragmentinput_fs.params_1, fragmentinput_fs.uv_rect_1, fragmentinput_fs.border_1, fragmentinput_fs.opacity_1, fragmentinput_fs.clip_radii_1, fragmentinput_fs.to_rect_1, fragmentinput_fs.to_rect_off_1 };
-    float pattern = 1.0;
+    Frag in_ = { fragmentinput_fs.position_1, fragmentinput_fs.local_10, fragmentinput_fs.uv_1, fragmentinput_fs.pixel_1, fragmentinput_fs.half_3, fragmentinput_fs.radii_2, fragmentinput_fs.fill_1, fragmentinput_fs.border_color_1, fragmentinput_fs.clip_1, fragmentinput_fs.params_1, fragmentinput_fs.uv_rect_1, fragmentinput_fs.border_1, fragmentinput_fs.opacity_1, fragmentinput_fs.clip_radii_1, fragmentinput_fs.to_rect_1, fragmentinput_fs.to_rect_off_1 };
     bool local_3 = (bool)0;
-    float cover = (float)0;
-    float rounded = 1.0;
     bool local_4 = (bool)0;
     bool local_5 = (bool)0;
+    float pattern = 1.0;
     bool local_6 = (bool)0;
+    float cover = (float)0;
+    float rounded = 1.0;
+    bool local_7 = (bool)0;
 
-    const float _e4 = corner_radius(in_.local, in_.half_, in_.radii);
-    const float _e7 = rounded_box(in_.local, in_.half_, _e4);
-    float _e10 = globals.scale;
-    float d_1 = (_e7 * _e10);
-    float shape = clamp((0.5 - d_1), 0.0, 1.0);
-    float _e20 = globals.scale;
-    float inner = clamp((0.5 - (d_1 + (in_.border * _e20))), 0.0, 1.0);
-    float has_border = step(0.001, in_.border);
     bool is_shadow = (in_.params.x == k_shadow);
-    if (!((in_.params.x == k_dashed))) {
-        local_3 = (in_.params.x == k_dotted);
+    float2 size_6 = (in_.half_ * 2.0);
+    const float2 _e8 = rect_pos(in_);
+    if (((abs(in_.to_rect.y) + abs(in_.to_rect.z)) == 0.0)) {
+        float _e24 = globals.scale;
+        local_3 = (abs(((in_.to_rect.x * _e24) - 1.0)) < 0.0001);
     } else {
-        local_3 = true;
+        local_3 = false;
     }
-    bool _e49 = local_3;
-    if (_e49) {
-        const float _e50 = border_pattern(in_);
-        pattern = _e50;
+    bool _e32 = local_3;
+    if (_e32) {
+        float _e39 = globals.scale;
+        local_4 = (abs(((in_.to_rect.w * _e39) - 1.0)) < 0.0001);
+    } else {
+        local_4 = false;
     }
-    float _e55 = pattern;
-    float on_border = ((1.0 - lerp(1.0, inner, has_border)) * _e55);
-    const float4 _e57 = material(in_);
-    float4 color = (is_shadow ? in_.fill : lerp(_e57, in_.border_color, on_border));
+    bool upright_1 = local_4;
+    if (upright_1) {
+        local_5 = !(is_shadow);
+    } else {
+        local_5 = false;
+    }
+    bool _e55 = local_5;
+    float2 local_11 = (_e55 ? (_e8 - in_.half_) : in_.local);
+    const float _e59 = corner_radius(local_11, in_.half_, in_.radii);
+    const float _e61 = rounded_box(local_11, in_.half_, _e59);
+    float _e64 = globals.scale;
+    float d_1 = (_e61 * _e64);
+    float shape = clamp((0.5 - d_1), 0.0, 1.0);
+    float _e74 = globals.scale;
+    float inner = clamp((0.5 - (d_1 + (in_.border * _e74))), 0.0, 1.0);
+    float has_border = step(0.001, in_.border);
+    if (!((in_.params.x == k_dashed))) {
+        local_6 = (in_.params.x == k_dotted);
+    } else {
+        local_6 = true;
+    }
+    bool _e99 = local_6;
+    if (_e99) {
+        const float _e100 = border_pattern(in_);
+        pattern = _e100;
+    }
+    float _e105 = pattern;
+    float on_border = ((1.0 - lerp(1.0, inner, has_border)) * _e105);
+    const float4 _e107 = material(in_);
+    float4 color = (is_shadow ? in_.fill : lerp(_e107, in_.border_color, on_border));
     cover = shape;
     if (is_shadow) {
-        float _e65 = globals.scale;
-        const float _e70 = shadow_coverage((d_1 / _e65), asfloat(in_.params.y));
-        cover = _e70;
+        float _e115 = globals.scale;
+        const float _e120 = shadow_coverage((d_1 / _e115), asfloat(in_.params.y));
+        cover = _e120;
     }
     float2 inside = (step(in_.clip_.xy, in_.pixel) * step(in_.pixel, in_.clip_.zw));
     if (any((in_.clip_radii > (0.0).xxxx))) {
         float2 clip_centre = ((in_.clip_.xy + in_.clip_.zw) * 0.5);
         float2 clip_half = ((in_.clip_.zw - in_.clip_.xy) * 0.5);
         float2 to_clip = (in_.pixel - clip_centre);
-        const float _e104 = corner_radius(to_clip, clip_half, in_.clip_radii);
-        const float _e105 = rounded_box(to_clip, clip_half, _e104);
-        float _e108 = globals.scale;
-        float clip_d = (_e105 * _e108);
+        const float _e154 = corner_radius(to_clip, clip_half, in_.clip_radii);
+        const float _e155 = rounded_box(to_clip, clip_half, _e154);
+        float _e158 = globals.scale;
+        float clip_d = (_e155 * _e158);
         rounded = clamp((0.5 - clip_d), 0.0, 1.0);
     }
-    float2 size_6 = (in_.half_ * 2.0);
-    const float2 _e118 = rect_pos(in_);
-    if (((abs(in_.to_rect.y) + abs(in_.to_rect.z)) == 0.0)) {
-        float _e134 = globals.scale;
-        local_4 = (abs(((in_.to_rect.x * _e134) - 1.0)) < 0.0001);
-    } else {
-        local_4 = false;
-    }
-    bool _e142 = local_4;
-    if (_e142) {
-        float _e149 = globals.scale;
-        local_5 = (abs(((in_.to_rect.w * _e149) - 1.0)) < 0.0001);
-    } else {
-        local_5 = false;
-    }
-    bool upright_1 = local_5;
     if (upright_1) {
-        local_6 = !(is_shadow);
+        local_7 = !(is_shadow);
     } else {
-        local_6 = false;
+        local_7 = false;
     }
-    bool _e172 = local_6;
-    float2 member = (_e172 ? (step((0.0).xx, _e118) * ((1.0).xx - step(size_6, _e118))) : (1.0).xx);
-    float _e174 = cover;
-    float _e183 = rounded;
-    float alpha = ((((((_e174 * member.x) * member.y) * inside.x) * inside.y) * _e183) * in_.opacity);
+    bool _e179 = local_7;
+    float2 member = (_e179 ? (step((0.0).xx, _e8) * ((1.0).xx - step(size_6, _e8))) : (1.0).xx);
+    float _e181 = cover;
+    float _e190 = rounded;
+    float alpha = ((((((_e181 * member.x) * member.y) * inside.x) * inside.y) * _e190) * in_.opacity);
     return (float4((color.xyz * color.w), color.w) * alpha);
 }

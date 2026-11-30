@@ -301,7 +301,6 @@ fn runScene(scene: scenes.Scene, polls: u32, buf: []align(lcgf.mem.column_align)
     ctx.* = try Context.initZeroed(buf, limits);
     const th: lcgf.widgets_base.Theme = .{};
     var in: lcgf.input.Input = .{};
-    const font: lcgf.protocol.Mono = .{};
     const inc = lcgf.incremental;
     var r: Run = .{};
     for (0..polls) |k| {
@@ -320,6 +319,7 @@ fn runScene(scene: scenes.Scene, polls: u32, buf: []align(lcgf.mem.column_align)
         // Frame.end, pass by pass.
         const t = f.tree();
         const tx = f.texts();
+        const font = f.withStrings(lcgf.protocol.Mono{}); // `wrap` breaks at spaces in the frame's bytes
         t.seal(0);
         m.mark(3);
         font.measure(tx);

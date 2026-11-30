@@ -274,13 +274,20 @@ fn border_pattern(in: Frag) -> f32 {
 
 @fragment
 fn fs(in: Frag) -> @location(0) vec4f {
-    let r = corner_radius(in.local, in.half, in.radii);
-    let d = rounded_box(in.local, in.half, r) * globals.scale;
+    let is_shadow = in.params.x == k_shadow;
+    let size = in.half * 2.0;
+    let pos = rect_pos(in);
+    let upright = abs(in.to_rect.y) + abs(in.to_rect.z) == 0.0 && abs(in.to_rect.x * globals.scale - 1.0) < 1e-4 && abs(in.to_rect.w * globals.scale - 1.0) < 1e-4;
+    // An untransformed quad measures its distance field from the pixel centre's exact offset in
+    // the rect, not from `local`: that is interpolated across a quad drawn 1/64 px wider (`vs`),
+    // and a rasteriser (SwiftShader, for WebGPU) rounds it enough to dim the outermost pixels.
+    let local = select(in.local, pos - in.half, upright && !is_shadow);
+    let r = corner_radius(local, in.half, in.radii);
+    let d = rounded_box(local, in.half, r) * globals.scale;
     // Coverage instead of discard: one physical pixel of antialiasing.
     let shape = clamp(0.5 - d, 0.0, 1.0);
     let inner = clamp(0.5 - (d + in.border * globals.scale), 0.0, 1.0);
     let has_border = step(0.001, in.border);
-    let is_shadow = in.params.x == k_shadow;
     // The `if`s below test per-instance values, the same at every pixel of a quad, so a GPU runs
     // only the side the quad takes: a plain quad skips the dash, blur and rounded-clip math. The
     // texture is sampled outside them (`material`), where control flow is uniform, as the
@@ -310,9 +317,6 @@ fn fs(in: Frag) -> @location(0) vec4f {
     // An untransformed quad keeps only the pixels whose centre is in the rect [0, size), as in
     // the software back end; which pixel a rasteriser gives a centre on a snapped edge is its own
     // rule. A transformed quad is covered by its distance field alone, as there.
-    let size = in.half * 2.0;
-    let pos = rect_pos(in);
-    let upright = abs(in.to_rect.y) + abs(in.to_rect.z) == 0.0 && abs(in.to_rect.x * globals.scale - 1.0) < 1e-4 && abs(in.to_rect.w * globals.scale - 1.0) < 1e-4;
     let member = select(vec2f(1.0), step(vec2f(0.0), pos) * (vec2f(1.0) - step(size, pos)), upright && !is_shadow);
     let alpha = cover * member.x * member.y * inside.x * inside.y * rounded * in.opacity;
     return vec4f(color.rgb * color.a, color.a) * alpha;

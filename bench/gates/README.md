@@ -27,9 +27,9 @@ met" is a finding: the gate's threshold is not moved to make it hold.
 | Binary size, golden-dump | loaded and bss each within 2% of the budget | 102,903 B loaded, 1,551,312 B bss |
 | Binary size, bench | loaded and bss each within 2% of the budget | 522,134 B loaded, 11,558,796 B bss |
 | Input-to-photon latency | every move shown in the first frame; median within 50% of the budget | 345.5 us median |
-| Compile time, 100-node spec | within 50% of the budget | 0.094 s |
-| Compile time, 1,000-node spec | within 50% of the budget | 0.146 s |
-| Compile time, 10,000-node spec | within 50% of the budget | 0.53 s |
+| Compile time, 100-node spec | within 50% of the budget | 0.178 s |
+| Compile time, 1,000-node spec | within 50% of the budget | 0.211 s |
+| Compile time, 10,000-node spec | within 50% of the budget | 0.557 s |
 | Idle | at most the first and the settle frame of 3,000 unchanged polls, 0 wake-ups | checked every run (all) |
 | Branches in hot loops | census baselines, every probe file in the census object | checked every run (all) |
 <!-- end of gates table -->

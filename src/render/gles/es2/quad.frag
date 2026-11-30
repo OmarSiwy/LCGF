@@ -88,12 +88,15 @@ void main() {
     float border = v_pixel_border_opacity.z;
     float opacity = v_pixel_border_opacity.w;
     float scale = u_globals.z;
+    vec2 rect_pos = ((v_to_rect.xy * gl_FragCoord.x) + (v_to_rect.zw * gl_FragCoord.y)) + v_to_rect_off;
+    // As quad.wgsl: an untransformed quad measures its distance field from the pixel centre's exact offset in the rect.
+    bool upright = abs(v_to_rect.y) + abs(v_to_rect.z) == 0.0 && abs(v_to_rect.x * scale - 1.0) < 1e-4 && abs(v_to_rect.w * scale - 1.0) < 1e-4;
+    if (upright) local = rect_pos - half_;
     float d = rounded_box(local, half_, corner_radius(local, half_, v_radii)) * scale;
     float shape = clamp((0.5 - d), 0.0, 1.0);
     float inner = clamp((0.5 - (d + (border * scale))), 0.0, 1.0);
     float has_border = step(0.001, border);
     float on_border = 1.0 - mix(1.0, inner, has_border);
-    vec2 rect_pos = ((v_to_rect.xy * gl_FragCoord.x) + (v_to_rect.zw * gl_FragCoord.y)) + v_to_rect_off;
     vec2 size = half_ * 2.0;
     vec2 uv = vec2(texel_centre(rect_pos.x, size.x, v_uv_rect.x, v_uv_rect.z, u_texture_size.x),
                    texel_centre(rect_pos.y, size.y, v_uv_rect.y, v_uv_rect.w, u_texture_size.y));
@@ -113,7 +116,6 @@ void main() {
         rounded = clamp((0.5 - clip_d), 0.0, 1.0);
     }
     // As quad.wgsl: an untransformed quad keeps only pixels whose centre is in the rect [0, size).
-    bool upright = abs(v_to_rect.y) + abs(v_to_rect.z) == 0.0 && abs(v_to_rect.x * scale - 1.0) < 1e-4 && abs(v_to_rect.w * scale - 1.0) < 1e-4;
     vec2 member = upright ? step(vec2(0.0), rect_pos) * (vec2(1.0) - step(size, rect_pos)) : vec2(1.0);
     float alpha = ((((shape * member.x * member.y * inside.x) * inside.y) * rounded) * opacity);
     gl_FragColor = (vec4((color.xyz * color.w), color.w) * alpha);

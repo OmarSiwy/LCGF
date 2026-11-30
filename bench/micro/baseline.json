@@ -1,4 +1,4 @@
-{"nodes": 3961, "texts": 1320, "frames": 3000, "lanes": 8, "passes": {
+{"nodes": 4291, "texts": 1320, "frames": 3000, "lanes": 8, "passes": {
   "begin+hit": {"median_us": 1.7, "p99_us": 3.2},
   "build": {"median_us": 161.4, "p99_us": 224.1},
   "layout": {"median_us": 137.1, "p99_us": 257.6},
