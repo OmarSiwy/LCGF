@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.3.3 — 2026-11-30
+
+[v0.3.3](https://github.com/OmarSiwy/LCGF/releases/tag/v0.3.3) ([v0.3.2...v0.3.3](https://github.com/OmarSiwy/LCGF/compare/v0.3.2...v0.3.3)): a text fix for composing Apps. No API changes; `text_stack.Stack` gains `styled_tx` and the public `richOf` and `options`.
+
+### Fixed
+
+- A composing App whose frame and compiled page both had text rows drew the page's row with the frame's styled row of the same index: its spans, sizes and paragraph options, or a panic ("index out of bounds" in `spans.shapeCached`, through `Text.glyphsOf`) when that row's span starts ran past the page row's text. `Stack.style` now records the `Texts` table its rows belong to (`Stack.styled_tx`), and another table's row takes `default_paragraph` and no spans (`Stack.richOf`, `Stack.options`); `lcgf_app`'s run cache keys use the same lookup. Rows set on a `Stack` directly, without `style`, still apply to any table. Only one table's rows are styled at a time: when the page and the frame both style rows, the last `style` call's table keeps its styles. Test "styled rows belong to their table: another table's row of the same index stays plain".
+
 ## 0.3.2 — 2026-11-30
 
 [v0.3.2](https://github.com/OmarSiwy/LCGF/releases/tag/v0.3.2) ([v0.3.1...v0.3.2](https://github.com/OmarSiwy/LCGF/compare/v0.3.1...v0.3.2)): a Wayland presentation fix. No API changes.
