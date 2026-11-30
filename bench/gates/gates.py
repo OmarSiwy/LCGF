@@ -317,6 +317,9 @@ def check_census_coverage(repo):
         obj = next((var for var, body in objects
                     if re.search(r'\.name\s*=\s*"' + re.escape(name) + r'"', body)
                     and f'.root_source_file=b.path("src/{probe}")' in re.sub(r"\s+", "", body)), None)
+        # build.zig's table helper: `const x = lcgfObj(b, "name", "src/probe.zig", ...);`
+        helper = r'const\s+(\w+)\s*=\s*lcgfObj\(\s*b\s*,\s*"' + re.escape(name) + r'"\s*,\s*"src/' + re.escape(probe) + r'"'
+        obj = obj or next((m[1] for m in re.finditer(helper, build)), None)
         if obj is None:
             errors.append(f"build.zig does not build src/{probe} as {name}")
         elif step is None or f'{step[1]}.dependOn(&b.addInstallFile({obj}.getEmittedBin(),"{name}.o").step);' not in compact:
