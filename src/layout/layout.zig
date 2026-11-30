@@ -16,7 +16,6 @@
 //! read-only tables for the columns a pass only reads; src/comptime/layout.zig).
 
 const std = @import("std");
-const builtin = @import("builtin");
 const simd = @import("../core/simd.zig");
 const geometry = @import("../draw/geometry.zig");
 const inherit = @import("../draw/inherit.zig");
@@ -38,12 +37,8 @@ const inf = types.inf;
 /// SIMD. Clears per-frame scratch and derives `gap_total`.
 /// How the frame's passes are called from code that knows its tree at compile time (the comptime
 /// static pipeline): inlined into that instantiation, so its constant columns and axis fold
-/// (about 16-49% fewer instructions per frame), except in builds
-/// optimized for size, where one shared copy keeps microcontroller flash down (C0165).
-pub const pass_call: std.builtin.CallModifier = if (inline_passes) .always_inline else .auto;
-// Measured: routing a size build's calls through `@call(.auto, …)` here still grew the rv32
-// demo by 3 KB, so size builds keep plain calls below.
-const inline_passes = builtin.mode != .small;
+/// (about 16-49% fewer instructions per frame).
+pub const pass_call: std.builtin.CallModifier = .always_inline;
 
 pub fn prepare(t: anytype) void {
     const c = &t.c;
@@ -148,7 +143,7 @@ inline fn fitOf(t: anytype, fx: anytype, axis: Axis, first: u32, last: u32, comp
 
     // No flex rules, and a tree of long runs of siblings (`Tree.wide`): the fold takes a run
     // at a time (runs.zig), the same sums in the same order.
-    const by_runs = if (comptime !flexed and @TypeOf(t) == *Tree and inline_passes) t.wide else false;
+    const by_runs = if (comptime !flexed and @TypeOf(t) == *Tree) t.wide else false;
     if (by_runs) runs.fit(t, a, first, last);
     var i: u32 = if (by_runs) first + 1 else last;
     while (i > first + 1) {
@@ -320,7 +315,7 @@ pub fn place(t: anytype) void {
     if (t.len == 0) return;
     t.c.pos[0][0] = 0;
     t.c.pos[1][0] = 0;
-    if (inline_passes) @call(.always_inline, placeOf, .{ t, {}, 0, t.len, FlexOptions{} }) else placeOf(t, {}, 0, t.len, .{});
+    @call(.always_inline, placeOf, .{ t, {}, 0, t.len, FlexOptions{} });
 }
 
 /// `place` with the extra placement rules of `fx` (flex.zig).
@@ -333,14 +328,14 @@ pub fn placeFlexOpts(t: *Tree, fx: *const Flex, comptime opts: FlexOptions) void
     if (t.len == 0) return;
     t.c.pos[0][0] = 0;
     t.c.pos[1][0] = 0;
-    if (inline_passes) @call(.always_inline, placeOf, .{ t, fx, 0, t.len, opts }) else placeOf(t, fx, 0, t.len, opts);
+    @call(.always_inline, placeOf, .{ t, fx, 0, t.len, opts });
 }
 
 /// `place` over the subtree [first, last), `last = end[first]` (incremental layout): every row
 /// after `first` from its parent, with `first`'s own position taken as given. `cursor` of the
 /// rows must be cleared first, as `prepare` does for the whole tree.
 pub fn placeSpan(t: anytype, first: u32, last: u32) void {
-    if (inline_passes) @call(.always_inline, placeOf, .{ t, {}, first, last, FlexOptions{} }) else placeOf(t, {}, first, last, .{});
+    @call(.always_inline, placeOf, .{ t, {}, first, last, FlexOptions{} });
 }
 
 fn placeOf(t: anytype, fx: anytype, first: u32, last: u32, comptime opts: FlexOptions) void {
@@ -405,7 +400,7 @@ pub fn finalize(t: anytype) void {
 pub fn finalizeWith(t: anytype, options: rounding.Options) error{InvalidScale}!void {
     try options.validate();
     if (t.len == 0) return;
-    if (inline_passes) try @call(.always_inline, finalizeSpanWith, .{ t, 0, t.len, options }) else try finalizeSpanWith(t, 0, t.len, options);
+    try @call(.always_inline, finalizeSpanWith, .{ t, 0, t.len, options });
     @memset(t.c.sense[t.len..simd.padded(t.len)], 0);
 }
 
@@ -435,7 +430,7 @@ pub fn snapSubtree(t: anytype, node: u32) void {
 pub fn finalizeSpanWith(t: anytype, first: u32, last: u32, options: rounding.Options) error{InvalidScale}!void {
     try options.validate();
     switch (options.mode) {
-        inline else => |mode| if (inline_passes) @call(.always_inline, finalizeSpanMode, .{ t, first, last, mode, options }) else finalizeSpanMode(t, first, last, mode, options),
+        inline else => |mode| @call(.always_inline, finalizeSpanMode, .{ t, first, last, mode, options }),
     }
 }
 
@@ -482,7 +477,7 @@ pub fn snapSpanDefault(t: anytype, first: u32, last: u32) void {
 /// `inherit.all` of the tree (`*Tree`). One jump per frame: a tree of long runs of siblings
 /// takes a run at a time.
 pub fn clipSpanAuto(t: anytype, first: u32, last: u32) void {
-    if (comptime @TypeOf(t) == *Tree and inline_passes) {
+    if (comptime @TypeOf(t) == *Tree) {
         if (t.wide) return clipSpan(t, first, last, true);
     }
     clipSpan(t, first, last, false);
@@ -579,15 +574,15 @@ inline fn clipRow(t: anytype, k: anytype, i: usize, inherited: Edges) void {
     var inner_rect = inset;
     // A row whose scope is 0 inherits the defaults: it takes hits and nothing moves it, so
     // there is no participation to mask by and no matrix to load and test. One jump on
-    // that (nearly every row: well predicted). A size build asks every row, as do the
-    // comptime front end's views, whose scopes are tables.
-    const scoped = !inline_passes or @TypeOf(t) != *Tree or c.scope[i] != 0;
+    // that (nearly every row: well predicted). The comptime front end's views ask every
+    // row: their scopes are tables.
+    const scoped = @TypeOf(t) != *Tree or c.scope[i] != 0;
     if (scoped) {
         @branchHint(.unlikely);
         c.sense[i] &= 0 -% @as(u8, @intFromBool(t.x.row[c.scope[i]].active_participation.hit));
         if (comptime transformed) {
             const world = geometry.worldAt(t, i);
-            if (!inline_passes or !geometry.isIdentity(world)) {
+            if (!geometry.isIdentity(world)) {
                 screen = geometry.transformRect(local, world);
                 inner_rect = geometry.transformRect(inset, world);
             }

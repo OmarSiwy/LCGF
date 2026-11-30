@@ -45,8 +45,6 @@ const rounding = @import("../layout/rounding.zig");
 const incremental = @import("../layout/incremental.zig");
 const levels = @import("../layout/levels.zig");
 const runs = @import("../layout/runs.zig");
-/// A size build keeps the one row-by-row copy of each pass.
-const by_runs = @import("builtin").mode != .small;
 const paint = @import("../draw/paint.zig");
 const outlines = @import("../draw/outline.zig");
 const scheduler = @import("scheduler.zig");
@@ -610,8 +608,8 @@ pub const Frame = struct {
         const m = &f.ctx.memos;
         const kept = m.kept[0..simd.selU(t.overflow, 0, m.kept_len)];
         // Long runs of siblings and nothing kept: the passes take a run at a time
-        // (layout/runs.zig). A size build keeps the one row-by-row copy.
-        if (kept.len == 0 and by_runs) runs.survey(t) else t.wide = false;
+        // (layout/runs.zig).
+        if (kept.len == 0) runs.survey(t) else t.wide = false;
         incremental.prepareKept(t, kept);
         incremental.applyTextKept(t, tx, .x, kept);
         incremental.fitKept(t, .x, kept);

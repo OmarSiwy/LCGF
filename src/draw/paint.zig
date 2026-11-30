@@ -15,8 +15,6 @@ const DrawList = @import("draw_list.zig").DrawList;
 const Quad = @import("draw_list.zig").Quad;
 /// A rect's four edges, whatever the lane count.
 const V4 = @Vector(4, f32); // tidy: allow(fixed-vector-width) four edges, not lanes
-/// Size builds (embedded flash) keep the one form where a speed build takes a short path.
-const small = @import("builtin").mode == .small;
 const Layers = @import("../layout/overlay.zig").Layers;
 const geometry = @import("geometry.zig");
 const inherit = @import("inherit.zig");
@@ -47,7 +45,7 @@ inline fn paintIn(t: *const Tree, tx: *const Texts, cu: *const Customs, strings:
     const sign: V4 = .{ 1, 1, -1, -1 };
     // A tree of long runs of siblings (`Tree.wide`) takes the form of sweep 1 that looks for
     // them: one jump per frame, and the other trees pay nothing for it.
-    const wide = (comptime !ordered and !small and W > 1) and t.wide;
+    const wide = (comptime !ordered and W > 1) and t.wide;
     const plain_only = tx.len | cu.len == 0 and
         (if (wide) nodeOps(t, ordered, order, d, false, true) else nodeOps(t, ordered, order, d, false, false));
     if (!plain_only) {
@@ -111,7 +109,7 @@ inline fn quadOf(t: *const Tree, i: usize, alpha: f32) Quad {
         .radii = @select(f32, @as(@Vector(4, bool), @splat(x.row[own].prepared_texture != 0)), @as(@Vector(4, f32), @splat(0)), @as(@Vector(4, f32), radiiOf(x.row[own].radii, look.radius))),
         // Row 0 (the defaults) has border 0: the row is selected, then loaded. A select on
         // the loaded border compiled to a jump around its load.
-        .border = if (comptime @import("builtin").mode == .small) simd.selF(x.row[own].prepared_texture != 0, 0, x.row[own].border) else x.row[simd.selU(x.row[own].prepared_texture != 0, 0, own)].border,
+        .border = x.row[simd.selU(x.row[own].prepared_texture != 0, 0, own)].border,
         .opacity = alpha,
         .xform = geometry.nodeWorld(t, i),
         .clip_radii = geometry.nodeClipRadii(t, i),
@@ -254,9 +252,8 @@ inline fn nodeOps(
         // A node with no extras row of its own, under none, and with a parent under none reads
         // row 0 for everything: no reference or outset, unit UVs, the look's radius, no border,
         // opacity 1, the identity, a square clip. Its quad is its rect, its parent's clip and
-        // its look. One jump on that (nearly every node: well predicted); a size build reads
-        // row 0.
-        if (!small and (c.extra[i] | c.scope[i] | c.scope[parent]) == 0) {
+        // its look. One jump on that (nearly every node: well predicted).
+        if ((c.extra[i] | c.scope[i] | c.scope[parent]) == 0) {
             vis = @intFromBool(geometry.nodeShown(t, i));
             // A node with neither colour paints nothing, and about half the nodes of a form
             // or a list are such (containers, text leaves): its quad is not written. One jump,

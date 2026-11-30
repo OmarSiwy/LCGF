@@ -529,21 +529,16 @@ pub fn TreeOf(comptime Index: type, comptime storage: Storage) type {
         /// caller's to put back.
         pub fn truncate(t: *Self, n: u32) void {
             std.debug.assert(n <= t.len);
-            if (lean_push) {
-                const d = comptime Template.from(&.{});
-                inline for (Template.lean) |name| {
-                    const col = &@field(t.c, name);
-                    if (@TypeOf(col.*) == [2]Col(f32)) {
-                        inline for (0..2) |a| @memset(col[a][n..t.len], @field(d, name)[a]);
-                    } else @memset(col.*[n..t.len], @field(d, name));
-                }
-                t.filled = @max(t.filled, t.len);
+            const d = comptime Template.from(&.{});
+            inline for (Template.lean) |name| {
+                const col = &@field(t.c, name);
+                if (@TypeOf(col.*) == [2]Col(f32)) {
+                    inline for (0..2) |a| @memset(col[a][n..t.len], @field(d, name)[a]);
+                } else @memset(col.*[n..t.len], @field(d, name));
             }
+            t.filled = @max(t.filled, t.len);
             t.len = n;
         }
-
-        /// A size build stores every field of every node: the one loop, and no second form.
-        const lean_push = @import("builtin").mode != .small;
 
         /// Debug and ReleaseSafe: row `i`, which `push` is about to write lean, holds the
         /// defaults in the lean columns. A row that does not was dropped by assigning `len`
@@ -642,7 +637,7 @@ pub fn TreeOf(comptime Index: type, comptime storage: Storage) type {
             const i: Index = @intCast(@min(t.len, t.cap - 1));
             // A row pushed before and since put back to the defaults takes the lean form
             // below; a full tree rewrites its last row, which is not.
-            const settled = lean_push and i < t.filled and t.len < t.cap;
+            const settled = i < t.filled and t.len < t.cap;
             t.overflow = simd.orB(t.overflow, t.len >= t.cap);
             t.len = i + 1;
             // Full, the last row is rewritten, and a child of the node open there would be its
@@ -666,13 +661,12 @@ pub fn TreeOf(comptime Index: type, comptime storage: Storage) type {
             const active: types.Participation = @bitCast(active_in & m8);
             // Nearly every node takes part in everything, as its ancestors do: one jump on that
             // (well predicted) and the columns are stored as they are. Collapsing and masking by
-            // `.all` change nothing, so the other side is only for a node that is taken out. A
-            // size build keeps the one loop.
+            // `.all` change nothing, so the other side is only for a node that is taken out.
             const everything = active_in == @as(u8, @bitCast(types.Participation.all));
-            if (lean_push and everything and settled) {
+            if (everything and settled) {
                 @branchHint(.likely);
                 t.storeSet(i, row);
-            } else if (lean_push and everything) {
+            } else if (everything) {
                 inline for (Template.node_fields) |name| {
                     const v = rowField(row, name);
                     if (@TypeOf(@field(c, name)) == [2]Col(f32)) {

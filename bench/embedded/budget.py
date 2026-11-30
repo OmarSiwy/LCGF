@@ -4,12 +4,13 @@ import subprocess
 import sys
 
 FLASH_LIMIT = 64 * 1024
-# Every build mode runs the software renderer's specialised loops (rectQuad, texturedQuad,
-# textStrip, the glyph blend), which a size build used to leave out. They cost the RV32IMAC demo
-# 30 KiB (62,962 to 93,372 bytes; 88,188 with -Dfixed-point=true) and the Cortex-M7 demo 17 KiB
-# (41,392 to 58,620), which still fits. RV32IMAC limit: 96 KiB. A target not named here keeps
-# FLASH_LIMIT.
-FLASH_LIMITS = {"rv32imac": 96 * 1024}
+# Every build mode runs the same code, including the software renderer's specialised loops
+# (rectQuad, texturedQuad, textStrip, the glyph blend) and the speed forms of the tree, layout
+# and draw passes, which a size build used to leave out. They cost the RV32IMAC demo 43 KiB
+# (62,962 to 106,628 bytes; 101,362 with -Dfixed-point=true) and the Cortex-M7 demo 25 KiB
+# (41,392 to 67,020; 63,844 with -Dfixed-point=true). Limits are the measured size plus about 5%:
+# RV32IMAC 110 KiB, Cortex-M7 70 KiB. A target not named here keeps FLASH_LIMIT.
+FLASH_LIMITS = {"rv32imac": 110 * 1024, "cortex-m7": 70 * 1024}
 RAM_LIMIT = 48 * 1024
 SECTION = re.compile(
     r"^\s*\[\s*\d+\]\s+(\S+)\s+(\w+)\s+[\da-fA-F]+\s+[\da-fA-F]+\s+"
@@ -57,8 +58,8 @@ def self_test():
     assert within(FLASH_LIMIT, RAM_LIMIT)
     assert not within(FLASH_LIMIT + 1, RAM_LIMIT)
     assert not within(FLASH_LIMIT, RAM_LIMIT + 1)
-    assert limit_of("zig-out/bin/embedded-demo-cortex-m7") == FLASH_LIMIT
-    assert limit_of("zig-out/bin/embedded-demo-rv32imac") == 96 * 1024
+    assert limit_of("zig-out/bin/embedded-demo-cortex-m7") == 70 * 1024
+    assert limit_of("zig-out/bin/embedded-demo-rv32imac") == 110 * 1024
     assert within(96 * 1024, RAM_LIMIT, 96 * 1024) and not within(96 * 1024 + 1, RAM_LIMIT, 96 * 1024)
 
 
