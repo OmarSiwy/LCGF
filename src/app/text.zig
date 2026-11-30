@@ -95,6 +95,10 @@ pub const Options = struct {
     /// Style spans of a frame's text leaves drawn in several styles (`Frame.textSpans`), all
     /// leaves together; past them the leaves are drawn plain (`Stack.overflow`).
     spans: u32 = 256,
+    /// Characters the window will draw that no file of `Options.fonts` has: the system's faces
+    /// for them are looked up as it opens. Else the first frame with one stalls on the lookup
+    /// (fontconfig: 5 to 20 ms) and the whole window is drawn again.
+    warm: []const u8 = "",
 };
 
 /// A font file's bytes (`@embedFile`, or read from disk) and the face's index in it, non-zero
@@ -745,6 +749,10 @@ pub const Window = struct {
         if (can_discover) if (w.discovery) |*d| if (files.len == 0) {
             // tidy: allow(swallowed-error) a system with no default face draws the bitmap font
             w.text.?.addSystemDefaults(gpa, io, d) catch {};
+        };
+        if (can_discover) if (w.discovery) |*d| if (w.text) |*t| {
+            // tidy: allow(swallowed-error) a face that does not load is asked for when drawn
+            _ = t.cover(gpa, io, d, o.warm) catch 0;
         };
         if (w.text) |t| std.debug.assert(t.face_len >= files.len);
         return w;

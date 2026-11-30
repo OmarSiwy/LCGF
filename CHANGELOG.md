@@ -4,6 +4,7 @@
 
 ### New
 
+- `Options.text.warm` (src/app/text.zig): characters the window will draw that no file of `Options.fonts` has. Their system faces are looked up as the window opens; before, the first frame that drew one stalled on fontconfig and the whole window was drawn again.
 - `LCGF_RENDER=gpu` draws on the Vulkan device there is, a CPU one too.
 
 ### Changed
