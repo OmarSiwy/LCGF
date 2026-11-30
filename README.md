@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/OmarSiwy/LCGF/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/OmarSiwy/LCGF/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/OmarSiwy/LCGF/releases/tag/v0.3.3"><img alt="Release v0.3.3" src="https://img.shields.io/badge/release-v0.3.3-5A8CFF"></a>
+  <a href="https://github.com/OmarSiwy/LCGF/releases/tag/v0.3.4"><img alt="Release v0.3.4" src="https://img.shields.io/badge/release-v0.3.4-5A8CFF"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-informational"></a>
 </p>
 
@@ -17,7 +17,7 @@ A GUI framework for Zig. One layout, interaction and draw-list core under two fr
 - **Idle costs nothing.** A frame in which nothing changed is not built.
 - **One draw list, any renderer.** Vulkan, Metal, Direct3D 12, WebGPU and GLES, a software renderer for every desktop, and microcontrollers.
 
-**Status:** pre-1.0. The latest version is **v0.3.3** (2026-11-30). APIs change between minor versions, and the [changelog](CHANGELOG.md) lists each break with its migration.
+**Status:** pre-1.0. The latest version is **v0.3.4** (2026-11-30). APIs change between minor versions, and the [changelog](CHANGELOG.md) lists each break with its migration.
 
 ## Quick start
 
@@ -26,7 +26,7 @@ You need the Zig build pinned in LCGF's `build.zig.zon` (`0.18.0-dev.1151+8dfb7a
 **1. Add LCGF to your `build.zig.zon`:**
 
 ```sh
-zig fetch --save https://github.com/OmarSiwy/LCGF/archive/refs/tags/v0.3.3.tar.gz
+zig fetch --save https://github.com/OmarSiwy/LCGF/archive/refs/tags/v0.3.4.tar.gz
 ```
 
 That adds an `.lcgf` entry, with its hash, under `.dependencies`.

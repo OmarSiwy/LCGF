@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.4 — 2026-11-30
+
+[v0.3.4](https://github.com/OmarSiwy/LCGF/releases/tag/v0.3.4) ([v0.3.3...v0.3.4](https://github.com/OmarSiwy/LCGF/compare/v0.3.3...v0.3.4)): the Wayland GPU window without its 100 ms stalls and with a refresh less latency, and the software window instead of a CPU Vulkan device. No API breaks; `text.Options` gains `warm`, and a Vulkan window with only a CPU device now opens in software (see Changed).
+
 ### New
 
 - `Options.text.warm` (src/app/text.zig): characters the window will draw that no file of `Options.fonts` has. Their system faces are looked up as the window opens; before, the first frame that drew one stalled on fontconfig and the whole window was drawn again.
