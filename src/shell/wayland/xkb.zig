@@ -2,8 +2,9 @@
 //! `wl_keyboard.keymap` that turns a key into a scancode and typed text. From `xkb_keycodes`
 //! the key names and their keycodes (aliases too); from `xkb_symbols` each key's first group,
 //! four shift levels. Level = Shift (Caps Lock flips it for letters), plus 2 with Level 3
-//! (AltGr, Mod5). Keysym names map to Unicode for ASCII, Latin-1, `U+XXXX` (`U1E9E`) and the
-//! `0x1XXXXXX` forms.
+//! (AltGr, Mod5). Keysym names map to Unicode for ASCII, Latin-1 and `U+XXXX` (`U1E9E`); numeric
+//! keysyms (`0x61`, `0x10020ac`), the form of every keysym in the maps wlroots compositors send
+//! (sway 1.12, river 0.4), map to Unicode for Latin-1 and the Unicode range.
 //!
 //! ponytail: no compose, dead keys, key types, groups beyond the first or keysym names outside
 //! Latin-1 (`Cyrillic_a`, ... type nothing). Upgrade path: generate the keysym name table from
@@ -114,8 +115,16 @@ fn lower(c: u21) u21 {
 pub fn unicode(name: []const u8) u21 {
     if (name.len == 1 and name[0] > 0x20 and name[0] < 0x7f) return name[0];
     if (name.len >= 5 and name[0] == 'U') return std.fmt.parseInt(u21, name[1..], 16) catch 0;
-    if (name.len == 9 and std.mem.startsWith(u8, name, "0x1")) return std.fmt.parseInt(u21, name[3..], 16) catch 0;
+    if (std.mem.startsWith(u8, name, "0x")) return keysym(std.fmt.parseInt(u32, name[2..], 16) catch 0);
     return latin1.get(name) orelse 0;
+}
+
+/// Unicode of a numeric keysym: Latin-1 keysyms are their code point, `0x1000000 + U` is U;
+/// the rest (`0xff0d` Return, `0x6c1` Cyrillic_a) type nothing here.
+fn keysym(v: u32) u21 {
+    if ((v >= 0x20 and v <= 0x7e) or (v >= 0xa0 and v <= 0xff)) return @intCast(v);
+    if (v >= 0x1000100 and v <= 0x110ffff) return @intCast(v - 0x1000000);
+    return 0;
 }
 
 /// Keysym names of ASCII punctuation and Latin-1, from X11/keysymdef.h (xorgproto 2025.1).
@@ -190,6 +199,36 @@ test "xkb: the German keymap types what its keys say, with Shift, Caps Lock and 
     try testing.expectEqual(@as(u21, ' '), km.text(57, mod_shift));
     // Keys that type nothing: Escape, BackSpace, Return, a dead key, Shift itself, unknown keys.
     for ([_]u32{ 1, 14, 28, 41, 42, 100, 300 }) |k| try testing.expectEqual(@as(u21, 0), km.text(k, 0));
+}
+
+test "xkb: a wlroots keymap with numeric keysyms types its keys" {
+    // The form sway and river send: numeric keysyms, not names.
+    const km: Keymap = .parse(
+        \\xkb_keymap {
+        \\xkb_keycodes "evdev" {
+        \\    <ESC> = 9;
+        \\    <AE01> = 10;
+        \\    <AE04> = 13;
+        \\    <AC01> = 38;
+        \\    <SPCE> = 65;
+        \\};
+        \\xkb_symbols "pc_us(evdev)" {
+        \\    key <ESC> { [ 0xff1b ] };
+        \\    key <AE01> { [ 0x31, 0x21 ] };
+        \\    key <AE04> { [ 0x34, 0x24, 0x10020ac ] };
+        \\    key <AC01> { [ 0x61, 0x41, 0xe6, 0xc6 ] };
+        \\    key <SPCE> { [ 0x20 ] };
+        \\};
+        \\};
+    );
+    try testing.expectEqual(@as(u21, 'a'), km.text(30, 0));
+    try testing.expectEqual(@as(u21, 'A'), km.text(30, mod_shift));
+    try testing.expectEqual(@as(u21, 'A'), km.text(30, mod_lock));
+    try testing.expectEqual(@as(u21, 0xe6), km.text(30, mod_level3));
+    try testing.expectEqual(@as(u21, '!'), km.text(2, mod_shift));
+    try testing.expectEqual(@as(u21, 0x20ac), km.text(5, mod_level3)); // €
+    try testing.expectEqual(@as(u21, ' '), km.text(57, 0));
+    try testing.expectEqual(@as(u21, 0), km.text(1, 0)); // Escape types nothing
 }
 
 test "xkb: evdev keys to HID scancodes and modifier bits to Mods" {

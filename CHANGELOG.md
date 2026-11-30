@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Typing did nothing on Wayland under wlroots compositors (sway 1.12, river 0.4): their `wl_keyboard.keymap` writes every keysym as a number (`key <AC01> { [ 0x61, 0x41 ] };`), and the keymap parser only read keysym names and the `0x1XXXXXX` Unicode form, so every key typed nothing. Key events and shortcuts were not affected, since they come from the evdev code. Numeric keysyms now type their Latin-1 or Unicode character (`xkb.unicode`, src/shell/wayland/xkb.zig); test "xkb: a wlroots keymap with numeric keysyms types its keys".
+
 ## 0.3.0 — 2026-11-29
 
 [v0.3.0](https://github.com/OmarSiwy/LCGF/releases/tag/v0.3.0): audit fixes, the API consolidation and the build system (`zig build check`, per-area test steps, `precommit`, `ci/gc.sh`). The incompatible changes come first under Changed.
