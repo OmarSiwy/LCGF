@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 320" width="1060" height="320" role="img" aria-labelledby="t">
+  <title id="t">LCGF: Lightweight Comptime Graphics Framework</title>
+  <!-- The mark: a panel laid out in columns, as an LCGF frame is, and its mascot, an original
+       lightning-bolt sprite (fast frames), sitting on its top edge. -->
+  <g transform="translate(56 64)">
+    <rect width="208" height="208" rx="42" fill="#1E1F24"/>
+    <rect x="0.75" y="0.75" width="206.5" height="206.5" rx="41.25" fill="none" stroke="#5A8CFF" stroke-opacity="0.35" stroke-width="1.5"/>
+    <rect x="26" y="58" width="44" height="122" rx="9" fill="#E6E6EB"/>
+    <rect x="82" y="58" width="44" height="72" rx="9" fill="#5A8CFF" fill-opacity="0.9"/>
+    <rect x="82" y="142" width="44" height="38" rx="9" fill="#E6E6EB" fill-opacity="0.55"/>
+    <rect x="138" y="58" width="44" height="34" rx="9" fill="#FF8C5A"/>
+    <rect x="138" y="104" width="44" height="76" rx="9" fill="#E6E6EB" fill-opacity="0.8"/>
+  </g>
+  <!-- The sprite: a chubby bolt with a face, hopping off the panel. -->
+  <g transform="translate(118 8) rotate(-8 60 60)">
+    <path d="M70 4 L22 66 Q18 72 25 73 L52 73 L38 116 Q36 122 42 118 L98 52 Q102 46 95 46 L68 46 L82 10 Q84 2 70 4 Z"
+          fill="#FFD43B" stroke="#E0A800" stroke-width="4" stroke-linejoin="round"/>
+    <circle cx="58" cy="52" r="5.5" fill="#1F2328"/>
+    <circle cx="74" cy="52" r="5.5" fill="#1F2328"/>
+    <circle cx="59.6" cy="50.2" r="1.8" fill="#FFFFFF"/>
+    <circle cx="75.6" cy="50.2" r="1.8" fill="#FFFFFF"/>
+    <path d="M60 61 Q66 67 72 61" fill="none" stroke="#1F2328" stroke-width="3" stroke-linecap="round"/>
+    <ellipse cx="50" cy="62" rx="5" ry="3.2" fill="#FF8C9A" fill-opacity="0.75"/>
+    <ellipse cx="82" cy="62" rx="5" ry="3.2" fill="#FF8C9A" fill-opacity="0.75"/>
+  </g>
+  <g font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="316" y="196" font-size="132" font-weight="800" letter-spacing="6" fill="#1F2328">LCGF</text>
+    <text x="322" y="256" font-size="34" font-weight="500" fill="#57606A">Lightweight Comptime Graphics Framework</text>
+  </g>
+</svg>

@@ -1,14 +1,23 @@
-# LCGF (Lightweight Comptime Graphics Framework)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg">
+    <img alt="LCGF: Lightweight Comptime Graphics Framework" src=".github/assets/banner-light.svg" width="640">
+  </picture>
+</p>
 
-A Zig GUI framework with runtime and comptime front ends over shared layout, interaction and draw-list data. The application owns its buffers, frame loop and graphics resources, or hands them to the window layer, `lcgf_app`. Every capacity is a field you size, and a frame in which nothing changed does no work.
+<p align="center">
+  <a href="https://github.com/OmarSiwy/LCGF/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/OmarSiwy/LCGF/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/OmarSiwy/LCGF/releases/tag/v0.3.0"><img alt="Release v0.3.0" src="https://img.shields.io/badge/release-v0.3.0-5A8CFF"></a>
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-informational"></a>
+</p>
 
-## Status
+A GUI framework for Zig. One layout, interaction and draw-list core under two front ends: a runtime one you build each frame, and a comptime one whose tree the compiler fixes.
 
-Pre-1.0: the API changes between minor versions, with migration notes in the [changelog](CHANGELOG.md) and the rules in the [compatibility policy](docs/release/compatibility.md). The latest version is **v0.3.0** (2026-11-29): audit fixes, a consolidated widget API and a faster build system. [What changed](CHANGELOG.md)
+- **You own the memory.** Every capacity is a field you size. The core takes no allocator and touches no OS.
+- **Idle costs nothing.** A frame in which nothing changed is not built.
+- **One draw list, any renderer.** Vulkan, Metal, Direct3D 12, WebGPU and GLES, a software renderer for every desktop, and microcontrollers.
 
-- Platforms: Linux (Wayland, X11, Vulkan), macOS (Metal), Windows (Direct3D 12), a software window on every desktop, web on wasm32, and microcontrollers through the software renderer. The Metal path compiles and links but has not run on a Mac; the Windows path is tested under Wine ([design](docs/DESIGN.md)).
-- Compiler: the Zig development build named in `build.zig.zon` (`0.18.0-dev.1151+8dfb7a7cc`).
-- Licence: MIT ([LICENSE](LICENSE)); [dependency licences](docs/release/licenses.md).
+**Status:** pre-1.0. The latest version is **v0.3.0** (2026-11-29). APIs change between minor versions, and the [changelog](CHANGELOG.md) lists each break with its migration.
 
 ## Install
 
@@ -16,62 +25,32 @@ Pre-1.0: the API changes between minor versions, with migration notes in the [ch
 zig fetch --save https://github.com/OmarSiwy/LCGF/archive/refs/tags/v0.3.0.tar.gz
 ```
 
-Then `build.zig` takes LCGF as a dependency and calls `lcgf.addApp` ([examples/app/build.zig](examples/app/build.zig)); `-Drender` stays at its default. [Package options](docs/release/package.md)
-
 ```zig
-const std = @import("std");
-const lcgf = @import("lcgf");
-
-/// The hello window as a package of its own: what an application's build.zig is. LCGF is the
-/// dependency, with its render back end left at the default, and `addApp` gives the
-/// executable `lcgf` and `lcgf_app`.
-pub fn build(b: *std.Build) void {
-    const target = b.standardTargetOptions(.{});
-    const optimize = b.standardOptimizeOption(.{});
-    const dep = b.dependency("lcgf", .{ .target = target, .optimize = optimize });
-    const exe = lcgf.addApp(b, dep, .{
-        .name = "app",
-        .root_source_file = b.path("main.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    b.installArtifact(exe);
-    b.step("run", "Open the window").dependOn(&b.addRunArtifact(exe).step);
-    // ci/run.sh examples runs `install test` in every example; ci/run.sh app runs the window.
-    b.step("test", "Build the application").dependOn(&exe.step);
-}
+// build.zig
+const dep = b.dependency("lcgf", .{ .target = target, .optimize = optimize });
+const exe = lcgf.addApp(b, dep, .{ .name = "app", .root_source_file = b.path("main.zig"), .target = target, .optimize = optimize });
 ```
 
-## A runtime page
+It needs the Zig build pinned in `build.zig.zon` (`0.18.0-dev.1151+8dfb7a7cc`). The full file is [examples/app/build.zig](examples/app/build.zig).
 
-To write a desktop application, call `lcgf_app.run` from `main`. It draws on the GPU where it has a window for it and falls back to software by itself, so the code names no back end. This is [examples/app/main.zig](examples/app/main.zig):
+## A window
+
+`lcgf_app.run` opens a window and uses the GPU where there is one, falling back to software by itself (abridged from [examples/app/main.zig](examples/app/main.zig)):
 
 ```zig
-const std = @import("std");
-const lcgf = @import("lcgf");
-const lcgf_app = @import("lcgf_app");
-
 const App = struct {
-    /// Follows the system's light or dark appearance (`lcgf_app` sets it).
     theme: lcgf.widgets_base.Theme = .default,
     waves: u32 = 0,
     volume: f32 = 0.5,
-    glow: lcgf.types.Color = .rgb(90, 140, 255),
 
     pub fn build(app: *App, f: *lcgf.frame.Frame, _: *const lcgf.shell_iface.Events) void {
         const th = &app.theme;
-        _ = f.open(.from("center"), .{ .size = .{ .fill, .fill }, .main = .center, .cross = .center });
-        _ = f.open(.from("panel"), .{ .pad = @splat(16), .gap = 8, .cross = .center, .fill = th.panel, .radius = th.radius });
+        _ = f.open(.from("panel"), .{ .pad = @splat(16), .gap = 8, .fill = th.panel, .radius = th.radius });
         const ui = lcgf.widgets.on(f, th);
         _ = ui.label("Hello, window");
         if (ui.button(.wave, .{ .label = "Wave" }).clicked) app.waves += 1;
         _ = ui.text("Waved {d} times", .{app.waves});
         _ = ui.slider(.volume, &app.volume, .{ .lo = 0, .hi = 1 });
-        // A colour on springs: it eases to the next one after each wave.
-        const target: lcgf.types.Color = if (app.waves % 2 == 0) .rgb(90, 140, 255) else .rgb(255, 140, 90);
-        app.glow = f.animate(.from("glow"), target, .{});
-        _ = f.leaf(.from("swatch"), .{ .size = .{ .px(120), .px(8) }, .fill = app.glow, .radius = 4 });
-        f.close();
         f.close();
     }
 };
@@ -82,170 +61,30 @@ pub fn main(init: std.process.Init) !void {
 }
 ```
 
-A host that owns its loop builds a frame itself and ends it with `f.end(.{ ... })`, which takes named options (from the [runtime guide](docs/guide/runtime.md)):
-
-```zig
-if (ctx.needsFrame(&in)) {
-    var f = ctx.begin(&in);
-    app.build(&f);
-    out = f.end(.{}); // measure with the built-in monospace font, lay out, paint
-    frames += 1;
-
-    for (0..out.draw.cmd_len) |i| switch (out.draw.command(@intCast(i))) {
-        .quads => |batch| _ = batch, // renderer.drawBatch(pass, batch)
-        .text => |run| _ = run, // renderer.drawText(pass, run)
-        .canvas => |k| _ = k, // renderer.drawCanvas(pass, k), on back ends with one
-        .custom => |k| { // your own pipeline, in paint order
-            customs += 1;
-            viewport = out.draw.customs[k].rect;
-        },
-    };
-}
-```
-
-[A window in one call](docs/guide/runtime.md#a-window-in-one-call) · [examples/surface](examples/surface/main.zig) for your own GPU drawing.
-
-## A comptime page
-
-The comptime front end fixes the tree when you compile: the state is a struct, the spec a tree of builders, and `ComptimeUi` holds its own buffer, sized by the compiler. From the [comptime guide](docs/guide/comptime.md):
-
-```zig
-const lcgf = @import("lcgf");
-const Input = lcgf.input.Input;
-const s = lcgf.spec;
-const w = lcgf.widgets_base;
-const checkbox_zig = lcgf.widgets_checkbox;
-const slider_zig = lcgf.widgets_slider;
-const th: w.Theme = .default;
-
-const button_zig = lcgf.widgets_button;
-
-const Toolbar = struct {
-    reset_text: []const u8 = "Reset",
-    wireframe: bool = false,
-    wire_text: []const u8 = "Wireframe",
-    exposure: f32 = 0.25,
-};
-
-const toolbar = s.row(.{ .gap = 8 }, .{
-    button_zig.ct.button(th, .reset, .reset_text),
-    checkbox_zig.ct.checkbox(th, .wire, .wireframe, .wire_text),
-    slider_zig.ct.slider(th, .exposure, .exposure, .{ .lo = 0, .hi = 1 }),
-});
-
-const Ui = w.ComptimeUi(Toolbar, toolbar, th);
-var ui: Ui = .{}; // the buffer is inside: no allocator, sized by the compiler
-
-var in: Input = .{ .viewport = .{ 400, 100 } };
-var out = ui.frame(&in, .{});
-in.pointer = .{ 5, 5 }; // over the button, which is the first child of the row
-in.buttons.left = true;
-out = ui.frame(&in, .{}); // input is judged against the last frame's rects
-in.buttons.left = false;
-out = ui.frame(&in, .{}); // a click is a press and a release over the widget
-if (out.event) |e| switch (e) {
-    .reset => resets += 1, // a button's click comes back to the caller
-    .wire, .exposure => {}, // checkboxes and sliders have already written their field
-};
-const draw = out.draw; // hand it to a renderer
-```
-
-`out.draw` is the same `DrawList` the runtime front end produces, so every renderer takes it.
+A host that runs its own loop calls `ctx.begin(&in)`, builds, then calls `f.end(.{})` and hands `out.draw` to a renderer ([runtime guide](docs/guide/runtime.md)). The comptime front end holds its state in a struct and its tree in a spec, `ComptimeUi(State, spec, theme)`, and returns the same draw list ([comptime guide](docs/guide/comptime.md)).
 
 ## Performance
 
-Numbers below are copied with their conditions; the sources say how to reproduce them. Where LCGF is not the fastest, the table says so.
+CI measures LCGF and eleven other toolkits in one job on every push. These numbers are from the v0.3.0 commit (Intel Xeon 6975P-C, every harness pinned to one CPU), as the median µs per frame of 3,000 polls:
 
-### Against other GUI frameworks
+| | LCGF | microui | Nuklear | Dear ImGui | Clay | egui |
+|---|---:|---:|---:|---:|---:|---:|
+| List | 6.9 | **4.2** | 5.8 | 9.4 | 21.8 | 230.0 |
+| Springs | 27.5 | **15.5** | 27.2 | 50.9 | 118.9 | 282.1 |
+| Resize | **22.8** | 22.9 | 56.2 | 94.2 | 31.8 | 270.9 |
+| First frame (ms) | 0.271 | 0.283 | **0.244** | 1.026 | 0.289 | 2.527 |
+| Idle memory (KiB) | **416** | 436 | **416** | 3,772 | 424 | 7,152 |
 
-CI measures LCGF and eleven other toolkits in one Linux job on every push to `main` and publishes every result, losses included: [latest comparison](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/README.md) · [raw data](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/measurements.json). The tables below are that comparison at the v0.3.0 code ([`188b8303`](https://github.com/OmarSiwy/LCGF/commit/188b8303e3021c2f0c0da288142398a2867e00b1), [CI run](https://github.com/OmarSiwy/LCGF/actions/runs/46334858900)): Intel Xeon 6975P-C, Linux, every harness pinned to the same CPU, load 0.6 to 1.9. A cell is the median of five runs of 3,000 polls, in µs per poll; the lowest of each column is in bold. What a frame contains differs by toolkit (command generation, tessellation or software rasterisation): see [docs/perf/vs.md](docs/perf/vs.md).
-
-| Framework | Form | List | Text | Springs | Resize |
-|---|---:|---:|---:|---:|---:|
-| **LCGF** | **0.1** | 6.9 | **0.1** | 27.5 | **22.8** |
-| microui | 9.3 | **4.2** | 22.5 | **15.5** | 22.9 |
-| Nuklear | 8.0 | 5.8 | 55.9 | 27.2 | 56.2 |
-| Dear ImGui | 13.7 | 9.4 | 95.1 | 50.9 | 94.2 |
-| Clay | 25.9 | 21.8 | 31.7 | 118.9 | 31.8 |
-| Iced | 22.9 | 110.4 | 19.1 | 155.0 | 152.4 |
-| egui | 204.7 | 230.0 | 119.5 | 282.1 | 270.9 |
-| LVGL | 0.7 | 774.6 | 1.0 | 3,081.8 | 1,846.3 |
-| Qt Quick | 157.2 | 301.7 | 306.9 | 12,811.2 | 406.3 |
-| Slint | 43.9 | 1,613.8 | 30.3 | 5,568.3 | 2,390.6 |
-| GTK 4 | 37.5 | 2,564.9 | 17.9 | 1,206.7 | 2,228.7 |
-| Qt Widgets | 4,137.7 | 641.9 | 1,246.1 | 9,158.1 | 5,691.7 |
-
-Where LCGF is not the fastest: microui builds list in 4.2 µs against LCGF's 6.9 and springs in 15.5 against 27.5, and Nuklear ties springs (27.2). Both are immediate-mode toolkits without a layout engine. LCGF retains its tree, so a poll in which nothing changed builds no frame: the 0.1 µs medians of form and text are such polls (908 of 3,000 form polls and 2 of 3,000 text polls built a frame).
-
-| Framework | First frame (ms) | Idle resident (KiB) | Executable bytes | Window grow, median / p95 (ms) |
-|---|---:|---:|---:|---:|
-| **LCGF** | 0.271 | **416** | 86,375 | 9.72 / 10.88 |
-| Nuklear | **0.244** | **416** | 202,313 | 6.48 / 9.62 |
-| microui | 0.283 | 436 | **27,498** | **6.21** / 7.56 |
-| Clay | 0.289 | 424 | 99,573 | 7.03 / 9.27 |
-| Dear ImGui | 1.026 | 3,772 | 763,991 | 7.08 / 9.66 |
-| egui | 2.527 | 7,152 | 3,939,941 | 7.21 / 10.00 |
-| Qt Quick | 67.192 | 66,896 | 47,927 | 10.36 / 10.85 |
-
-First frame is the median of 11 launches; idle resident memory counts touched shared pages; executable bytes are text, read-only data and initialised data of the size build (Qt Quick and GTK keep their code in shared libraries). The window resize is a grow verified pixel by pixel by an independent X11 observer: LCGF is slower there than most toolkits (9.72 against 6.2 to 7.2 ms). The full tables, with shrink, drag, peak memory, wake-ups and mapped libraries, are in the [latest comparison](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/README.md).
-
-### Binary size and memory
-
-- Binary size, recorded gates at v0.3.0 (`zig build size -Dtarget=x86_64-linux -Dcpu=x86_64_v3`; text + rodata + data, then bss): the golden-dump example 102,903 B loaded and 1,551,312 B bss; the bench harness 522,134 B loaded and 11,558,796 B bss. The bench harness's static buffers are sized for 8,192 nodes, so these are upper bounds, not a footprint. [bench/gates/README.md](bench/gates/README.md)
-- Embedded demos: the Cortex-M7 demo takes 67,020 B of flash (limit 70 KiB) and the RV32IMAC demo 106,628 B (limit 110 KiB); static RAM is 26,740 B, and `-Dno-float` builds take 30,638 and 30,834 B.
-- Memory per node: `Context.requiredBytes` measures 1005 bytes per node of capacity, and `Look` and the GPU `Quad` stay at 32 and 136 bytes. [docs/perf/bytes.md](docs/perf/bytes.md)
-- Loaded bytes against Capy and GTK 4 on one 2-core VM: LCGF 63,666 B (ReleaseSmall) and 380 KiB resident after one frame, Capy 377,098 B (ReleaseFast, GTK shared) and 100,800 KiB, GTK 4 22,671 B (GTK shared) and 101,360 KiB. [docs/perf/vs.md](docs/perf/vs.md)
-
-### v0.3.0 against v0.2.0
-
-AMD Ryzen 7 8700F, Linux 7.0.10, Zig 0.18.0-dev.1151+8dfb7a7cc, ReleaseFast, benchmark pinned to one core, interleaved before/after pairs, against `cacfa428` (v0.2.0); medians of 3,000 frames (`bench`) or 200 (`app-text-bench`).
-
-| Frame | v0.2.0 | v0.3.0 | Median paired change | Pairs faster in v0.3.0 |
-|---|---:|---:|---:|---:|
-| 1,000 cards under `Frame.reuse` (`reuse1000`) | 369.9 µs | 268.2 µs | −99.5 µs | 12 of 12 |
-| 100 cards under `Frame.reuse` (`reuse100`) | | | −0.6 µs | 20 of 21 |
-| One styled text leaf (`f.textSpans`, TEXT-7) | 699.3 µs | 52.3 µs | −647.1 µs | 12 of 12 |
-| list | 7.15 µs | 7.10 µs | 0.0 µs | level |
-| springs | 39.9 µs | 39.8 µs | within noise | level |
-| resize | 12.8 µs | 12.1 µs | within noise | level |
-| form (221 nodes in both, same scene files) | | | −0.3 µs | 14 of 15 |
-| rows (4,291 nodes in both, same scene files) | | | −7.6 µs | 14 of 15 |
-| springs on an AVX-512 host (8-lane cap, native build) | | | −5.1 µs | 20 of 21 |
-
-`reuse100` was measured with 16 lanes after the scan-or-search fix. Bundled bitmap text in the software back end costs 0.76 ms against 0.45 ms for 9,530 glyphs, the price of drawing it correctly. [docs/perf/RESULTS.md](docs/perf/RESULTS.md)
-
-Reproduce with [docs/guide/perf.md](docs/guide/perf.md) and [docs/CHECKS.md](docs/CHECKS.md).
+microui and Nuklear are immediate-mode toolkits without a layout engine, and microui builds list and springs faster. LCGF is also slower to resize a window to verified pixels (9.7 against about 6.5 ms). The [full comparison](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/README.md) covers all twelve toolkits, frame by frame, and the [methodology](docs/perf/vs.md) says what each harness's frame contains.
 
 ## Documentation
 
-| To | Start here |
-|---|---|
-| Run or copy a standalone sample application | [Example projects](examples/README.md) |
-| Add the package and select a renderer | [Package options](docs/release/package.md) |
-| Build a UI | [Runtime guide](docs/guide/runtime.md), [comptime guide](docs/guide/comptime.md) |
-| Integrate a renderer, platform or custom drawing | [Backends](docs/guide/backends.md), [porting](docs/guide/porting.md), [custom rendering](docs/guide/custom.md), [your own pixels in an `lcgf_app` window](docs/guide/surface.md) |
-| Work with text or diagnose a compile error | [Text guide](docs/guide/text.md), [compiler errors](docs/guide/errors.md) |
-| Look up a declaration | [Public API index](docs/api/API.md), [ownership and API review](docs/release/api-review.md) |
-| Compare frameworks | [Latest twelve-framework CI results](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/README.md), [workloads and methodology](docs/perf/vs.md), [historical results](docs/perf/RESULTS.md), [capability matrix](docs/TARGETS.md) |
-| Reproduce performance and footprint measurements | [Performance guide](docs/guide/perf.md), [CI checks](docs/CHECKS.md) |
-| Find release information | [Changelog](CHANGELOG.md), [compatibility policy](docs/release/compatibility.md), [dependency licences](docs/release/licenses.md) |
-| Use the comprehensive styling branch | [Implementation guide and rendered gallery](docs/styling/README.md), [coverage and profiles](docs/styling/coverage.md), [validation](docs/styling/validation.md) |
-| Review the research baseline and API constraints | [Comprehensive styling research](docs/research/styling/README.md), [capability inventory](docs/research/styling/inventory.md) |
+- [Examples](examples/README.md): sample applications to run or copy.
+- Guides: [runtime](docs/guide/runtime.md), [comptime](docs/guide/comptime.md), [text](docs/guide/text.md), [renderers and platforms](docs/guide/backends.md), [compile errors](docs/guide/errors.md).
+- [API index](docs/api/API.md) and [design](docs/DESIGN.md).
+- [Changelog](CHANGELOG.md) and [compatibility policy](docs/release/compatibility.md).
+- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), and [AGENTS.md](AGENTS.md) for the build commands (`zig build precommit` before a commit).
 
-Use `nix develop -c zig build test` to run the framework tests and `nix develop -c zig build docs` to regenerate the declaration index and verify the guides. Run `nix develop -c zig build embedded-sim` to replay the counter on the simulated SPI board.
+## Licence
 
-## What is here
-
-| Path | What it is |
-|---|---|
-| `AGENTS.md` | Repository conventions and the build and verification commands. |
-| `docs/ZIG_0_17_1.md` | What changed in Zig, verified on the compiler. The single most useful file for an agent. |
-| `docs/DESIGN.md` | Architecture, the four rules, the tiers up to the window layer, and the settled decisions. |
-| `docs/CHECKS.md` | How to repeat every measurement, with the recorded output. |
-| `docs/TARGETS.md`, `GATES.md`, `DEPENDENCIES.md`, `REFERENCES.md` | Framework targets, release gates, dependencies and implementation references. |
-| `ci/zigcheck.py` | 70 compile checks behind the Zig notes. Run it on your machine first. |
-| `docs/design/` | The two design guides the API follows (system API design, data-oriented design). |
-
-## Build and verify
-
-From the repository root with the pinned toolchain: `nix develop -c zig build precommit` before a commit, `nix develop -c zig build check` for a quick type check. The platform and renderer jobs run through `ci/run.sh`. [Verification commands](docs/CHECKS.md) · [Contributing](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md)
+MIT ([LICENSE](LICENSE)). The dependencies' licences are in [docs/release/licenses.md](docs/release/licenses.md).
