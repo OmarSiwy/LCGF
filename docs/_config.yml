@@ -1,4 +1,4 @@
-# GitHub Pages builds this folder (Settings > Pages: branch main, folder /docs) with Jekyll.
+# GitHub Pages builds this folder with Jekyll (.github/workflows/pages.yml).
 # Pages are the *.md files here; diagrams are assets/diagrams/*.excalidraw.svg, which open
 # for editing in excalidraw.com or the VS Code Excalidraw extension.
 title: LCGF
