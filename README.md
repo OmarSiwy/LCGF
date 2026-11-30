@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg">
-    <img alt="LCGF: Lightweight Comptime Graphics Framework" src=".github/assets/banner-light.svg" width="680">
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/fox-banner-dark.svg">
+    <img alt="LCGF: Lightweight Comptime Graphics Framework" src=".github/assets/fox-banner-light.svg" width="680">
   </picture>
 </p>
 
@@ -19,25 +19,46 @@ A GUI framework for Zig. One layout, interaction and draw-list core under two fr
 
 **Status:** pre-1.0. The latest version is **v0.3.0** (2026-11-29). APIs change between minor versions, and the [changelog](CHANGELOG.md) lists each break with its migration.
 
-## Install
+## Quick start
+
+You need the Zig build pinned in LCGF's `build.zig.zon` (`0.18.0-dev.1151+8dfb7a7cc`).
+
+**1. Add LCGF to your `build.zig.zon`:**
 
 ```sh
 zig fetch --save https://github.com/OmarSiwy/LCGF/archive/refs/tags/v0.3.0.tar.gz
 ```
 
+That adds an `.lcgf` entry, with its hash, under `.dependencies`.
+
+**2. Build an application with it, in `build.zig`:**
+
 ```zig
-// build.zig
-const dep = b.dependency("lcgf", .{ .target = target, .optimize = optimize });
-const exe = lcgf.addApp(b, dep, .{ .name = "app", .root_source_file = b.path("main.zig"), .target = target, .optimize = optimize });
+const std = @import("std");
+const lcgf = @import("lcgf");
+
+pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+    const dep = b.dependency("lcgf", .{ .target = target, .optimize = optimize });
+    const exe = lcgf.addApp(b, dep, .{
+        .name = "app",
+        .root_source_file = b.path("main.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    b.installArtifact(exe);
+    b.step("run", "Open the window").dependOn(&b.addRunArtifact(exe).step);
+}
 ```
 
-It needs the Zig build pinned in `build.zig.zon` (`0.18.0-dev.1151+8dfb7a7cc`). The full file is [examples/app/build.zig](examples/app/build.zig).
-
-## A window
-
-`lcgf_app.run` opens a window and uses the GPU where there is one, falling back to software by itself (abridged from [examples/app/main.zig](examples/app/main.zig)):
+**3. Write the window, in `main.zig`.** `lcgf_app.run` uses the GPU where there is one and falls back to software by itself:
 
 ```zig
+const std = @import("std");
+const lcgf = @import("lcgf");
+const lcgf_app = @import("lcgf_app");
+
 const App = struct {
     theme: lcgf.widgets_base.Theme = .default,
     waves: u32 = 0,
@@ -61,7 +82,13 @@ pub fn main(init: std.process.Init) !void {
 }
 ```
 
-A host that runs its own loop calls `ctx.begin(&in)`, builds, then calls `f.end(.{})` and hands `out.draw` to a renderer ([runtime guide](docs/guide/runtime.md)). The comptime front end holds its state in a struct and its tree in a spec, `ComptimeUi(State, spec, theme)`, and returns the same draw list ([comptime guide](docs/guide/comptime.md)).
+**4. Run it:**
+
+```sh
+zig build run
+```
+
+[examples/app](examples/app) is this project, ready to copy.
 
 ## Performance
 
@@ -75,15 +102,15 @@ CI measures LCGF and eleven other toolkits in one job on every push. These numbe
 | First frame (ms) | 0.271 | 0.283 | **0.244** | 1.026 | 0.289 | 2.527 |
 | Idle memory (KiB) | **416** | 436 | **416** | 3,772 | 424 | 7,152 |
 
-microui and Nuklear are immediate-mode toolkits without a layout engine, and microui builds list and springs faster. LCGF is also slower to resize a window to verified pixels (9.7 against about 6.5 ms). The [full comparison](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/README.md) covers all twelve toolkits, frame by frame, and the [methodology](docs/perf/vs.md) says what each harness's frame contains.
+microui and Nuklear are immediate-mode toolkits without a layout engine, and microui builds list and springs faster. LCGF is also slower to resize a window to verified pixels (9.7 against about 6.5 ms). The [full comparison](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/README.md) covers all twelve toolkits, frame by frame, and the documentation site says what each harness's frame contains.
 
 ## Documentation
 
+The guides (runtime and comptime front ends, text, renderers and platforms, compile errors, the API index) are on the documentation site: **[omarsiwy.github.io/LCGF](https://omarsiwy.github.io/LCGF/)**.
+
 - [Examples](examples/README.md): sample applications to run or copy.
-- Guides: [runtime](docs/guide/runtime.md), [comptime](docs/guide/comptime.md), [text](docs/guide/text.md), [renderers and platforms](docs/guide/backends.md), [compile errors](docs/guide/errors.md).
-- [API index](docs/api/API.md) and [design](docs/DESIGN.md).
-- [Changelog](CHANGELOG.md) and [compatibility policy](docs/release/compatibility.md).
-- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), and [AGENTS.md](AGENTS.md) for the build commands (`zig build precommit` before a commit).
+- [Changelog](CHANGELOG.md): what changed in each release, and how to migrate.
+- [Contributing](CONTRIBUTING.md), and [AGENTS.md](AGENTS.md) for the build commands (`zig build precommit` before a commit).
 
 ## Licence
 
