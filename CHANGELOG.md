@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.2 — 2026-11-30
+
+[v0.3.2](https://github.com/OmarSiwy/LCGF/releases/tag/v0.3.2) ([v0.3.1...v0.3.2](https://github.com/OmarSiwy/LCGF/compare/v0.3.1...v0.3.2)): a Wayland presentation fix. No API changes.
+
 ### Fixed
 
 - The software Wayland window lost a frame's picture when the compositor still held both of its buffers (sway's pixman renderer does, for a frame or two): the frame was dropped after its draw list had been culled to its damage, so later frames repainted only their own damage over stale pixels, and an opened panel could show its space but not its contents until something redrew it. Each window now draws into a third, client-only store and copies the rows a buffer lacks into it before showing it; a frame drawn while both buffers are held is committed at the next `wl_buffer.release`. The window's shared memory grows from two to three pictures. Test "wayland: a frame drawn while the compositor holds both buffers is shown at the next release".
