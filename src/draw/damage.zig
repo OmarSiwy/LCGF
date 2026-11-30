@@ -139,6 +139,9 @@ pub fn hashNodes(t: *const Tree, tx: *const Texts, cu: *const Customs, strings: 
     hashInto(t, tx, cu, strings, out, null);
 }
 
+/// Logical pixels a text run's glyph quads may reach past its measured extent.
+const glyph_overhang = 2;
+
 /// `hashNodes`, also writing each node's paint bounds into `bounds` (`[4][]f32`, or null for
 /// none) in the same row loop.
 inline fn hashInto(t: *const Tree, tx: *const Texts, cu: *const Customs, strings: []const u8, out: []u32, bounds: anytype) void {
@@ -183,8 +186,11 @@ inline fn hashInto(t: *const Tree, tx: *const Texts, cu: *const Customs, strings
             // from the content box's corner, may reach past the node, and repaints with it.
             const x0 = c.rect[0][n] + c.pad_lo[0][n];
             const y0 = c.rect[1][n] + c.pad_lo[1][n];
+            // A bitmap font's glyph is its whole cell at a device pixel (`Mono.fitBitmap`): up to
+            // a device pixel and a half past its line box on each side.
+            const o = glyph_overhang;
             const box = geometry.paintBounds(
-                .{ x0, y0, x0 + tx.c.w[k], y0 + tx.c.h[k] },
+                .{ x0 - o, y0 - o, x0 + tx.c.w[k] + o, y0 + tx.c.h[k] + o },
                 @splat(0),
                 geometry.nodeWorld(t, n),
                 geometry.nodeClip(t, n),

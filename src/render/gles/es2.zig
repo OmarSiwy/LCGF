@@ -5,9 +5,10 @@
 //! draw over a static index buffer and a static corner stream (0,0 1,0 0,1 1,1 repeated).
 //! Shaders: es2/quad.vert and es2/quad.frag, GLSL ES 1.00 written by hand because naga writes
 //! no GLSL ES below 3.00; they keep the GLSL ES 3.0 formulas and leave out the `params`
-//! features (see the note in quad.frag). One material: `Batch.material` is ignored.
+//! features (see the note in quad.frag), except a blended glyph's (`withGlyphParams`).
+//! One material: `Batch.material` is ignored.
 //!
-//! Needs 13 vertex attributes and 10 varying vectors, more than GL ES 2's minimum of 8 and 8
+//! Needs 13 vertex attributes and 11 varying vectors, more than GL ES 2's minimum of 8 and 8
 //! (most ES 2 GPUs have 16); `init` fails with `error.TooFewAttributes` below that.
 
 const std = @import("std");
@@ -30,6 +31,7 @@ pub const Error = program.Error || error{TooFewAttributes};
 /// the corner at 12.
 const attrib_names = [_][:0]const u8{ "a_rect", "a_clip", "a_params", "a_uv", "a_fill", "a_border_color", "a_radii", "a_border", "a_opacity", "a_xform", "a_xform_t", "a_clip_radii", "a_corner" };
 const corner_location = 12;
+const params_location = 2;
 /// Quads per indexed draw: 16-bit indices reach 65536 vertices.
 const chunk = 16384;
 
@@ -141,9 +143,9 @@ pub const Renderer = struct {
         const quads = draw.quads[0..@min(draw.quad_len, r.desc.max_quads)];
         const glyph_quads = glyphs.quads[0..@min(glyphs.quads.len, r.desc.max_glyphs)];
         const out: []draw_list.Quad = @alignCast(std.mem.bytesAsSlice(draw_list.Quad, r.scratch[0..scratchBytes(r.desc)]));
-        for (quads, 0..) |q, i| out[i * 4 ..][0..4].* = @splat(q);
+        for (quads, 0..) |q, i| out[i * 4 ..][0..4].* = @splat(withGlyphParams(q));
         const g0 = @as(usize, r.desc.max_quads) * 4;
-        for (glyph_quads, 0..) |q, i| out[g0 + i * 4 ..][0..4].* = @splat(q);
+        for (glyph_quads, 0..) |q, i| out[g0 + i * 4 ..][0..4].* = @splat(withGlyphParams(q));
         const f = r.f;
         f.glBindBuffer(gl.ARRAY_BUFFER, r.vertices);
         const qn = quads.len * 4 * quad_shader.stride;
@@ -154,6 +156,22 @@ pub const Renderer = struct {
         r.glyphs = glyphs;
         r.scale = scale;
         r.extent = .{ @intFromFloat(@round(viewport[0] * scale)), @intFromFloat(@round(viewport[1] * scale)) };
+    }
+
+    /// `q` with its `params` as the floats quad.frag reads (GLSL ES 1.00 has no integer
+    /// attributes): the left and top edge of a blended glyph (`Mono.blend`: 64ths of a device
+    /// pixel) then its texels per pixel on x and y (2^-11 each), whole numbers every float holds
+    /// exactly; all zero for any other quad, which has no use of them.
+    fn withGlyphParams(q: draw_list.Quad) draw_list.Quad {
+        const w: [4]u32 = @bitCast(q.params);
+        var out = q;
+        out.params = @splat(0);
+        if (w[0] != 0 or w[1] == 0) return out;
+        const bias: i32 = 1 << 20;
+        const edge = [2]i32{ @as(i32, @intCast(w[2])) - bias, @as(i32, @intCast(w[3])) - bias };
+        const numbers = [4]i32{ edge[0], edge[1], @intCast(w[1] & 0xffff), @intCast(w[1] >> 16) };
+        for (&out.params, numbers) |*f, n| f.* = @floatFromInt(n);
+        return out;
     }
 
     fn glyphsAt(r: *const Renderer) usize {
@@ -183,7 +201,10 @@ pub const Renderer = struct {
                     f.glEnableVertexAttribArray(a.location);
                     f.glVertexAttribPointer(a.location, n, gl.UNSIGNED_BYTE, 1, quad_shader.stride, ptr);
                 },
-                .uint => f.glDisableVertexAttribArray(a.location),
+                .uint => if (a.location == params_location) {
+                    f.glEnableVertexAttribArray(a.location);
+                    f.glVertexAttribPointer(a.location, 4, gl.FLOAT, 0, quad_shader.stride, ptr);
+                } else f.glDisableVertexAttribArray(a.location),
             }
         }
         f.glBindBuffer(gl.ARRAY_BUFFER, r.corners);
@@ -261,7 +282,7 @@ test "es2: the GLSL ES 1.00 program links on a real driver and draws past the ho
 
 /// Wyhash of quad.wgsl's stock shader (quad.wgsl + material.wgsl) that es2/quad.vert and
 /// es2/quad.frag were last ported from.
-const ported_from: u64 = 0x4c1b1369c8a62e83;
+const ported_from: u64 = 0xf24e0b079a6758c;
 
 test "es2: the hand-written GLSL ES 1.00 shaders were ported from the current quad.wgsl" {
     // Fails when quad.wgsl or material.wgsl change: port the change into es2/quad.vert and

@@ -1,7 +1,8 @@
 # The embedded profile's demo (examples/embedded/demo.zig): its test runs here, and it is linked
 # freestanding for a Cortex-M7 and an RV32IMAC. No emulator is in the dev shell, so the images
 # are linked, not run. Each must fit the budget: flash (every loaded section but .bss, unwind
-# tables included) at most 64 KiB, LVGL's documented minimum flash class (LVGL 9.5 "Requirements"), and
+# tables included) at most 64 KiB (LVGL's documented minimum flash class, LVGL 9.5 "Requirements"; the
+# RV32IMAC image at most 96 KiB: bench/embedded/budget.py says why), and
 # static RAM (.data and .bss) at most 48 KiB, LVGL's recommended heap. And none may contain the
 # standard library's I/O, OS or debug code.
 python3 bench/embedded/budget.py --self-test

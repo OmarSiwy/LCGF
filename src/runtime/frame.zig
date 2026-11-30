@@ -595,7 +595,7 @@ pub const Frame = struct {
 
     /// `font` over this frame's strings: a font with a `strings` field takes the bytes (a
     /// `[]const u8`) or the table (a `*const Strings`); any other font is returned as it is.
-    fn withStrings(f: *const Frame, font: anytype) @TypeOf(font) {
+    pub fn withStrings(f: *const Frame, font: anytype) @TypeOf(font) {
         const T = @TypeOf(font);
         if (comptime !@hasField(T, "strings")) return font;
         const s: *const Strings = &f.ctx.strings[f.ctx.cur];

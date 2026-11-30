@@ -4,14 +4,16 @@
 //! the stock quad shader, nearest sampling) and through the software back end, at window scales
 //! 1, 1.25 and 2, compared in `check`. No display: a headless swapchain on Mesa lavapipe.
 //!
-//! The test below draws the bundled bitmap font at sizes off its native one; the text service's
-//! atlas goes through the same `check` in src/app/gpu_text_repro.zig and src/app/gpu_x11.zig.
+//! The test below draws the bundled bitmap font at its baked size (14 px, 1:1) and off it (the
+//! integer 4-tap blend), both against sw; the text service's atlas goes through the same
+//! `check` in src/app/gpu_text_repro.zig and src/app/gpu_x11.zig.
 //! With LCGF_TEXT_REPRO_DIR set, every `check` writes `<tag>-s<scale>-gpu.png` and
 //! `<tag>-s<scale>-sw.png` there.
 //!
 //! Contents
 //!   pub const Atlas      a coverage atlas: one byte a texel
 //!   pub fn check         draws a list both ways and asserts the two agree
+//!   pub fn checkWithin   the same with the allowed difference given
 //!   pub fn drawSw, compare, maxDiff, levels, inked, savePng   its parts, for the app's tests
 
 const std = @import("std");
@@ -227,6 +229,22 @@ pub fn check(
     try checkAll(tag, list, glyphs, .{ .text = a }, view, scale);
 }
 
+/// What a comparison draws and allows: the frame's size in logical pixels, the window scale and
+/// the largest difference any channel may have. The bundled bitmap font's texels are integers on
+/// both sides, so it asks for 0 where its quads sit on whole pixels.
+pub const Shot = struct { view: [2]f32, scale: f32, limit: u8 = 2 };
+
+/// `check` for `shot`.
+pub fn checkWithin(
+    tag: []const u8,
+    list: *const DrawList,
+    glyphs: Glyphs,
+    a: Atlas,
+    shot: Shot,
+) !void {
+    try checkAllWithin(tag, list, glyphs, .{ .text = a }, shot);
+}
+
 /// `check` of a frame that may have canvas labels too: `a.labels` is registered as the
 /// canvas atlas on both sides (`Glyphs.canvas`).
 pub fn checkAll(
@@ -237,6 +255,19 @@ pub fn checkAll(
     view: [2]f32,
     scale: f32,
 ) !void {
+    try checkAllWithin(tag, list, glyphs, a, .{ .view = view, .scale = scale });
+}
+
+/// `checkAll` for `shot`.
+pub fn checkAllWithin(
+    tag: []const u8,
+    list: *const DrawList,
+    glyphs: Glyphs,
+    a: Atlases,
+    shot: Shot,
+) !void {
+    const view = shot.view;
+    const scale = shot.scale;
     std.debug.assert(scale > 0);
     const gpa = testing.allocator;
     const size: [2]u32 = .{
@@ -262,7 +293,7 @@ pub fn checkAll(
     try rig.draw(list, g, view, scale);
     try rig.read(gpu_px);
 
-    try compare(tag, size, scale, gpu_px, sw_px);
+    try compare(tag, size, scale, gpu_px, sw_px, shot.limit);
 }
 
 /// Saves two RGBA images of `size` (the GPU's and sw's) and asserts they agree: see `check`.
@@ -272,6 +303,7 @@ pub fn compare(
     scale: f32,
     gpu_px: []const u8,
     sw_px: []const u8,
+    limit: u8,
 ) !void {
     std.debug.assert(gpu_px.len == @as(usize, size[0]) * size[1] * 4);
     std.debug.assert(sw_px.len == gpu_px.len);
@@ -289,7 +321,7 @@ pub fn compare(
         .{ tag, scale, diff, lv_gpu, lv_sw, ink },
     );
     try testing.expect(ink > 100);
-    try testing.expect(diff <= 2);
+    try testing.expect(diff <= limit);
     try testing.expect(lv_gpu >= lv_sw);
 }
 
@@ -330,11 +362,15 @@ test "text repro: the bundled bitmap font off its native size draws as sw on the
         .w = sw_font.width,
         .h = sw_font.height,
     };
-    for ([_]f32{ 13, 15, 20 }) |px| for ([_]f32{ 1, 1.25, 2 }) |scale| {
+    for ([_]f32{ 13, 14, 15, 20 }) |px| for ([_]f32{ 1, 1.25, 2 }) |scale| {
         const list = layOut(&ctx, px, scale);
         const glyphs = sw_font.glyphs(list, &quads, &first, &count);
         var tag: [16]u8 = undefined;
         const name = try std.fmt.bufPrint(&tag, "bitmap{d}", .{px});
-        try check(name, list, glyphs, atlas, frame_view, scale);
+        // Whole-pixel quads and integer taps agree exactly; a scale of 1.25 puts quad edges
+        // between pixels, whose partial coverage sw rounds in 8 bits and the GPU in floats.
+        const limit: u8 = if (scale == 1.25) 1 else 0;
+        const shot: Shot = .{ .view = frame_view, .scale = scale, .limit = limit };
+        try checkWithin(name, list, glyphs, atlas, shot);
     };
 }

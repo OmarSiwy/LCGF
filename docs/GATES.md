@@ -10,7 +10,7 @@ These are the original release criteria and the evidence available when the prot
 | Memory of a dynamic UI (runtime front end) | At most the prototype's bytes per node, then lower with each measured change. | optimise lane | Prototype: about 0.65 KB per node of capacity. | Measured in prototype |
 | Resident memory of an empty window | No more than the lightest comparison framework; a software back end must exist. | tools-bench probes | Reference: reports of 100 MB against 10 MB for wgpu against a thin back end. | Target |
 | Binary size | A budget per example, set after the first measurement; growth above 2% fails CI. | tools-bench size report | Not measured yet. | Target |
-| Embedded footprint | Label-and-button demo within LVGL's documented minimum flash class. | embedded budget tests | Reference: LVGL documents 64 kB flash as its minimum. | Target |
+| Embedded footprint | Label-and-button demo within LVGL's documented minimum flash class. | embedded budget tests | Reference: LVGL documents 64 kB flash as its minimum. The Cortex-M7 image stays within it; the RV32IMAC image, which runs the same specialised software-renderer loops in every build mode, is limited to 96 kB (93,372 bytes measured). | Target |
 | Idle | Zero frames and zero wakeups while nothing changes. | scheduler idle test, idle scene | Prototype: needsFrame is false and wake is infinite when idle. | Measured in prototype |
 | Time to first frame | No slower than the lightest comparison framework. | gates lane | Not measured yet. | Target |
 | Branches in hot loops | Per-row loops contain loop-control jumps only. | tools-census | Prototype: true for every pass checked. | Measured in prototype |

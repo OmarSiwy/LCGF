@@ -54,16 +54,27 @@ pub fn stockFor(comptime use: Usage) [:0]const u8 {
             (if (use.radius) function("corner_radius") else "") ++
             (if (tex or pattern) function("rect_pos") ++ function("floor_div") else "") ++
             (if (tex) function("texel_centre") ++ function("nearest_uv") else "") ++
+            (if (use.text) function("glyph_axis") ++ function("glyph_texel") else "") ++
             (if (grad) function("gradient") else "") ++
             (if (nine) function("nine_axis") ++ function("nine_uv") else "") ++
             (if (pattern) function("border_pattern") else "") ++
             (if (shadow) function("shadow_coverage") else "") ++
             (if (ramp) function("ramp") else "");
         // As in the stock shader: per-instance branches, the texture sampled after them.
+        // A blended glyph (`glyph_texel`) replaces the nearest texel, which is sampled first.
+        const glyph_branch = "if (in.params.x == 0u && in.params.y != 0u) {\n" ++
+            "texel = glyph_texel(in);\n}\n";
+        const fetch = if (tex)
+            "var texel = textureSample(tex, samp, " ++ (if (nine) "uv" else "nearest_uv(in)") ++
+                ");\n" ++
+                (if (use.text) glyph_branch else "")
+        else
+            "";
         const mat = (if (nine) "var uv = nearest_uv(in);\nif (in.params.x == k_nine) {\nuv = nine_uv(in);\n}\n" else "") ++
             (if (grad) "var fill = in.fill;\nif (in.params.x == k_linear || in.params.x == k_radial) {\nfill = gradient(in);\n}\n" else "let fill = in.fill;\n") ++
+            fetch ++
             (if (ramp) "var material = fill" else "let material = fill") ++
-            (if (nine) " * textureSample(tex, samp, uv)" else if (tex) " * textureSample(tex, samp, nearest_uv(in))" else "") ++ ";\n" ++
+            (if (tex) " * texel" else "") ++ ";\n" ++
             (if (ramp) "if (in.params.x == k_ramp) {\nmaterial = ramp(in);\n}\n" else "");
         break :result head ++ constants ++ "@vertex\n" ++ vertex ++ helpers ++
             "@fragment fn fs(in: Frag) -> @location(0) vec4f {\n" ++

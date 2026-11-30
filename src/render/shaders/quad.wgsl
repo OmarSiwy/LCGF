@@ -132,6 +132,41 @@ fn nearest_uv(in: Frag) -> vec2f {
                  texel_centre(pos.y, size.y, in.uv_rect.y, in.uv_rect.w, n.y));
 }
 
+// A glyph quad of a bitmap atlas drawn off the size it was baked at (`Mono.fitBitmap`, which
+// writes the params) is sampled by an integer 4-tap blend instead of the nearest texel: params.y
+// is the texels per device pixel on x (low 16 bits) and y (high 16), each in 2^-11, params.z and
+// .w the quad's left and top edge in 64ths of a device pixel plus 2^20. Only integers are used,
+// so every GPU and the software back end read the same taps with the same weights. For device
+// pixel px, P = 64 px + 32 - edge is its centre in 64ths from the edge and P * rate the texel
+// position in 2^-17; less half a texel (2^16), its integer part picks the first tap and the next 8
+// bits are the weight of the second, both taps clamped to the glyph's own cell (c0, size).
+// |P| <= 64 * 482 and rate <= 2^15, so the product stays under 2^31.
+fn glyph_axis(px: i32, edge: i32, rate: i32, c0: i32, size: i32) -> vec3i {
+    let p = px * 64 + 32 - edge;
+    let s = ((p * rate) >> 9u) - 128;
+    let i = s >> 8u;
+    return vec3i(c0 + clamp(i, 0, size - 1), c0 + clamp(i + 1, 0, size - 1), s & 255);
+}
+
+// The blended coverage of the pixel: each tap read exactly (`textureLoad`), their 8-bit values
+// weighted by the 8-bit weights, 16 bits of fraction, shifted down.
+fn glyph_texel(in: Frag) -> vec4f {
+    let n = vec2f(textureDimensions(tex));
+    let at = vec2i(round(in.uv_rect.xy * n));
+    let size = vec2i(round((in.uv_rect.zw - in.uv_rect.xy) * n));
+    let px = vec2i(floor(in.position.xy));
+    let rate = vec2i(i32(in.params.y & 0xffffu), i32(in.params.y >> 16u));
+    let edge = vec2i(i32(in.params.z) - 1048576, i32(in.params.w) - 1048576);
+    let x = glyph_axis(px.x, edge.x, rate.x, at.x, size.x);
+    let y = glyph_axis(px.y, edge.y, rate.y, at.y, size.y);
+    let t00 = vec4i(round(textureLoad(tex, vec2i(x.x, y.x), 0) * 255.0));
+    let t10 = vec4i(round(textureLoad(tex, vec2i(x.y, y.x), 0) * 255.0));
+    let t01 = vec4i(round(textureLoad(tex, vec2i(x.x, y.y), 0) * 255.0));
+    let t11 = vec4i(round(textureLoad(tex, vec2i(x.y, y.y), 0) * 255.0));
+    let sum = t00 * ((256 - x.z) * (256 - y.z)) + t10 * (x.z * (256 - y.z)) + t01 * ((256 - x.z) * y.z) + t11 * (x.z * y.z);
+    return vec4f(sum >> vec4u(16u)) / 255.0;
+}
+
 // Feature codes in params.x, as in src/draw/features.zig `Kind`.
 const k_linear = 1u;
 const k_radial = 2u;

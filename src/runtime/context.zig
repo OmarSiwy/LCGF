@@ -468,6 +468,7 @@ pub const Context = struct {
         const view: [3]f32 = .{ in.viewport[0], in.viewport[1], in.scale };
         ctx.redraw_all = ctx.redraw_all or !std.mem.eql(f32, &view, &ctx.last_view);
         ctx.last_view = view;
+        ctx.draw.scale = in.scale;
         const root = t.push(0, root_id, &.{ .size = .{ .px(in.viewport[0]), .px(in.viewport[1]) }, .clip = true, .role = .group });
         ctx.stack[0] = root;
         ctx.depth = 1;

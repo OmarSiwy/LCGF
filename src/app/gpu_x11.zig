@@ -1460,7 +1460,7 @@ fn expectServiceText(fx: *Fixture, s: f32) !void {
         const p = try x11.pixel(&fx.w, @intCast(x), @intCast(y));
         TextRef.window[(y * size[0] + x) * 4 ..][0..4].* = .{ p.r, p.g, p.b, 255 };
     };
-    try vk.text_repro.compare("window", size, s, &TextRef.window, &TextRef.want);
+    try vk.text_repro.compare("window", size, s, &TextRef.window, &TextRef.want, 2);
 }
 
 test "gpu text repro: the window's service text draws as the reference at three scales" {

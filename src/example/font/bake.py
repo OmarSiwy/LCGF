@@ -11,9 +11,10 @@ font = ImageFont.truetype(str(source), 14)
 # Nearest-sampled cells at the examples' native 14px UI size.
 # Mono measures one byte as 0.6 em and one line as 1.25 em.
 # One cell per byte from 32 to 255: printable ASCII, then Windows-1252's characters at their
-# bytes, with the infinity sign in 0x81, which that code page leaves unassigned. A byte with no
+# bytes, with the infinity sign in 0x81, omega in 0x8D, the right arrow in 0x8F, less-or-equal in
+# 0x90 and greater-or-equal in 0x9D, which that code page leaves unassigned. A byte with no
 # character (127 and four more) is a blank cell. `Mono.encode` writes text in these bytes.
-EXTRA = {0x81: "\u221e"}
+EXTRA = {0x81: "\u221e", 0x8D: "\u03a9", 0x8F: "\u2192", 0x90: "\u2264", 0x9D: "\u2265"}
 atlas = Image.new("L", (16 * 9, 14 * 18))
 # The ASCII rows drawn as they always were, onto one image, so their texels do not change.
 ascii_rows = Image.new("L", (16 * 9, 6 * 18))

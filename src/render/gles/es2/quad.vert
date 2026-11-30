@@ -1,14 +1,15 @@
 #version 100
 // quad.wgsl's vertex stage by hand in GLSL ES 1.00 for the GL ES 2 path (src/render/gles/es2.zig):
 // naga writes no GLSL ES below 3.00. Same formulas as src/render/shaders/gen/stock.vert, with the
-// quad expanded on the CPU (one vertex per corner, `a_corner`) instead of instanced, and without
-// `params` (no integer attributes in GLSL ES 1.00): shadows draw unexpanded.
+// quad expanded on the CPU (one vertex per corner, `a_corner`) instead of instanced, and with
+// `params` only as a blended glyph's four floats (es2.zig `withGlyphParams`): shadows draw unexpanded.
 precision highp float;
 
 uniform vec4 u_globals; // viewport.xy, scale, pad
 
 attribute vec4 a_rect;
 attribute vec4 a_clip;
+attribute vec4 a_params;
 attribute vec4 a_uv;
 attribute vec4 a_fill;
 attribute vec4 a_border_color;
@@ -30,6 +31,7 @@ varying vec4 v_uv_rect;
 varying vec4 v_clip_radii;
 varying vec4 v_to_rect;
 varying vec2 v_to_rect_off;
+varying vec4 v_glyph;
 
 void main() {
     // As quad.wgsl: an untransformed quad is 1/64 physical pixel wider, which quad.frag takes back.
@@ -47,6 +49,7 @@ void main() {
     v_border_color = a_border_color;
     v_clip = a_clip;
     v_uv_rect = a_uv;
+    v_glyph = a_params;
     v_clip_radii = a_clip_radii;
     float scale = u_globals.z;
     float k = 1.0 / (((a_xform.x * a_xform.w) - (a_xform.y * a_xform.z)) * scale);

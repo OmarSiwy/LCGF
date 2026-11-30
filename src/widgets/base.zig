@@ -646,6 +646,7 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
             if (comptime Tokens != void) ui.seen = ui.tokens.generation;
             ui.push(spec, 0, &next, in);
             tb.t.seal(0);
+            tb.d.scale = in.scale;
 
             // `Frame.end`'s pass sequence.
             const t = &tb.t;
@@ -662,7 +663,11 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
                 .decorations = if (comptime anyDecoration(spec)) &decoration_table else &.{},
                 .spans = if (comptime anySpans(spec)) &span_table else &.{},
                 .strings = tb.strings.buf[0..tb.strings.len],
-            } else ui.font;
+            } else plain: {
+                var m = ui.font;
+                m.strings = tb.strings.buf[0..tb.strings.len];
+                break :plain m;
+            };
             if (shaped) {
                 text.stack.overflow = false;
                 if (comptime paragraph_slots > 0) text.stack.style(tx, mono.styled(), text.rows) catch {

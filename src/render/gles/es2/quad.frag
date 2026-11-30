@@ -4,7 +4,8 @@
 // rounded corners, border, texture (nearest texel centre), clip and opacity.
 // ponytail: no `params` features (gradients, ramps, shadow, nine-slice, dashed and dotted borders):
 // they read u32 bit patterns GLSL ES 1.00 cannot; add them by decoding params to floats in
-// es2.zig `prepare` when an ES 2 device needs them.
+// es2.zig `prepare` when an ES 2 device needs them. The one exception is a blended glyph
+// (`glyph_texel`, quad.wgsl's integer blend), whose four numbers es2.zig `withGlyphParams` decodes.
 precision highp float;
 
 uniform vec4 u_globals; // viewport.xy, scale, pad
@@ -21,6 +22,7 @@ varying vec4 v_uv_rect;
 varying vec4 v_clip_radii;
 varying vec4 v_to_rect;
 varying vec2 v_to_rect_off;
+varying vec4 v_glyph; // left edge, top edge, texels per pixel on x, on y; rate 0: not a blended glyph
 
 float corner_radius(vec2 p, vec2 half_, vec4 radii) {
     float right = ((p.y > 0.0) ? radii.z : radii.y);
@@ -46,6 +48,39 @@ float texel_centre(float pos, float size, float uv0, float uv1, float n) {
     return ((clamp(k, 0.0, (n - 1.0)) + 0.5) / n);
 }
 
+// quad.wgsl `glyph_axis` in floats, exact because every value is a whole number below 2^24 and
+// every division is by a power of two: P = 64 X + 32 - edge (|P| < 2^16); the texel position
+// in 2^-17 is P * rate, 31 bits, which a float cannot hold, so P = 256 ph + pl is split and
+// floor(P * rate / 512) = floor(ph * rate / 2) + floor((256 * (ph * rate mod 2) + pl * rate) / 512),
+// each part under 2^23. Returns the two taps (atlas texels, inside the cell c0, size) and the weight.
+vec3 glyph_axis(float px, float edge, float rate, float c0, float size) {
+    float p = px * 64.0 + 32.0 - edge;
+    float ph = floor(p * (1.0 / 256.0));
+    float pl = p - ph * 256.0;
+    float a = ph * rate;
+    float ak = floor(a * 0.5);
+    float s = ak + floor(((a - ak * 2.0) * 256.0 + pl * rate) * (1.0 / 512.0)) - 128.0;
+    float i = floor(s * (1.0 / 256.0));
+    return vec3(c0 + clamp(i, 0.0, size - 1.0), c0 + clamp(i + 1.0, 0.0, size - 1.0), s - i * 256.0);
+}
+
+// One tap: the texel (x, y) of the atlas, as 8-bit integers.
+vec4 glyph_tap(float x, float y) {
+    return floor(texture2D(u_texture, (vec2(x, y) + 0.5) / u_texture_size) * 255.0 + 0.5);
+}
+
+// quad.wgsl `glyph_texel`: the 2 x 2 taps weighted by 8-bit weights, each product and the sum
+// at most 255 * 65536 < 2^24, so exact; floor of the sum over 2^16.
+vec4 glyph_texel() {
+    vec2 at = floor(v_uv_rect.xy * u_texture_size + 0.5);
+    vec2 size = floor((v_uv_rect.zw - v_uv_rect.xy) * u_texture_size + 0.5);
+    vec3 x = glyph_axis(floor(gl_FragCoord.x), v_glyph.x, v_glyph.z, at.x, size.x);
+    vec3 y = glyph_axis(floor(gl_FragCoord.y), v_glyph.y, v_glyph.w, at.y, size.y);
+    vec4 sum = glyph_tap(x.x, y.x) * ((256.0 - x.z) * (256.0 - y.z)) + glyph_tap(x.y, y.x) * (x.z * (256.0 - y.z))
+        + glyph_tap(x.x, y.y) * ((256.0 - x.z) * y.z) + glyph_tap(x.y, y.y) * (x.z * y.z);
+    return floor(sum * (1.0 / 65536.0)) / 255.0;
+}
+
 void main() {
     vec2 local = v_local_half.xy;
     vec2 half_ = v_local_half.zw;
@@ -62,7 +97,11 @@ void main() {
     vec2 size = half_ * 2.0;
     vec2 uv = vec2(texel_centre(rect_pos.x, size.x, v_uv_rect.x, v_uv_rect.z, u_texture_size.x),
                    texel_centre(rect_pos.y, size.y, v_uv_rect.y, v_uv_rect.w, u_texture_size.y));
-    vec4 color = mix(v_fill * texture2D(u_texture, uv), v_border_color, on_border);
+    vec4 texel = texture2D(u_texture, uv);
+    if (v_glyph.z > 0.0) {
+        texel = glyph_texel();
+    }
+    vec4 color = mix(v_fill * texel, v_border_color, on_border);
     vec2 inside = (step(v_clip.xy, pixel) * step(pixel, v_clip.zw));
     // As quad.wgsl: the rounded clip's field only for a quad whose clip has radii.
     float rounded = 1.0;

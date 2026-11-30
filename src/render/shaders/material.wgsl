@@ -13,7 +13,12 @@ fn material(in: Frag) -> vec4f {
     if (in.params.x == k_linear || in.params.x == k_radial) {
         color = gradient(in);
     }
-    let sampled = color * textureSample(tex, samp, uv);
+    // The nearest texel is always sampled (uniform control flow); a blended glyph replaces it.
+    var texel = textureSample(tex, samp, uv);
+    if (in.params.x == 0u && in.params.y != 0u) {
+        texel = glyph_texel(in);
+    }
+    let sampled = color * texel;
     if (in.params.x == k_ramp) {
         return ramp(in);
     }

@@ -17,6 +17,9 @@
 //!                                            redrawing only what changed (`Context.trackDamage`)
 //!   zig build swbench -- --rgba-text          glyphs from the atlas's RGBA texels, not its alpha plane
 //!   zig build swbench -- --dir DUMP           time a dumped frame (draw-dump, conformance-dump)
+//!   zig build swbench -- --bitmap old|new     the runtime scenes' text in the bundled bitmap font
+//!                                             (`render_sw_font`): `old` as `Mono` placed it before
+//!                                             `fitBitmap` (nearest, scaled), `new` as it does now
 const std = @import("std");
 const lcgf = @import("lcgf");
 const scenes = @import("scenes");
@@ -43,6 +46,9 @@ const cell = [2]u32{ 8, 16 };
 const atlas_w = 16 * cell[0];
 const atlas_h = 16 * cell[1];
 const atlas_tex: lcgf.types.Texture = @fromBackingInt(1);
+/// Which font the runtime scenes' glyphs use: the stand-in atlas, or the bundled bitmap font.
+const Bitmap = enum { off, old, new };
+var bitmap: Bitmap = .off;
 
 /// One frame to draw: its quads, its glyph quads per text run, and the command list.
 const Scene = struct {
@@ -94,6 +100,8 @@ pub fn main(init: std.process.Init) !void {
             incremental = true;
         } else if (std.mem.eql(u8, arg, "--rgba-text")) {
             coverage = false;
+        } else if (std.mem.eql(u8, arg, "--bitmap")) {
+            bitmap = std.meta.stringToEnum(Bitmap, args.next() orelse return error.MissingMode) orelse return error.BadMode;
         } else if (std.mem.eql(u8, arg, "--dir")) {
             dir = args.next() orelse return error.MissingPath;
         } else return error.UnknownArgument;
@@ -154,7 +162,7 @@ pub fn main(init: std.process.Init) !void {
 
 /// What `sw.Setup.draw` does, with the command list of `s`.
 fn drawFrame(s: *const Scene, fb: *sw.Framebuffer, atlas: *const Atlas, pool: *sw.bands.Pool, n: u32) void {
-    const images = [_]sw.Image{ sw.Image.white, atlas.image() };
+    const images = [_]sw.Image{ sw.Image.white, if (bitmap == .off) atlas.image() else lcgf.render_sw_font.image };
     const job: Job = .{
         .gfx = .{
             .quads = s.quads,
@@ -252,7 +260,7 @@ fn runtimeScene(gpa: std.mem.Allocator, scene: scenes.Scene, size: [2]u32) !Scen
     var ctx = try Context.init(&ctx_buffer, limits);
     const th: lcgf.widgets_base.Theme = .{};
     var in: lcgf.input.Input = .{};
-    const font: lcgf.protocol.Mono = .{};
+    const font: lcgf.protocol.Mono = if (bitmap == .new) lcgf.render_sw_font.mono else .{};
     scene.input(&in, 0);
     in.viewport = .{ @floatFromInt(size[0]), @floatFromInt(size[1]) };
     var f = ctx.begin(&in);

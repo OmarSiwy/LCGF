@@ -344,13 +344,14 @@ pub fn endInherited(f: *runtime_frame.Frame, font: Mono, in: Inherited) Output {
     const tx = f.texts();
     t.seal(0);
     in.resolve(t, tx);
-    font.measure(tx);
+    const mono = f.withStrings(font);
+    mono.measure(tx);
     layout.prepare(t);
     layout.applyText(t, tx, .x);
     layout.fit(t, .x);
     layout.resolve(t, .x, f.in.viewport[0]);
     layout.textAvail(t, tx);
-    font.wrap(tx);
+    mono.wrap(tx);
     layout.applyText(t, tx, .y);
     layout.fit(t, .y);
     layout.resolve(t, .y, f.in.viewport[1]);

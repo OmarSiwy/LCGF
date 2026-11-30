@@ -66,7 +66,8 @@ pub const Clock = struct {
 };
 
 /// `Frame.end` with a lap after each pass. Same calls in the same order, so the same output.
-pub fn end(f: *Frame, font: Mono, c: *Clock, tm: *Timings) Output {
+pub fn end(f: *Frame, mono: Mono, c: *Clock, tm: *Timings) Output {
+    const font = f.withStrings(mono);
     const t = f.tree();
     const tx = f.texts();
     t.seal(0);

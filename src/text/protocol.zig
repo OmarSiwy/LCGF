@@ -45,19 +45,30 @@ pub const Mono = struct {
     advance: f32 = 0.6,
     /// Line height, in ems.
     line: f32 = 1.25,
+    /// The bytes the runs' `start` and `bytes` index, so `wrap` can break lines at spaces as
+    /// `quads` does (`Frame` sets it, as it does for a font with a `strings` field). Empty:
+    /// `wrap` counts the lines of a run with no space in it, which is what `quads` draws for one.
+    strings: []const u8 = "",
+    /// Set for a bitmap atlas with one baked size (`render_sw_font.mono`): `quads` then places
+    /// each glyph by `fitBitmap`. Null: every glyph is the layout rect, sampled nearest.
+    bitmap: ?Bitmap = null,
+
+    /// A bitmap atlas's size: `px` is the size it was baked at and `cell` one glyph's texels.
+    pub const Bitmap = struct { px: f32, cell: [2]u16 };
 
     /// Mono's glyph atlas: a 16 x 16 grid of cells indexed by byte.
     pub const atlas: Atlas = .{};
 
     /// The characters of the cells 0x80 to 0x9f in the bundled bitmap fonts
-    /// (`render_sw_font`, the examples' atlas): Windows-1252's, with the infinity sign in 0x81.
-    /// 0 is a byte with no character. The cells from 0xa0 on are the code points of the same
-    /// number, and the ones below 0x80 are ASCII.
+    /// (`render_sw_font`, the examples' atlas): Windows-1252's, with the infinity sign
+    /// in 0x81 and, in the other bytes that code page leaves unassigned, omega (0x8D), the right
+    /// arrow (0x8F), less-or-equal (0x90) and greater-or-equal (0x9D). The cells from 0xa0 on are
+    /// the code points of the same number, and the ones below 0x80 are ASCII.
     pub const high_cells = [32]u21{
         0x20ac, 0x221e, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021,
-        0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0,      0x017d, 0,
-        0,      0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
-        0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0,      0x017e, 0x0178,
+        0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0x03a9, 0x017d, 0x2192,
+        0x2264, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
+        0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0x2265, 0x017e, 0x0178,
     };
 
     /// UTF-8 `text` as the bytes that show it in the bundled bitmap fonts, one byte and one
@@ -140,16 +151,61 @@ pub const Mono = struct {
             simd.storeF(c.w, i, @select(f32, wraps, @min(w, avail), w));
             simd.storeF(c.h, i, @select(f32, wraps, lines * px * simd.f(font.line), simd.loadF(c.h, i)));
         }
+        font.wordRows(tx);
+    }
+
+    /// The columns of a line: `room` over one cell's width `adv`, rounded, at least one.
+    fn perLine(room: f32, adv: f32) u32 {
+        return @intFromFloat(@min(@max(@floor(room / adv + 0.5), 1), 1e6));
+    }
+
+    /// Rewrites `h` of every wrapping run that overflows its line and whose bytes `strings`
+    /// holds, to the rows `Flow` breaks it into: the closed form above counts bytes, a break at
+    /// a space needs them. A run on one line, or one past `strings`, keeps the count's `h`.
+    fn wordRows(font: Mono, tx: *Texts) void {
+        const c = &tx.c;
+        for (0..tx.len) |k| {
+            const adv = @max(c.px[k] * font.advance, 1e-6);
+            const per_line = perLine(c.avail[k], adv);
+            const end = @as(usize, c.start[k]) + c.bytes[k];
+            if (!(c.wrap[k] > 0) or c.bytes[k] <= per_line or end > font.strings.len) continue;
+            const rows = Flow.rows(font.strings[c.start[k]..end], per_line);
+            c.h[k] = @as(f32, @floatFromInt(rows)) * c.px[k] * font.line;
+        }
+    }
+
+    /// Fits glyph quad `q`, drawn at `px` in a frame of `scale` device pixels per logical one,
+    /// to the bitmap atlas (`bitmap`); it keeps the layout's metrics. At the baked size
+    /// (`px * scale` is `bitmap.px`) the quad becomes the whole cell, its top left the layout
+    /// position rounded to a device pixel: drawn 1:1 and nearest, as baked. Any other size keeps
+    /// the layout rect, left to the atlas's own module to ask for a blend (the pass in
+    /// `render_sw_font.glyphs` writes its params). A transformed quad or one in a rounded clip
+    /// is left as it is.
+    pub fn fitBitmap(font: Mono, q: *Quad, px: f32, scale: f32) void {
+        const b = font.bitmap orelse return;
+        const upright = std.mem.eql(f32, &q.xform, &.{ 1, 0, 0, 1, 0, 0 });
+        for (q.clip_radii) |r| if (r > 0) return;
+        if (!upright) return;
+        if (!(scale > 0 and scale < 1e3 and px > 0 and px < 1e4)) return;
+        if (@abs(px * scale - b.px) <= 1e-3 * b.px) {
+            const x = @round(q.rect[0] * scale);
+            const y = @round(q.rect[1] * scale);
+            const w: f32 = @floatFromInt(b.cell[0]);
+            const h: f32 = @floatFromInt(b.cell[1]);
+            q.rect = .{ x / scale, y / scale, (x + w) / scale, (y + h) / scale };
+            return;
+        }
     }
 
     /// Where glyph quads for run k landed in the output of `quads`.
     pub const Glyphs = struct { first: []u32, count: []u32 };
 
     /// Expands the draw list's text runs into glyph quads for a 16x16 byte-indexed atlas: byte b
-    /// samples cell (b & 15, b >> 4). Bytes flow left to right and wrap at the run's width, the
-    /// same way `wrap` counted lines; a run flagged not to wrap (`TextRun.wrap`) stays on one line. `glyphs` (at least `d.run_len` long) gets each run's slice
-    /// of `out`. Returns the number of quads written; stops quietly when `out` is full (the last
-    /// row is then overwritten in place, never past the end).
+    /// samples cell (b & 15, b >> 4). Bytes flow left to right and wrap at the run's width, at a
+    /// space (`Flow`), the same way `wrap` counted lines; a run flagged not to wrap
+    /// (`TextRun.wrap`) stays on one line. `glyphs` (at least `d.run_len` long) gets each run's
+    /// slice of `out`. Returns the number of quads written; stops quietly when `out` is full
+    /// (the last row is then overwritten in place, never past the end).
     pub fn quads(font: Mono, d: *const DrawList, out: []Quad, glyphs: Glyphs) u32 {
         return font.quadsFor(FullGrid, d, out, glyphs) catch unreachable;
     }
@@ -232,15 +288,15 @@ pub const Mono = struct {
         const line = r.px * font.line;
         // A run that does not wrap has no width to break at: one line, as `measure` counts.
         const room = if (r.wrap == 0) std.math.inf(f32) else r.rect[2] - r.rect[0];
-        const per_line: u32 = @intFromFloat(@min(@max(@floor(room / adv + 0.5), 1), 1e6));
+        const bytes = d.strings[r.start..][0..r.bytes];
         const last: u32 = @intCast(out.len - 1);
         var n = start;
+        var flow: Flow = .{ .per_line = perLine(room, adv) };
         glyphs.first[k] = n;
-        for (d.strings[r.start..][0..r.bytes], 0..) |byte, j| {
-            const col: f32 = @floatFromInt(j % per_line);
-            const row: f32 = @floatFromInt(j / per_line);
-            const x = r.rect[0] + col * adv;
-            const y = r.rect[1] + row * line;
+        for (bytes, 0..) |byte, j| {
+            const at = flow.place(bytes, j);
+            const x = r.rect[0] + @as(f32, @floatFromInt(at[0])) * adv;
+            const y = r.rect[1] + @as(f32, @floatFromInt(at[1])) * line;
             out[n] = .{
                 .rect = .{ x, y, x + adv, y + line },
                 .clip = r.clip,
@@ -254,11 +310,48 @@ pub const Mono = struct {
                 .xform = r.xform,
                 .clip_radii = r.clip_radii,
             };
+            font.fitBitmap(&out[n], r.px, d.scale);
             // Write always, advance until the last row.
             n = @min(n + 1, last);
         }
         glyphs.count[k] = n - start;
         return n;
+    }
+};
+
+/// Where the bytes of a run land in lines of `per_line` columns: a line breaks before a word that
+/// does not fit the rest of it, and inside a word only when the word is longer than a line (it
+/// then starts a line of its own). A space never breaks: one past the end of a line hangs
+/// there, blank. `Mono.wrap` counts the rows and `Mono.quads` places the glyphs with the same
+/// walk, so they agree. A run with no space is cut every `per_line` bytes.
+const Flow = struct {
+    per_line: u32,
+    col: u32 = 0,
+    row: u32 = 0,
+
+    /// The (column, row) of byte `j` of `bytes`; call it for j = 0, 1, 2, ... in turn.
+    fn place(flow: *Flow, bytes: []const u8, j: usize) [2]u32 {
+        const space = bytes[j] == ' ';
+        // At the start of a word the whole word must fit; inside one, the next byte.
+        const starts = !space and (j == 0 or bytes[j - 1] == ' ');
+        // The word's end is looked for only when the rest of the run could overflow the line.
+        const scan = starts and flow.col +| (bytes.len - j) > flow.per_line;
+        const space_at = std.mem.indexOfScalarPos(u8, bytes, j, ' ');
+        const end = if (scan) space_at orelse bytes.len else j + 1;
+        const need: u32 = @intCast(@min(end - j, std.math.maxInt(u32)));
+        const next = !space and flow.col > 0 and flow.col +| need > flow.per_line;
+        flow.row += @intFromBool(next);
+        flow.col = if (next) 0 else flow.col;
+        const at: [2]u32 = .{ flow.col, flow.row };
+        flow.col +|= 1;
+        return at;
+    }
+
+    /// The rows `bytes` take.
+    fn rows(bytes: []const u8, per_line: u32) u32 {
+        var flow: Flow = .{ .per_line = per_line };
+        for (0..bytes.len) |j| _ = flow.place(bytes, j);
+        return flow.row + 1;
     }
 };
 
@@ -323,9 +416,9 @@ pub const MonoParagraphs = MonoParagraphsOf(.{});
 /// space byte), `max_lines` and `ellipsis` ("..." at the cut); the rest is for a real shaper's
 /// `Stack`. Measure and wrap run Mono's passes over every run, then rewrite only the listed
 /// runs by walking their bytes, so a frame without styled runs costs what Mono costs. `quads`
-/// places glyphs by the same walk. Mono's own rules hold: every byte is one cell and lines
-/// break between any two bytes. `decorate` adds underlines, overlines and line-throughs to
-/// the draw list as solid quads.
+/// places glyphs by the same walk. Mono's own rules hold: every byte is one cell, and a plain run
+/// breaks at spaces, and so does a styled run, by width. `decorate` adds
+/// underlines, overlines and line-throughs to the draw list as solid quads.
 pub fn MonoParagraphsOf(comptime with: Features) type {
     return struct {
         const Self = @This();
@@ -359,7 +452,9 @@ pub fn MonoParagraphsOf(comptime with: Features) type {
         /// Mono's wrap, then every styled run in its `avail`: re-flowed when it wraps, cut to it
         /// when it shows an ellipsis.
         pub fn wrap(p: Self, tx: *Texts) void {
-            p.mono.wrap(tx);
+            var mono = p.mono;
+            mono.strings = p.strings;
+            mono.wrap(tx);
             const c = &tx.c;
             for (p.rows, p.styles) |k, i| {
                 const w = p.walker(i, c.px[k]);
@@ -417,11 +512,15 @@ pub fn MonoParagraphsOf(comptime with: Features) type {
                 const b = if (j < l.f.cut) l.bytes[j] else '.';
                 const at_byte: u32 = @intCast(@min(j, @max(l.f.cut, 1) - 1));
                 const span = w.styleAt(at_byte, r);
-                at.advance(w, at_byte, b, l.avail, l.wraps and j < l.f.cut);
+                const wraps = l.wraps and j < l.f.cut;
+                const row: Row = .{ .bytes = l.bytes, .avail = l.avail, .wraps = wraps };
+                at.advance(w, row, at_byte, b);
                 const adv = span.px * w.mono.advance;
                 const cell = span.px * w.mono.line;
                 const y = r.rect[1] + @as(f32, @floatFromInt(at.line)) * w.line() + (w.line() - cell) * std.math.clamp(w.st.leading, 0, 1);
+                const slot = n;
                 n = glyph(out, n, last, r, at.x - w.width(at_byte, b), y, adv, cell, b, span.color);
+                p.mono.fitBitmap(&out[slot], span.px, d.scale);
             }
             glyphs.count[k] = n - start;
             return n;
@@ -479,7 +578,9 @@ pub fn MonoParagraphsOf(comptime with: Features) type {
                 const byte = if (i < l.f.cut) l.bytes[i] else '.';
                 const at: u32 = @intCast(@min(i, @max(l.f.cut, 1) - 1));
                 const before = pen.line;
-                pen.advance(w, at, byte, l.avail, l.wraps and i < l.f.cut);
+                const wraps = l.wraps and i < l.f.cut;
+                const row: Row = .{ .bytes = l.bytes, .avail = l.avail, .wraps = wraps };
+                pen.advance(w, row, at, byte);
                 if (pen.line != before and any) {
                     bars(d, r, line_no, x0, x1, w.line(), top, cell, thickness, color, deco);
                     any = false;
@@ -575,6 +676,14 @@ pub fn MonoParagraphsOf(comptime with: Features) type {
                 return w.pxAt(j) * w.mono.advance + w.st.letter_spacing + simd.b2f(b == ' ') * w.st.word_spacing;
             }
 
+            /// The advance of the word that starts at byte `j`, up to the next space.
+            fn wordWidth(w: Walk, bytes: []const u8, j: u32) f32 {
+                var sum: f32 = 0;
+                var m = j;
+                while (m < bytes.len and bytes[m] != ' ') : (m += 1) sum += w.width(m, bytes[m]);
+                return sum;
+            }
+
             fn fit(w: Walk, bytes: []const u8, avail: f32, wraps: bool) Fit {
                 var total: f32 = 0;
                 for (bytes, 0..) |b, j| total += w.width(@intCast(j), b);
@@ -582,7 +691,8 @@ pub fn MonoParagraphsOf(comptime with: Features) type {
                 var cut: u32 = @intCast(bytes.len);
                 for (bytes, 0..) |b, j| {
                     const before = pen;
-                    pen.advance(w, @intCast(j), b, avail, wraps);
+                    const row: Row = .{ .bytes = bytes, .avail = avail, .wraps = wraps };
+                    pen.advance(w, row, @intCast(j), b);
                     if (pen.line >= w.st.max_lines) {
                         pen = before;
                         cut = @intCast(j);
@@ -611,17 +721,25 @@ pub fn MonoParagraphsOf(comptime with: Features) type {
             }
         };
 
+        /// What `Pen.advance` needs of the run: its bytes, the width it has and whether it wraps.
+        const Row = struct { bytes: []const u8, avail: f32, wraps: bool };
+
         /// Where the walk is: x after the last byte placed, on line `line`.
         const Pen = struct {
             x: f32 = 0,
             line: u32 = 0,
 
-            /// Places byte `b` (at `j`): on this line if it fits within `avail` (half a cell of
-            /// slack, as Mono rounds), else first on the next one. A line's first byte always fits.
-            fn advance(pen: *Pen, w: Walk, j: u32, b: u8, avail: f32, wraps: bool) void {
+            /// Places byte `b` (at `j` of `bytes`) as `Flow` does, by width: a word goes on this
+            /// line if all of it fits within `avail` (half a cell of slack, as Mono rounds), else
+            /// first on the next one; a byte inside a word longer than a line breaks where it
+            /// runs out. A space never breaks. A line's first byte always fits.
+            fn advance(pen: *Pen, w: Walk, row: Row, j: u32, b: u8) void {
+                const bytes, const avail, const wraps = .{ row.bytes, row.avail, row.wraps };
                 const bw = w.width(j, b);
                 const slack = @max(w.pxAt(j) * w.mono.advance, 1e-6) * 0.5;
-                const next = wraps and pen.x > 0 and pen.x + bw > avail + slack;
+                const starts = wraps and b != ' ' and (j == 0 or bytes[j - 1] == ' ');
+                const need = if (starts) w.wordWidth(bytes, j) else bw;
+                const next = wraps and b != ' ' and pen.x > 0 and pen.x + need > avail + slack;
                 pen.line += @intFromBool(next);
                 pen.x = if (next) bw else pen.x + bw;
             }
@@ -1401,4 +1519,178 @@ test "canvasGlyphs: a byte a cell, turned with the line" {
     _ = font.canvasGlyphs(&s, "AB", .{ 2_000, 0 }, ended);
     try std.testing.expectEqual([4]i32{ 2_000, -1_200, 600, 1_250 }, s.c.pos[2]);
     try std.testing.expectEqual([4]i32{ 2_000, -600, 600, 1_250 }, s.c.pos[3]);
+}
+
+/// Lines a greedy word wrap makes of single-spaced `text` in `per_line` columns: a word goes
+/// on the line it fits, else on the next, and only a word longer than a line is cut.
+fn refLines(text: []const u8, per_line: usize) u32 {
+    var col: usize = 0;
+    var lines: u32 = 1;
+    var words = std.mem.splitScalar(u8, text, ' ');
+    while (words.next()) |word| {
+        if (col > 0 and col + 1 + word.len > per_line) {
+            lines += 1;
+            col = 0;
+        }
+        col += @intFromBool(col > 0);
+        if (word.len > per_line - col and col == 0) {
+            lines += @intCast((word.len - 1) / per_line);
+            col = word.len - (word.len - 1) / per_line * per_line;
+        } else col += word.len;
+    }
+    return lines;
+}
+
+const prose = [_][]const u8{
+    "List a family's members, their roles and the ties between them, then every other detail",
+    "A prose node in a fixed width card must break between words, never inside one of them",
+    "Supercalifragilisticexpialidocious words longer than a line are cut, the rest are not",
+};
+
+fn proseRun(text: []const u8, width: f32, height: f32) draw_list.TextRun {
+    return .{
+        .rect = .{ 0, 0, width, height },
+        .clip = .{ 0, 0, 1000, 1000 },
+        .start = 0,
+        .bytes = @intCast(text.len),
+        .px = 14,
+        .color = 1,
+        .font = 0,
+        .wrap = 1,
+    };
+}
+
+/// The 1-based row of a 14 px glyph quad.
+fn rowOf(q: Quad) u32 {
+    return @as(u32, @intFromFloat(q.rect[1] / (14 * 1.25))) + 1;
+}
+
+test "Mono.quads: a line breaks at a space, a word is cut only when it is longer than a line" {
+    const font: Mono = .{};
+    var out: [128]Quad = undefined;
+    var first: [1]u32 = undefined;
+    var count: [1]u32 = undefined;
+    var width: f32 = 40;
+    while (width < 420) : (width += 7) {
+        for (prose) |text| {
+            var runs = [_]draw_list.TextRun{proseRun(text, width, 14)};
+            var d = testList(&runs, text);
+            const n = font.quads(&d, &out, .{ .first = &first, .count = &count });
+            try testing.expectEqual(text.len, n);
+            const adv: f32 = @as(f32, 14) * 0.6;
+            const per_line: usize = @intFromFloat(@max(@floor(width / adv + 0.5), 1));
+            var rows: u32 = 0;
+            var words = std.mem.splitScalar(u8, text, ' ');
+            var at: usize = 0;
+            while (words.next()) |word| : (at += word.len + 1) {
+                const y = out[at].rect[1];
+                for (out[at..][0..word.len]) |q| {
+                    if (word.len <= per_line) try testing.expectEqual(y, q.rect[1]);
+                    rows = @max(rows, rowOf(q));
+                }
+            }
+            try testing.expectEqual(refLines(text, per_line), rows);
+        }
+    }
+}
+
+test "Mono.wrap and Mono.quads count the same lines at every width, breaking at spaces" {
+    var fx: Fixture(1) = .{};
+    var out: [128]Quad = undefined;
+    var first: [1]u32 = undefined;
+    var count: [1]u32 = undefined;
+    var width: f32 = 9;
+    while (width < 420) : (width += 3) {
+        for (prose) |text| {
+            var tx = fx.texts();
+            const style: types.TextStyle = .{ .px = 14, .wrap = true };
+            _ = tx.push(0, .{ .start = 0, .bytes = @intCast(text.len) }, &style);
+            const font: Mono = .{ .strings = text };
+            font.measure(&tx);
+            tx.c.avail[0] = width;
+            font.wrap(&tx);
+            var runs = [_]draw_list.TextRun{proseRun(text, width, tx.c.h[0])};
+            var d = testList(&runs, text);
+            _ = font.quads(&d, &out, .{ .first = &first, .count = &count });
+            var rows: u32 = 0;
+            for (out[0..text.len]) |q| rows = @max(rows, rowOf(q));
+            const adv: f32 = @as(f32, 14) * 0.6;
+            const per_line: usize = @intFromFloat(@max(@floor(width / adv + 0.5), 1));
+            try testing.expectEqual(refLines(text, per_line), rows);
+            try testing.expectEqual(@as(f32, @floatFromInt(rows)) * 14 * 1.25, tx.c.h[0]);
+        }
+    }
+}
+
+test "MonoParagraphs: a styled run breaks at spaces like a plain one, measure and draw agree" {
+    var fx: Fixture(1) = .{};
+    var out: [128]Quad = undefined;
+    var first: [1]u32 = undefined;
+    var count: [1]u32 = undefined;
+    var width: f32 = 10;
+    while (width < 420) : (width += 7) {
+        for (prose) |text| {
+            var tx = fx.texts();
+            const style: types.TextStyle = .{ .px = 14, .wrap = true };
+            _ = tx.push(0, .{ .start = 0, .bytes = @intCast(text.len) }, &style);
+            const table = [_]Paragraph{.{}};
+            const font: MonoParagraphs = .{
+                .rows = &.{0},
+                .styles = &.{0},
+                .table = &table,
+                .strings = text,
+            };
+            font.measure(&tx);
+            tx.c.avail[0] = width;
+            font.wrap(&tx);
+            var runs = [_]draw_list.TextRun{proseRun(text, width, tx.c.h[0])};
+            var d = testList(&runs, text);
+            _ = font.quads(&d, &tx, &out, .{ .first = &first, .count = &count });
+            var rows: u32 = 0;
+            for (out[0..text.len]) |q| rows = @max(rows, rowOf(q));
+            const adv: f32 = @as(f32, 14) * 0.6;
+            const per_line: usize = @intFromFloat(@max(@floor(width / adv + 0.5), 1));
+            try testing.expectEqual(refLines(text, per_line), rows);
+            try testing.expectEqual(@as(f32, @floatFromInt(rows)) * 14 * 1.25, tx.c.h[0]);
+        }
+    }
+}
+
+fn bitmapQuad(rect: [4]f32) Quad {
+    return .{
+        .rect = rect,
+        .clip = .{ 0, 0, 100, 100 },
+        .params = @splat(0),
+        .uv = .{ 0, 0, 1, 1 },
+        .fill = 1,
+        .border_color = 0,
+        .radii = @splat(0),
+        .border = 0,
+        .opacity = 1,
+    };
+}
+
+test "Mono.fitBitmap: the baked size is a whole cell at a device pixel, others keep their rect" {
+    const font: Mono = .{ .bitmap = .{ .px = 14, .cell = .{ 9, 18 } } };
+    var q = bitmapQuad(.{ 10.3, 4.6, 18.7, 22.1 });
+    font.fitBitmap(&q, 14, 1);
+    try testing.expectEqual([4]f32{ 10, 5, 19, 23 }, q.rect);
+    try testing.expectEqual(@as([4]f32, @splat(0)), q.params);
+    // Window scale 1.25: 11.2 px is 14 device pixels; the cell is 9 x 18 of them.
+    q = bitmapQuad(.{ 10.3, 4.6, 18.7, 22.1 });
+    font.fitBitmap(&q, 11.2, 1.25);
+    const k: f32 = 1.25;
+    try testing.expectEqual([4]f32{ 13 / k, 6 / k, 22 / k, 24 / k }, q.rect);
+    // 13 px keeps the layout rect and its params.
+    q = bitmapQuad(.{ 10, 4, 17.8, 20.25 });
+    font.fitBitmap(&q, 13, 1);
+    try testing.expectEqual([4]f32{ 10, 4, 17.8, 20.25 }, q.rect);
+    try testing.expectEqual(@as([4]f32, @splat(0)), q.params);
+    // A font with no bitmap and a turned quad stay as they are.
+    q = bitmapQuad(.{ 10, 4, 17.8, 20.25 });
+    (Mono{}).fitBitmap(&q, 13, 1);
+    try testing.expectEqual(@as([4]f32, @splat(0)), q.params);
+    q.xform = .{ 0, 1, -1, 0, 0, 0 };
+    font.fitBitmap(&q, 14, 1);
+    try testing.expectEqual([4]f32{ 10, 4, 17.8, 20.25 }, q.rect);
 }

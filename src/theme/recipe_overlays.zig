@@ -683,17 +683,20 @@ fn Page(
             var next: u32 = 0;
             ui.push(spec, 0, &next, &v);
             tb.t.seal(0);
+            tb.d.scale = in.scale;
 
             // `Frame.end`'s pass sequence.
             const t = &tb.t;
             const tx = &tb.tx;
-            ui.font.measure(tx);
+            var mono = ui.font;
+            mono.strings = tb.strings.buf[0..tb.strings.len];
+            mono.measure(tx);
             layout_z.prepare(t);
             layout_z.applyText(t, tx, .x);
             layout_z.fit(t, .x);
             layout_z.resolve(t, .x, in.viewport[0]);
             layout_z.textAvail(t, tx);
-            ui.font.wrap(tx);
+            mono.wrap(tx);
             layout_z.applyText(t, tx, .y);
             layout_z.fit(t, .y);
             layout_z.resolve(t, .y, in.viewport[1]);

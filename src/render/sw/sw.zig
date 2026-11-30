@@ -14,7 +14,7 @@
 //! the pixels outside the quad or the scissor.
 //!
 //! The quads of a UI are nearly all untransformed solid rects, glyphs and images, and those take
-//! loops specialised to them (`fast_paths`), which split the shader's terms into one part per
+//! loops specialised to them, in every build mode, which split the shader's terms into one part per
 //! column and one per row, computed once each:
 //!
 //!   rectQuad     fills the interior whole vectors at a time; the frame around it (`rectFrame`)
@@ -285,7 +285,7 @@ fn Renderer(comptime use: features.Usage, comptime fixed_point: bool, comptime w
         fn drawGlyphs(s: *const Self, t: Target, quads: []const Quad, img: Image) void {
             var i: usize = 0;
             while (i < quads.len) {
-                const n = if (fixed_point or !fast_paths or !(use.image or use.text)) 1 else stripLen(quads[i..], img);
+                const n = if (fixed_point or !(use.image or use.text)) 1 else stripLen(quads[i..], img);
                 if (n < 2 or !textStrip(t, quads[i..][0..n], img, s.scale)) {
                     s.drawQuads(t, quads[i..][0..n], img);
                 }
@@ -296,9 +296,6 @@ fn Renderer(comptime use: features.Usage, comptime fixed_point: bool, comptime w
         fn drawQuads(s: *const Self, t: Target, quads: []const Quad, img: Image) void {
             // The fast paths divide by the scale; the shader loop draws nothing at such a scale.
             if (!std.math.isFinite(s.scale) or s.scale <= 0) return;
-            // Builds optimized for size keep one copy of the shader loop (about 9 KB of flash
-            // each on a microcontroller): the encoding is read per sample instead.
-            if (!fast_paths) return s.drawQuadsUsing(use, .any, t, quads, img);
             // The texture is constant across the batch: a white one compiles out the UV
             // conversion, the gathers and the channel unpacking of every covered pixel.
             if (img.alpha8.len != 0) {
@@ -333,13 +330,16 @@ fn Renderer(comptime use: features.Usage, comptime fixed_point: bool, comptime w
                 const code: u32 = @bitCast(q.params[0]);
                 // Untransformed quads of the solid kind with a square clip, which is nearly every
                 // quad of a UI, take loops specialised to them (one branch per quad).
-                if (fast_paths and code == 0 and plain(q)) {
+                if (code == 0 and plain(q)) {
                     if (comptime !(shading.image or shading.text)) {
                         rectQuad(shading, t, q, s.scale);
                         continue;
                     }
                     if (q.border < 0.001 and @reduce(.Max, @as(@Vector(4, f32), q.radii)) <= 0) {
-                        texturedQuad(encoding, t, q, img, s.scale);
+                        if (encoding == .alpha8 and glyphBlend(q))
+                            blendedQuad(t, q, img, s.scale)
+                        else
+                            texturedQuad(encoding, t, q, img, s.scale);
                         continue;
                     }
                 }
@@ -470,14 +470,6 @@ pub const Setup = struct {
         }
     };
 };
-
-/// Whether quads take the loops specialised to their case (`rectQuad`, `texturedQuad`,
-/// `textStrip`) or all go through the shader loop. A build optimised for size keeps the one loop:
-/// the specialised ones cost a microcontroller image about 7 to 12 KiB of flash.
-const fast_paths = !for ([_][]const u8{ "small", "ReleaseSmall" }) |name| {
-    // The mode's name differs between Zig versions.
-    if (std.mem.eql(u8, @tagName(builtin.mode), name)) break true;
-} else false;
 
 /// Tile `k` of `n`: a band of whole rows. Bands share no pixel, so `n` threads may each draw one
 /// (`Software.redraw` with the band as scissor) into the same framebuffer at once.
@@ -700,6 +692,123 @@ fn rectFrame(comptime use: features.Usage, comptime bordered: bool, t: Target, q
     }
 }
 
+/// One axis of a blended glyph's sampling (quad.wgsl `glyph_axis`, which does the same in 32-bit
+/// integers; `Mono.blend` says what the numbers are): the two taps (texel indices in the atlas,
+/// clamped to the glyph's own cell) and the 8-bit weight of the second, for device pixel `px`.
+const GlyphTap = struct { a: U, b: U, w: U };
+
+inline fn glyphAxis(px: U, edge: i32, rate: i32, at: i32, size: i32) GlyphTap {
+    const I = @Vector(W, i32);
+    const p: I = @as(I, @bitCast(px)) *% @as(I, @splat(64)) +% @as(I, @splat(32 - edge));
+    const s = ((p *% @as(I, @splat(rate))) >> @as(@Vector(W, u5), @splat(9))) - @as(I, @splat(128));
+    const i = s >> @as(@Vector(W, u5), @splat(8));
+    const lo: I = @splat(0);
+    const hi: I = @splat(size - 1);
+    const one: I = @splat(1);
+    const cell: I = @splat(at);
+    return .{
+        .a = @bitCast(cell + @min(@max(i, lo), hi)),
+        .b = @bitCast(cell + @min(@max(i + one, lo), hi)),
+        .w = @bitCast(s & @as(I, @splat(255))),
+    };
+}
+
+/// The four taps of a pixel blended: coverage of the 2 x 2 texels by their 8-bit weights, the
+/// sum shifted down 16 (at most 255 * 65536, so it fits).
+inline fn glyphTexel(img: Image, x: GlyphTap, y: GlyphTap) U {
+    const width = simd.u(img.width);
+    const wy = y.w;
+    const rows = [2]U{ y.a * width, y.b * width };
+    var sum = simd.u(0);
+    inline for (.{ .{ 0, x.a }, .{ 0, x.b }, .{ 1, x.a }, .{ 1, x.b } }, 0..) |tap, k| {
+        var c: U = undefined;
+        inline for (0..W) |l| c[l] = img.alpha8[rows[tap[0]][l] + tap[1][l]];
+        const wx = if (k % 2 == 0) simd.u(256) - x.w else x.w;
+        const wv = if (k < 2) simd.u(256) - wy else wy;
+        sum += c * (wx * wv);
+    }
+    return sum >> @as(@Vector(W, u5), @splat(16));
+}
+
+/// What `glyphAxis` needs of a blended glyph quad on both axes: its edge and texels per pixel
+/// from `params`, and its cell (the uv rect in whole texels, kept inside the atlas).
+const GlyphCell = struct { edge: [2]i32, rate: [2]i32, at: [2]i32, size: [2]i32 };
+
+fn glyphCell(q: *const Quad, img: Image) GlyphCell {
+    const words: [4]u32 = @bitCast(q.params);
+    const dims = [2]f32{ @floatFromInt(img.width), @floatFromInt(img.height) };
+    var c: GlyphCell = undefined;
+    for (0..2) |a| {
+        const at = std.math.clamp(@round(q.uv[a] * dims[a]), 0, dims[a] - 1);
+        c.at[a] = @intFromFloat(at);
+        const texels = @round((q.uv[a + 2] - q.uv[a]) * dims[a]);
+        c.size[a] = @intFromFloat(std.math.clamp(texels, 1, dims[a] - at));
+        c.rate[a] = @intCast((words[1] >> @intCast(16 * a)) & 0xffff);
+        c.edge[a] = @as(i32, @intCast(words[2 + a])) - (1 << 20);
+    }
+    return c;
+}
+
+/// Whether `q` asks for the glyph blend: a solid quad with a rate in params.y.
+fn glyphBlend(q: *const Quad) bool {
+    return @as(u32, @bitCast(q.params[0])) == 0 and @as(u32, @bitCast(q.params[1])) != 0;
+}
+
+/// A glyph quad with the blend asked for (`glyphBlend`), over a coverage atlas: what
+/// `texturedQuad` does for an alpha8 image, the texel fetch replaced by `glyphTexel`.
+fn blendedQuad(t: Target, q: *const Quad, img: Image, scale: f32) void {
+    std.debug.assert(img.alpha8.len != 0);
+    const box = plainBox(q, scale, t.scissor);
+    if (box[0] >= box[2] or box[1] >= box[3]) return;
+    const x0, const y0, const x1, const y1 = q.rect;
+    const hx = (x1 - x0) * 0.5;
+    const hy = (y1 - y0) * 0.5;
+    const c = q.clip;
+    const g = glyphCell(q, img);
+    const tinted = tint(q.fill);
+    const opacity = simd.f(q.opacity);
+    const inv_scale = 1 / scale;
+    const red = t.fb.red();
+    const chunk = 16;
+    var cover: [chunk]F = undefined;
+    var taps_x: [chunk]GlyphTap = undefined;
+    var in_x: [chunk]B = undefined;
+    var start = std.mem.alignBackward(u32, box[0], W);
+    while (start < box[2]) : (start += chunk * W) {
+        const n: u32 = @min(chunk, (box[2] - start + W - 1) / W);
+        for (0..n) |j| {
+            const x = start + @as(u32, @intCast(j)) * W;
+            const xs = simd.iota + simd.u(x);
+            const sx = (@as(F, @floatFromInt(xs)) + simd.f(0.5)) * simd.f(inv_scale);
+            const lx = sx - simd.f((x0 + x1) * 0.5);
+            cover[j] = sat(simd.f(0.5) - (@abs(lx) - simd.f(hx)) * simd.f(scale));
+            taps_x[j] = glyphAxis(xs, g.edge[0], g.rate[0], g.at[0], g.size[0]);
+            const right = (sx < simd.f(x1)) & (sx <= simd.f(c[2]));
+            const left = (sx >= simd.f(x0)) & (sx >= simd.f(c[0]));
+            in_x[j] = left & right & spanMask(x, box[0], box[2]);
+        }
+        for (box[1]..box[3]) |y| {
+            const sy = (@as(f32, @floatFromInt(y)) + 0.5) * inv_scale;
+            // A row outside the rect or the clip gets alpha 0: its pixels stay as they are.
+            if (!(sy >= y0 and sy < y1 and sy >= c[1] and sy <= c[3])) continue;
+            const ly = sy - (y0 + y1) * 0.5;
+            const row_cover = simd.f(std.math.clamp(0.5 - (@abs(ly) - hy) * scale, 0, 1));
+            const taps_y = glyphAxis(simd.u(@intCast(y)), g.edge[1], g.rate[1], g.at[1], g.size[1]);
+            const row = t.fb.pixels[y * t.fb.stride ..][0..t.fb.stride];
+            for (0..n) |j| {
+                const x = start + @as(u32, @intCast(j)) * W;
+                const covered = sat(@min(cover[j], row_cover) * opacity);
+                const alpha: U = @intFromFloat(@round(covered * simd.f(255)));
+                const old: U = row[x..][0..W].*;
+                const ca = round255(mul16(tinted.a, glyphTexel(img, taps_x[j], taps_y)));
+                const white: [3]U = .{ tinted.r, tinted.g, tinted.b };
+                const out = overSa(white, round255(mul16(ca, alpha)), old, red);
+                row[x..][0..W].* = @select(u32, in_x[j], out, old);
+            }
+        }
+    }
+}
+
 /// An untransformed quad of the solid kind with a texture, no radius, no border and a square
 /// clip: glyphs, icons and images. Its coverage is the smaller of a term of the pixel's column and
 /// a term of its row, its texel column depends on x only and its texel row on y only, so all of
@@ -795,7 +904,8 @@ fn stripLen(quads: []const Quad, img: Image) usize {
 }
 
 fn glyphLike(q: *const Quad) bool {
-    return @as(u32, @bitCast(q.params[0])) == 0 and plain(q) and q.border < 0.001 and
+    const solid = @as(u32, @bitCast(q.params[0])) == 0 and !glyphBlend(q);
+    return solid and plain(q) and q.border < 0.001 and
         @reduce(.Max, @as(@Vector(4, f32), q.radii)) <= 0 and q.uv[1] >= 0;
 }
 
@@ -853,13 +963,16 @@ fn textStrip(t: Target, glyphs: []const Quad, img: Image, scale: f32) bool {
         const shared = floorDiv1(step[0] + step[1] * pos, size_y);
         if (top + shared < 0 or bottom + shared > tex_h - 1) return false;
     }
-    // Each pixel column belongs to one glyph, by the loop's own test; a centre in two glyphs
-    // needs them drawn one over the other, one by one.
+    // Each pixel column belongs to the first glyph that holds it, by the loop's own test; the
+    // next may hold it too (a cell wider than the pitch) and is drawn over it, a second layer.
+    // A centre in three glyphs needs them drawn one over the other, one by one.
     var prev_end: u32 = 0;
+    var older_end: u32 = 0;
     for (glyphs) |*q| {
         const cols = axisPixels(@max(q.rect[0], c[0]), q.rect[2], c[2], scale, inv_scale);
-        if (cols[0] < cols[1] and cols[0] < prev_end) return false;
-        prev_end = @max(prev_end, cols[1]);
+        if (cols[0] < cols[1] and cols[0] < older_end) return false;
+        older_end = @max(older_end, prev_end);
+        prev_end = cols[1];
     }
 
     const tinted = tint(q0.fill);
@@ -885,6 +998,10 @@ fn textStrip(t: Target, glyphs: []const Quad, img: Image, scale: f32) bool {
     var win_ctl: [chunk][2]U = undefined;
     // 0: no glyph; 1 or 2: windows; `lanewise`: a load per lane.
     var pieces: [chunk]u8 = undefined;
+    // The second layer of a vector's lanes a second glyph holds too: as `in_x`, `cover`, `base`.
+    var in_x2: [chunk]U = undefined;
+    var cover2: [chunk]U = undefined;
+    var base2: [chunk]U = undefined;
     const lanewise = 3;
     const none = simd.u(0);
     const all = simd.u(~@as(u32, 0));
@@ -895,6 +1012,9 @@ fn textStrip(t: Target, glyphs: []const Quad, img: Image, scale: f32) bool {
         const stop = @min(start + n * W, box[2]);
         @memset(in_x[0..n], none);
         @memset(cover[0..n], none);
+        @memset(in_x2[0..n], none);
+        @memset(cover2[0..n], none);
+        @memset(base2[0..n], none);
         @memset(pieces[0..n], 0);
         while (g < glyphs.len) : (g += 1) {
             const q = &glyphs[g];
@@ -908,7 +1028,11 @@ fn textStrip(t: Target, glyphs: []const Quad, img: Image, scale: f32) bool {
             var v = (from - start) / W;
             while (from < to and start + v * W < to) : (v += 1) {
                 const xs_v = simd.iota + simd.u(start + v * W);
-                const live = (xs_v >= simd.u(from)) & (xs_v < simd.u(to));
+                const inside = (xs_v >= simd.u(from)) & (xs_v < simd.u(to));
+                // Lanes an earlier glyph holds are this glyph's second layer.
+                const had = in_x[v] != none;
+                const live = inside & ~had;
+                const live2 = inside & had;
                 const sx = (@as(F, @floatFromInt(xs_v)) + simd.f(0.5)) * simd.f(inv_scale);
                 const cv = sat(simd.f(0.5) - (@abs(sx - simd.f(cx)) - simd.f(hx)) * simd.f(scale));
                 const cover8: U = @intFromFloat(@round(sat(cv * simd.f(opacity)) * simd.f(255)));
@@ -918,10 +1042,15 @@ fn textStrip(t: Target, glyphs: []const Quad, img: Image, scale: f32) bool {
                 in_x[v] |= @select(u32, live, all, none);
                 cover[v] = @select(u32, live, cover8, cover[v]);
                 base[v] = @select(u32, live, index, base[v]);
+                in_x2[v] |= @select(u32, live2, all, none);
+                cover2[v] = @select(u32, live2, cover8, cover2[v]);
+                base2[v] = @select(u32, live2, index, base2[v]);
                 // The piece's window starts at its first texel: texel columns rise with x.
                 const first = @reduce(.Min, @select(u32, live, index, all));
                 const rel = index -% simd.u(first);
                 const k = pieces[v];
+                // A glyph whose lanes here are all a second layer adds no piece.
+                if (!@reduce(.Or, live)) continue;
                 if (k < 2 and @reduce(.And, (rel < simd.u(16)) | ~live)) {
                     win_at[v][k] = first;
                     win_last[v] = @max(first, if (k == 1) win_at[v][0] else 0);
@@ -948,13 +1077,18 @@ fn textStrip(t: Target, glyphs: []const Quad, img: Image, scale: f32) bool {
                 const mask = in_x[j] != none;
                 const alpha = @min(cover[j], row_alpha);
                 const old: U = row[x..][0..W].*;
-                const out = if (a8) out: {
+                // Lanes a second glyph holds too (below): the all-blank skip must not skip them.
+                const second = @reduce(.Or, in_x2[j] != none);
+                var out = if (a8) out: {
                     const at = win_at[j];
                     const fits = @as(u64, win_last[j] +% offset) + 16 <= img.alpha8.len;
                     const cov: U = if (windows and k < lanewise and fits) window: {
                         const one: @Vector(16, u8) = img.alpha8[at[0] +% offset ..][0..16].*;
                         const two: @Vector(16, u8) = if (k == 2) img.alpha8[at[1] +% offset ..][0..16].* else @splat(0);
-                        if (!@reduce(.Or, (one | two) != @as(@Vector(16, u8), @splat(0)))) continue;
+                        if (!@reduce(.Or, (one | two) != @as(@Vector(16, u8), @splat(0)))) {
+                            if (!second) continue;
+                            break :window simd.u(0);
+                        }
                         const first = shuffleBytes(one, win_ctl[j][0]);
                         break :window if (k == 2) first | shuffleBytes(two, win_ctl[j][1]) else first;
                     } else gather: {
@@ -972,11 +1106,35 @@ fn textStrip(t: Target, glyphs: []const Quad, img: Image, scale: f32) bool {
                     inline for (0..W) |l| texel[l] = img.pixels[if (mask[l]) idx[l] else 0];
                     break :out overTexel(texel, tinted, alpha, old, red);
                 };
+                if (second) {
+                    const at = base2[j] +% simd.u(offset);
+                    const layer: Layer = .{ at, in_x2[j] != none, @min(cover2[j], row_alpha) };
+                    out = stripSecond(img, tinted, opaque_tint, red, out, layer);
+                }
                 row[x..][0..W].* = @select(u32, mask, out, old);
             }
         }
     }
     return true;
+}
+
+/// A strip's second layer: texel index, which lanes, alpha.
+const Layer = struct { U, B, U };
+
+/// `out` with `layer` drawn over it: where a glyph is drawn over the one before it, which holds
+/// the same columns.
+inline fn stripSecond(img: Image, tinted: Tint, solid: bool, red: u5, out: U, layer: Layer) U {
+    const idx, const mask, const alpha = layer;
+    var texel: U = undefined;
+    if (img.alpha8.len > 0) {
+        inline for (0..W) |l| texel[l] = img.alpha8[if (mask[l]) idx[l] else 0];
+        const ca = if (solid) texel else round255(mul16(tinted.a, texel));
+        const white: [3]U = .{ tinted.r, tinted.g, tinted.b };
+        const over = overSa(white, round255(mul16(ca, alpha)), out, red);
+        return @select(u32, mask, over, out);
+    }
+    inline for (0..W) |l| texel[l] = img.pixels[if (mask[l]) idx[l] else 0];
+    return @select(u32, mask, overTexel(texel, tinted, alpha, out, red), out);
 }
 
 /// Whether `shuffleBytes` is one instruction here (AVX2's vpshufb over 8 lanes).
@@ -1188,8 +1346,6 @@ pub fn shade(comptime kind: features.Kind, t: Target, q: *const Quad, img: Image
 fn shadeFor(comptime use: features.Usage, comptime kind: features.Kind, comptime encoding: ImageEncoding, t: Target, q: *const Quad, img: Image, scale: f32) void {
     // Not drawn: the box below is emptied, so the row loops run zero times (no gate jump).
     const drawn = std.math.isFinite(scale) & (scale > 0) & @import("../../draw/geometry.zig").invertible(q.xform);
-    // Size builds return instead (smaller; no census there).
-    if (comptime @import("builtin").mode == .small) if (!drawn) return;
     const p: [4]u32 = @bitCast(q.params);
     const x0, const y0, const x1, const y1 = q.rect;
     const hx = (x1 - x0) * 0.5;
@@ -1225,7 +1381,7 @@ fn shadeFor(comptime use: features.Usage, comptime kind: features.Kind, comptime
         @min(hi[0], clip[2]) * scale + 1,
         @min(hi[1], clip[3]) * scale + 1,
     }), t.scissor);
-    const box: [4]u32 = if (comptime @import("builtin").mode == .small) shown else @select(u32, @as(@Vector(4, bool), @splat(drawn)), @as(@Vector(4, u32), shown), @as(@Vector(4, u32), @splat(0)));
+    const box: [4]u32 = @select(u32, @as(@Vector(4, bool), @splat(drawn)), @as(@Vector(4, u32), shown), @as(@Vector(4, u32), @splat(0)));
 
     const fill = rgba(q.fill);
     const edge = rgba(q.border_color);

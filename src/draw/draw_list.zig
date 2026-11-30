@@ -111,6 +111,9 @@ pub const DrawList = struct {
     /// One row per custom row, carved by a front end that makes canvases (`Limits.canvas`),
     /// empty otherwise.
     canvases: []CanvasDraw = &.{},
+    /// Device pixels per logical pixel of the frame (`Input.scale`), for a font that draws
+    /// glyphs in device pixels (`protocol.Mono.fitBitmap`).
+    scale: f32 = 1,
     /// Storage that `TextRun.start` indexes.
     strings: []const u8 = "",
     /// Commands are stored as columns so they can be produced without
