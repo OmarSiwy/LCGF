@@ -1,6 +1,6 @@
 .{
     .name = .lcgf,
-    .version = "0.3.0",
+    .version = "0.3.1",
     .dependencies = .{
         .ucd = .{
             .url = "https://www.unicode.org/Public/16.0.0/ucd/UCD.zip",
