@@ -7,3 +7,7 @@ zig-pkg/
 *.log
 .claude/
 bindings/rust/target/
+
+.claude/
+CLAUDE.md
+TODO.md
