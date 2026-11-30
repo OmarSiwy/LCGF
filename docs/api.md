@@ -3874,12 +3874,14 @@ Fields: `key`, `w`, `h`, `ascent`, `generation`
 ### `Stack` (struct)
 Shapers by font index, and scratch for one paragraph.
 
-Fields: `shapers`, `cache`, `extents`, `font_ids`, `font_generations`, `run`, `g`, `l`, `bidi`, `direction`, `paragraphs`, `default_paragraph`, `normalization`, `fallback`, `rich`, `paint_colors`, `span_px`, `px`, `text`, `normalized`, `ellipsis_glyph`, `ellipsis_font`, `ellipsis_px`, `overflow`
+Fields: `shapers`, `cache`, `extents`, `font_ids`, `font_generations`, `run`, `g`, `l`, `bidi`, `direction`, `paragraphs`, `default_paragraph`, `normalization`, `fallback`, `rich`, `styled_tx`, `paint_colors`, `span_px`, `px`, `text`, `normalized`, `ellipsis_glyph`, `ellipsis_font`, `ellipsis_px`, `overflow`
 
 - `fn style(st: *Stack, tx: *const Texts, s: protocol.Styled, rows: StyledRows) error{NoSpace}!void`: Points the stack at the styled runs `s` (the description `MonoParagraphs` measures, as `spec.paragraph` and `spec.spans` lower to): each listed row's paragraph, and for a run with spans a rich row whose first span is the run's own style.
+- `fn richOf(st: *const Stack, tx: *const Texts, k: usize) ?Rich`: The spans of row `k` of `tx`; null for a plain row or another table's.
 - `fn decorate(st: *Stack, tx: *const Texts, strings: *const Strings, s: protocol.Styled, d: *DrawList, rects: []Rect) void`: After `paint.emit`: the decorations of `s`'s decorated runs as solid quads right after each run's text (`protocol.insertAfter`), each run laid out again as drawn (`paragraph`) and decorated by `text_decorations.quads` with its face's metrics.
 - `fn serves(st: *const Stack, tx: *const Texts, k: usize) bool`: Whether this stack measures row `k`.
 - `fn layoutAt(st: *Stack, tx: *const Texts, strings: *const Strings, k: usize, width: f32) error{NoSpace}!void`: Lays row `k` of `tx` out into the scratch (`g`, `l`), start aligned, broken at `width`: shaped with its font at its size, then `lines.breakLines`, `lines.place` and, with `bidi`, `lines.reorder`.
+- `fn options(st: *const Stack, tx: *const Texts, k: usize) Paragraph`: The paragraph options of row `k` of `tx`: its own when styled, else the default.
 - `fn paragraph(st: *Stack, tx: *const Texts, strings: *const Strings, k: usize) error{NoSpace}!void`: Row `k` laid out as `wrap` left it: broken at `avail` when it wraps, else not at all.
 - `fn sourceOffset(st: *const Stack, display: u32) u32`: Maps a current layout/query byte offset back to the original text after collapse.
 - `fn pxAt(st: *const Stack, glyph: usize) f32`: Actual pixel size for a glyph's font/atlas lookup, independent of metric-span identity.
