@@ -15,7 +15,7 @@ for _ in $(seq 100); do [ -s "$dir/display" ] && break; sleep 0.1; done
 # lcgf_app's tests in an X window: an application's image, the bundled font, an idle second,
 # and the GPU window on lavapipe (golden_build: the binaries load the golden shell's Mesa).
 LCGF_X11_TEST_DISPLAY=":$(cat "$dir/display")" XAUTHORITY=/dev/null golden_build app-test --summary all
-DISPLAY=":$(cat "$dir/display")" XAUTHORITY=/dev/null WAYLAND_DISPLAY= LCGF_APP_SECONDS=1 zig-out/bin/app-example
+DISPLAY=":$(cat "$dir/display")" XAUTHORITY=/dev/null WAYLAND_DISPLAY= LCGF_APP_SECONDS=1 LCGF_RENDER=gpu zig-out/bin/app-example
 # examples/surface on the GPU (lavapipe here): it fails when no ring was drawn.
 DISPLAY=":$(cat "$dir/display")" XAUTHORITY=/dev/null LCGF_APP_SECONDS=1 zig-out/bin/surface-example
 # ... and in the software window, which it runs in too: no `draw`, a message in its place.

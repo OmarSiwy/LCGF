@@ -192,6 +192,7 @@ pub fn runApp(comptime App: type, app: *App, want: gpu_loop.Want, clock: anytype
     defer w.close();
     S.gw.open(.{ .w = &w, .display = want.display }, want.room) catch return false;
     defer S.gw.close();
+    if (!want.cpu and S.gw.p.x.setup.device.isCpu()) return false;
     want.ctx.trackDamageWhole();
     const run: Loop.Run = .{
         .ctx = want.ctx,

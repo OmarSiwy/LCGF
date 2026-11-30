@@ -87,6 +87,10 @@ Vulkan build (the default) tries these in order and falls through when one canno
 3. An X11 window drawn with Vulkan, when `DISPLAY` is set.
 4. The software window, on Wayland or X11.
 
+A Vulkan device that is a CPU (lavapipe, when the GPU's driver is missing or does not load) is
+passed over in 2 and 3: LCGF's software window draws a UI in a fraction of its time. An
+application with a `draw` takes it, and `LCGF_RENDER=gpu` takes it for any application.
+
 Windows tries Direct3D 12 in a Win32 window, then software. macOS opens an AppKit window drawn
 with Metal.
 

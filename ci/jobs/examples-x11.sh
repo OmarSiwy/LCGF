@@ -16,7 +16,7 @@ display=":$(cat "$dir/display")"
 for project in $(grep -l 'lcgf.addApp' examples/*/build.zig); do
     name=$(basename "$(dirname "$project")")
     (cd "examples/$name" && golden_build install --pkg-dir "$repo/zig-pkg" -p "$dir/$name")
-    for render in "" sw; do
+    for render in gpu sw; do
         echo "-- $name LCGF_RENDER=$render"
         DISPLAY="$display" XAUTHORITY=/dev/null WAYLAND_DISPLAY= LCGF_APP_SECONDS=1 LCGF_RENDER=$render "$dir/$name/bin/$name"
     done

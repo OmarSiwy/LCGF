@@ -177,6 +177,9 @@ pub const Want = struct {
     /// Where the platform has them (Wayland): the compositor's socket and its directory.
     wayland: []const u8 = "",
     runtime_dir: []const u8 = "/tmp",
+    /// Take a Vulkan device that is a CPU (lavapipe, llvmpipe) when it is the only one. Else
+    /// `runApp` answers false: LCGF's own software window draws a UI in a fraction of its time.
+    cpu: bool = false,
     ctx: *context.Context,
     tw: *text.Window,
     /// Rows for the frame's glyph quads in the bundled font.

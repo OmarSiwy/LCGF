@@ -293,6 +293,7 @@ pub fn runApp(comptime App: type, app: *App, want: gpu_loop.Want, clock: anytype
     defer S.shell.deinit();
     S.gw.open(.{ .w = &S.shell }, want.room) catch return false;
     defer S.gw.close();
+    if (!want.cpu and S.gw.p.g.device.isCpu()) return false;
     want.ctx.trackDamageWhole();
     const run: Loop.Run = .{
         .ctx = want.ctx,
@@ -549,6 +550,7 @@ test "wayland gpu: runApp opens a toplevel on the compositor and draws a surface
         .room = .{ .gpu_bytes = 8 << 20, .staging_bytes = 1 << 20 },
         .wayland = name,
         .runtime_dir = dir,
+        .cpu = true, // lavapipe, in CI
         .ctx = &ctx,
         .tw = &tw,
         .quads = &Fixture.quads,

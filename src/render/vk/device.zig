@@ -213,6 +213,11 @@ pub const Device = struct {
     /// Null for a device created without a surface.
     swapchain: ?SwapchainFns,
 
+    /// The device is the CPU (lavapipe, llvmpipe): it draws, in software.
+    pub fn isCpu(d: *const Device) bool {
+        return d.props.deviceType == c.VK_PHYSICAL_DEVICE_TYPE_CPU;
+    }
+
     /// One queue from `p.family`; VK_KHR_swapchain when `presents`.
     pub fn init(instance: *const loader.Instance, p: Pick, presents: bool) Error!Device {
         const swapchain_ext = [_][*:0]const u8{"VK_KHR_swapchain"};

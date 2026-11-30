@@ -8,7 +8,8 @@
 //!   - A Vulkan build (the default), unless `LCGF_RENDER` is `sw`, opens a native Wayland
 //!     window with Vulkan when `WAYLAND_DISPLAY` is set and not empty, then X11 with Vulkan
 //!     when `DISPLAY` is. Each falls through to the next when it cannot open (no compositor
-//!     or X server there, no dma-buf the compositor takes, no Vulkan device), and the last to
+//!     or X server there, no dma-buf the compositor takes, no Vulkan device, or only a CPU one
+//!     (lavapipe) and the App has no `draw` and `LCGF_RENDER` is not `gpu`), and the last to
 //!     the software path below. With `LCGF_RENDER=sw`, or neither set, it takes the software
 //!     path at once.
 //!   - The software path (and every `-Drender=sw` build) opens Wayland when `WAYLAND_DISPLAY`
@@ -481,6 +482,8 @@ fn runGpu(
         .auth = env.auth,
         .wayland = env.wayland,
         .runtime_dir = env.runtime_dir,
+        // `draw` needs a device, whatever it is.
+        .cpu = @hasDecl(App, "draw") or std.mem.eql(u8, env.render, "gpu"),
         .ctx = ctx,
         .tw = tw,
         .quads = &B.glyphs,

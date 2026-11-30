@@ -2,8 +2,13 @@
 
 ## Unreleased
 
+### New
+
+- `LCGF_RENDER=gpu` draws on the Vulkan device there is, a CPU one too.
+
 ### Changed
 
+- A Vulkan build whose only device is a CPU (lavapipe, when the GPU's driver is missing or does not load) opens the software window, unless the App has a `draw` or `LCGF_RENDER` is `gpu`. A 1920 x 1080 pan of Schemify's canvas took 11.2 s of CPU in lavapipe (28 frames a second) and 0.6 s in the software window.
 - The GPU loop waits for the display before it reads the input, where the platform can (`P.ready`, Wayland): a frame was built from input read before the wait, a refresh old when it was drawn. From input read to frame committed: 15.8 ms to 1.2 ms at 60 Hz.
 
 ### Fixed
