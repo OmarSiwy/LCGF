@@ -1,5 +1,5 @@
 //! The scenes of bench/scenes/ on Iced 0.14 (https://github.com/iced-rs/iced), for the comparison of
-//! docs/perf/vs.md. Iced is Elm-style: each frame the view is rebuilt from the state. A frame here is
+//! bench/vs/. Iced is Elm-style: each frame the view is rebuilt from the state. A frame here is
 //! what iced_winit does per redraw, without the window: `view`, `UserInterface::build` (diff against
 //! the widget tree cache and layout), `update` with that frame's events, and `draw` into the
 //! tiny-skia renderer, which records layers of primitives (quads, text) and rasterises only on

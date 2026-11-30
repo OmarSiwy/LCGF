@@ -1,7 +1,7 @@
-//! The custom-node timing of docs/research/custom-webgpu/ (probe_guest.zig, the wgpu-native
+//! The custom-node timing of bench/custom-draw/ (probe_guest.zig, the wgpu-native
 //! guest), repeated with the same application drawing written against lcgf_render.gpu. Same
 //! scene, same 56 × 56 node sampled by the native UI pass, same 2,000 serialized frames and the
-//! same output line, so docs/research/custom-webgpu/measure.py can time both.
+//! same output line, so bench/custom-draw/measure.py can time both.
 //!
 //! The difference is where the node is drawn. The guest had its own WebGPU device on the shared
 //! VkDevice, its own command encoder, a hand-off transition and a second submission per redraw.

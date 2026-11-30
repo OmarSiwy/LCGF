@@ -1,4 +1,4 @@
-//! Branch-census probe for src/draw/paths.zig (docs/CHECKS.md section 2): one exported function
+//! Branch-census probe for src/draw/paths.zig: one exported function
 //! per pass, built into `zig build census-src-obj` through src/census_probes.zig. Not exported
 //! from src/lcgf.zig.
 const lcgf = @import("lcgf");

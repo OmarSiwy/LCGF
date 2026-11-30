@@ -9,14 +9,14 @@
 //!   resolve(axis)      SIMD     per level: coefs.coefs and coefs.resolveK fused
 //!
 //! Children of one level are independent, so the loads of a vector overlap instead of waiting
-//! on the parent chain (docs/CHECKS.md: resolve is latency-bound at about 9 ns per node).
+//! on the parent chain (resolve is latency-bound at about 9 ns per node).
 //! Within a level, ranks keep depth-first order, so the children of one parent are adjacent and
 //! `used` sums them in the order resolveK does.
 //!
 //! Place stays depth-first (coefs.placeRows, coefs.placeK): its cursor is a running sum over
 //! siblings, and a level-order place (cursors in one forward sweep, then positions per level)
 //! measured 25 us against placeK's 17 us on the benchmark's shape. Numbers:
-//! docs/perf/layout-latency/micro4.zig and README.md.
+//! docs/perf/layout-latency/ in git history at 5b855b23.
 
 const std = @import("std");
 const simd = @import("../core/simd.zig");

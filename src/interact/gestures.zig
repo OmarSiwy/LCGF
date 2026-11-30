@@ -79,7 +79,7 @@ pub fn route(t: *const Tree, sc: *const Scrollables, in: *const Input, line: f32
         const found = node != none;
         out.node[a] = node;
         // Select the address, then load: a select (or a multiply) on the loaded id became a
-        // branch around the load (docs/CHECKS.md, as in `Interaction.step`).
+        // branch around the load (as in `Interaction.step`).
         const id_at = [2]*const u32{ &zero_id, &c.id[@min(node, t.cap - 1)] };
         out.id[a] = id_at[@intFromBool(found)].*;
         out.delta[a] = (in.wheel[a] * line + in.scroll[a]) * simd.b2f(found);
@@ -415,7 +415,7 @@ fn accepting(t: *const Tree, tg: *const Targets, p: [2]f32, kind: u32, lo: u32, 
 }
 
 /// The id of row `node`, or 0 for `none`. Selects the address, then loads: a select on the
-/// loaded id became a branch (docs/CHECKS.md).
+/// loaded id became a branch.
 fn idOf(t: *const Tree, node: u32) u32 {
     const id_at = [2]*const u32{ &zero_id, &t.c.id[@min(node, t.cap - 1)] };
     return id_at[@intFromBool(node != none)].*;

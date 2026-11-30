@@ -1,5 +1,5 @@
 //! The scenes of bench/scenes/ on egui (https://github.com/emilk/egui), for the comparison of
-//! docs/perf/vs.md. A frame is `Context::run_ui` (input, widgets, layout, shapes) plus
+//! bench/vs/. A frame is `Context::run_ui` (input, widgets, layout, shapes) plus
 //! `Context::tessellate` (shapes to triangle meshes, text included as glyph quads), which is what
 //! egui hands a renderer. That matches bench/micro's `frame` (build, layout, paint into a draw
 //! list); neither rasterises. No window and no eframe: egui alone, with its default fonts at 14 and

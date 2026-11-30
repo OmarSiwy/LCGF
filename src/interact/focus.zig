@@ -276,7 +276,7 @@ pub fn seek(t: *const Tree, col: []const u8, mask: u8, lo: u32, hi: u32, cur: u3
 }
 
 /// `c ? a : b` as a cmov, as `pick` in interaction.zig (Zig 0.18 re-branches mask selects on
-/// loaded operands; docs/CHECKS.md).
+/// loaded operands).
 inline fn pick(comptime T: type, c: bool, a: T, b: T) T {
     return if (c) blk: {
         @branchHint(.unpredictable);

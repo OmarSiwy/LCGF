@@ -1,6 +1,6 @@
 # shell: bench
 # all: no
-# Cache-miss profile per pass (docs/perf/cache.md): hardware counters per pass from
+# Cache-miss profile per pass: hardware counters per pass from
 # `bench --counters`, and perf stat over the whole run as a cross-check. Needs
 # kernel.perf_event_paranoid <= 2 and a core with these events (pinned to CPU 2: a P-core on
 # hybrid Intel parts). Prints numbers; gates nothing.

@@ -7,7 +7,7 @@
 //
 // Rows come from two instance-step buffers, `pos` (sint32x4) and `look` (uint32x4), a third
 // that holds each row's own index (uint32), so overrides find the row without
-// @builtin(instance_index) (docs/guide/gpu.md: GL ES emulates the first instance by offsetting
+// @builtin(instance_index) (GL ES emulates the first instance by offsetting
 // the buffers), and a fourth of colours (uint32; zeros for a batch without). Polygon vertices
 // are read by `vert`, which canvas.zig `shader` appends: from a storage buffer, or on GL ES 3.0
 // (no storage buffers in the fragment stage) from an r32uint texture of two texels a vertex.

@@ -1,4 +1,4 @@
-// The scenes of bench/scenes/ on Qt Quick 6 (QML), for the comparison of docs/perf/vs.md.
+// The scenes of bench/scenes/ on Qt Quick 6 (QML), for the comparison of bench/vs/.
 // Qt Quick is retained, with property bindings and a scene graph: each scene's QML is created once,
 // a frame sets that frame's changes (a mouse move, the ListView's contentY, the bar widths, the
 // window size) and QQuickWindow::grabWindow, which polishes (layouts), syncs the scene graph and

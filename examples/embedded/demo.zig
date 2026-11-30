@@ -1,5 +1,5 @@
 //! The embedded profile's demo: a label and a button on a 320 x 240 panel, the smallest UI the
-//! footprint gate measures (docs/GATES.md, "Embedded footprint": within LVGL's documented minimum
+//! footprint gate measures (within LVGL's documented minimum
 //! flash class, 64 kB; LVGL 9.5 "Requirements").
 //!
 //! Built freestanding for a Cortex-M7 and an RV32IMAC (`zig build embedded`) without the

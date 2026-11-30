@@ -9,7 +9,7 @@
 //! On a real board, replace `Sim` with a board whose `read` polls the touch controller and the
 //! encoder, whose `flush` writes the area to the panel, and whose `idle` executes `wfi`; and call
 //! `clock.inc` from a timer interrupt. This file is the root of its own module over `lcgf`
-//! (docs/ARCHITECTURE.md, adapters), so it is not exported from src/lcgf.zig.
+//!, so it is not exported from src/lcgf.zig.
 
 const std = @import("std");
 const builtin = @import("builtin");

@@ -3,7 +3,7 @@
 //! raw API is a field read away (`pass.cmd`, `buffer.handle`). Nothing is pooled, counted,
 //! tracked or validated at run time in release builds; there is no handle table and no dispatch.
 //!
-//! Who owns what (docs/guide/gpu.md):
+//! Who owns what:
 //!   You:      the device, the command buffer, every object below, and the `Arena` they live in.
 //!   Nothing:  the projection keeps no state between calls.
 //!
@@ -1088,7 +1088,7 @@ test "gpu: a compute pass writes a storage buffer the host reads" {
     try lcgf.gpu_check.compute(@This(), shaders, .wrap(&h.device), &k);
 }
 
-test "gpu: the gpu guide's picture (docs/guide/gpu.zig), offscreen and read back" {
+test "gpu: the gpu guide's picture, offscreen and read back" {
     const guide = @import("guide_gpu");
     var h: host.Host = undefined;
     try h.init();

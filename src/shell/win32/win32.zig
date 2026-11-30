@@ -5,7 +5,7 @@
 //!
 //! Outside the tiers (it calls user32, gdi32 and kernel32), so it is a module of its own over
 //! `lcgf` (`zig build win32`, `zig build win32-build`), never imported by the core. The OS
-//! declarations are written by hand (docs/DEPENDENCIES.md: small APIs need no header
+//! declarations are written by hand (small APIs need no header
 //! translation), with the types of the Win32 API documentation. Everything that does not call
 //! the OS, the reading of each message, is translate.zig, tested on every host.
 //!

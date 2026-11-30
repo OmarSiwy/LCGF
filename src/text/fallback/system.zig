@@ -1,8 +1,8 @@
 //! System font discovery: which installed font file has a character. Feeds the fallback
 //! chain (fallback.zig): the caller loads each file found, parses the face, and lists it.
 //!
-//! Outside the tiers: it calls the platform's font API (DirectWrite, Core Text, fontconfig;
-//! docs/DEPENDENCIES.md), so it is its own module over `lcgf` (`zig build fallback-system`),
+//! Outside the tiers: it calls the platform's font API (DirectWrite, Core Text,
+//! fontconfig), so it is its own module over `lcgf` (`zig build fallback-system`),
 //! never imported by the core and not exported from src/lcgf.zig, like the HarfBuzz adapter.
 //! Every back end has the same three calls: `init`, `deinit`, and
 //! `find(cp, path_buffer) !?Found`.

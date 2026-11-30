@@ -73,7 +73,7 @@ pub const Extra = extern struct {
 /// together and layout reads none, so they are one cold row instead of six hot columns.
 /// 32 bytes with `params` first, so rows and `params` are 16-byte aligned. The border width is
 /// in the tree's `Extras` rows (`Tree.border`): finalize and `draw.inherit.clip` read it alone
-/// (docs/perf/columns.md). `extern` for a fixed layout; hence `[4]f32`, not a vector.
+///. `extern` for a fixed layout; hence `[4]f32`, not a vector.
 pub const Look = extern struct {
     params: [4]f32,
     fill: u32,
@@ -88,7 +88,7 @@ pub const Look = extern struct {
 /// change between nodes builds it once (`from`, also at comptime) and pushes it with
 /// `Tree.pushRow`, so the per-node work is the copy alone. Field names are the column names;
 /// `[2]f32` fields go to the two axis columns. The fields from `own` on are the node's
-/// `Extras` row, written only when `own` is 1 (docs/perf/port-perf.md).
+/// `Extras` row, written only when `own` is 1.
 pub const Template = struct {
     min: [2]f32,
     max: [2]f32,
@@ -171,7 +171,7 @@ pub const Template = struct {
         const d: Style = .{};
         const zero: V4 = @splat(0);
         // Off-default tests folded into one 4-lane mask, then one reduce: a 6-lane compare of
-        // the transform lowered to a lane-by-lane extract (docs/perf/port-perf.md).
+        // the transform lowered to a lane-by-lane extract.
         const t = s.transform;
         const lanes = (@as(V4, s.uv) != @as(V4, d.uv)) | (corners >= zero) |
             (V4{ t[0], t[1], t[2], t[3] } != V4{ d.transform[0], d.transform[1], d.transform[2], d.transform[3] }) |
@@ -445,7 +445,7 @@ pub fn TreeOf(comptime Index: type, comptime storage: Storage) type {
             };
         }
 
-        /// Side table of the paint extras a few nodes set (docs/perf/port-perf.md): one row per
+        /// Side table of the paint extras a few nodes set: one row per
         /// node with a non-default `border`, `uv`, `radii`, `opacity` or `transform`, or with
         /// `clip`, appended by `push` in node order. Row 0 holds the defaults every other node
         /// reads through `Columns.extra`. `node` is a column (reuse ranks it); the rest is one
@@ -478,7 +478,7 @@ pub fn TreeOf(comptime Index: type, comptime storage: Storage) type {
 
         /// `init`, except the `scratch` columns are `other`'s, not carved: two trees that are
         /// never laid out at the same time (the runtime front end's two generations) share them.
-        /// Saves 48 bytes per node of capacity (docs/perf/bytes.md). Slice storage only.
+        /// Saves 48 bytes per node of capacity. Slice storage only.
         pub fn initSharing(carver: *mem.Carver, cap: u32, other: *const Self) Self {
             comptime std.debug.assert(storage == .slice);
             std.debug.assert(cap > 0 and cap <= std.math.maxInt(Index) and cap == other.cap);
@@ -706,7 +706,7 @@ pub fn TreeOf(comptime Index: type, comptime storage: Storage) type {
             // One branch, taken by the few nodes with extras (well predicted). Writing every
             // node's extras to a spare row instead, with no branch, measured 156 against
             // 149 us of rows build: `push` (noalias style) computes them only in here
-            // (docs/perf/port-perf.md).
+            //.
             if (!own) return i;
             t.x.node[r] = i;
             const x = &t.x.row[r];

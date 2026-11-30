@@ -1,8 +1,8 @@
-//! Per-pass timers for the inspector (docs/CHECKS.md, "Benchmark": the per-pass means). The core
+//! Per-pass timers for the inspector (the per-pass means). The core
 //! has no clock and no hook between its passes, so timing is the host's job: it copies the body
 //! of `Frame.end` (whose comment invites exactly that) with a lap between the passes. `end` below
 //! is that copy. It reads the clock through the host's `std.Io`, which is why src/devtools/ is
-//! a module of its own over `lcgf` (docs/ARCHITECTURE.md, adapters); `Timings` itself is plain
+//! a module of its own over `lcgf`; `Timings` itself is plain
 //! data the inspector shows.
 //!
 //! `end` mirrors `Frame.end` (src/runtime/frame.zig) call for call. When `Frame.end` changes,

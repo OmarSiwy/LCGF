@@ -1,5 +1,5 @@
 //! The AccessKit bridge: hands the semantic tree (`a11y.Export`, src/a11y/tree.zig) to the
-//! platform through AccessKit's C interface. An adapter outside the tiers (docs/ARCHITECTURE.md):
+//! platform through AccessKit's C interface. An adapter outside the tiers:
 //! built as its own module over `lcgf` (`zig build accesskit`), never imported by the core.
 //!
 //! The host runs the tier-0 passes (`names`, `states`, `flatten`) after each frame, then calls

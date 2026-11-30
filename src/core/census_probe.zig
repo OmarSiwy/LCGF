@@ -1,4 +1,4 @@
-//! Branch-census probe for the core's per-node writes (lane optimise; docs/CHECKS.md section 2),
+//! Branch-census probe for the core's per-node writes (lane optimise),
 //! imported by src/census_probes.zig. Not exported from src/lcgf.zig.
 const lcgf = @import("lcgf");
 const Tree = lcgf.tree.Tree;

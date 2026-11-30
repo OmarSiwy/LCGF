@@ -169,7 +169,7 @@ pub const Context = struct {
     /// Where each reusable subtree was built and from which signal versions (`Frame.reuse`).
     memos: Memos,
     /// Level-order index of the tree, rebuilt by `Frame.end` when no subtree is kept, so resolve
-    /// sweeps level by level (docs/perf/port-perf.md).
+    /// sweeps level by level.
     levels: Levels,
     /// What changed since the last frame, with `limits.damage` (no rows without).
     damage: Damage,
@@ -512,10 +512,10 @@ test "requiredBytes: the sum of every column, so it grows with each limit" {
     try testing.expectEqual(base + 64, Context.requiredBytes(more));
 }
 
-test "requiredBytes: 1005 bytes per node of capacity (docs/perf/bytes.md)" {
+test "requiredBytes: 1005 bytes per node of capacity" {
     // Two tree generations of 276 bytes a row and a 112-byte extras row each, less the 48
     // bytes of layout scratch they share, plus 170 bytes of draw list, 16 of level-order
-    // index (docs/perf/port-perf.md) and 11 of focus scopes, including the previous kind byte.
+    // index and 11 of focus scopes, including the previous kind byte.
     // A change here is a change to the recorded footprint.
     var a = example_limits;
     a.nodes = 4096;

@@ -11,7 +11,7 @@ pub fn build(b: *std.Build) void {
     options.addOption(?u32, "lanes", b.option(u32, "lanes", "SIMD lanes per vector (default: the target's)"));
 
     options.addOption(bool, "fixed_point", b.option(bool, "fixed-point", "Embedded panel coordinates in signed Q12.4") orelse false);
-    // The edit loop (docs/CHECKS.md, "The edit loop"): `-Dtest-filter` runs the tests whose name
+    // The edit loop: `-Dtest-filter` runs the tests whose name
     // contains the string. It does not belong in a CI job: the gates run every test.
     const test_filter = b.option([]const u8, "test-filter", "Run only the tests whose name contains this (zig build test-widgets -Dtest-filter=button)");
     const user_filters: []const []const u8 = if (test_filter) |f| b.dupeStrings(&.{f}) else &.{};
@@ -326,7 +326,7 @@ pub fn build(b: *std.Build) void {
     const lcgf_small = lcgfFor(b, target, .ReleaseSmall, options, ucd_tables);
     const small_src_ui = b.createModule(.{ .root_source_file = b.path("bench/micro/src_ui.zig"), .imports = &.{.{ .name = "lcgf", .module = lcgf_small }} });
     const small_src_scenes = b.createModule(.{ .root_source_file = src_scenes_root, .imports = &.{.{ .name = "ui", .module = small_src_ui }} });
-    // The reference row of docs/perf/vs.md: bench/vs/lcgf/, harness.h's driver over LCGF's
+    // The reference row of the framework comparison: bench/vs/lcgf/, harness.h's driver over LCGF's
     // frame, fast and small (bench/vs/measure.py).
     const vs_lcgf = b.step("vs-lcgf", "Build the LCGF row of the comparison (bench/vs/lcgf/)");
     vs_lcgf.dependOn(&b.addInstallArtifact(size_tool, .{}).step);
@@ -361,7 +361,7 @@ pub fn build(b: *std.Build) void {
     const size_tests = b.addTest(.{ .root_module = size_tool.root_module, .filters = user_filters });
     test_step.dependOn(&b.addRunArtifact(size_tests).step);
 
-    // Competitor harnesses (bench/vs/, docs/perf/vs.md, ci/jobs/vs-*.sh): `zig build vs-NAME`
+    // Competitor harnesses (bench/vs/, ci/jobs/vs-*.sh): `zig build vs-NAME`
     // installs zig-out/bin/vs-NAME (ReleaseFast, timed), vs-NAME-small (ReleaseSmall, sized) and
     // the size tool. Each framework is a lazy dependency, fetched only when its own step (or the
     // resize adapters) is in the run (lazyFor).
@@ -610,8 +610,8 @@ pub fn build(b: *std.Build) void {
         vk_h.defineCMacro("VK_NO_PROTOTYPES", null);
         const vk_c = vk_h.createModule();
         const vk_shaders = addGpuShaders(b, .vk, .{ .prebuilt = b.path("src/render/shaders/gen") }, repo_gpu_shaders(b));
-        // The gpu guide's example (docs/guide/gpu.zig), run on the device by a vk test.
-        vk_tests.root_module.addAnonymousImport("guide_gpu", .{ .root_source_file = b.path("docs/guide/gpu.zig") });
+        // The gpu page's example (docs/examples/gpu.zig), run on the device by a vk test.
+        vk_tests.root_module.addAnonymousImport("guide_gpu", .{ .root_source_file = b.path("docs/examples/gpu.zig") });
         for ([_]*std.Build.Module{ vk_tests.root_module, vk_play.root_module, vk_probe.root_module }) |m| {
             m.addImport("vk_c", vk_c);
             // The repository's lcgf_render.gpu shaders (src/render/gpu/*.wgsl), translated.
@@ -624,7 +624,7 @@ pub fn build(b: *std.Build) void {
             for ([_][]const u8{ "rects", "clip", "text", "custom" }) |n|
                 m.addAnonymousImport(b.fmt("golden_{s}", .{n}), .{ .root_source_file = b.path(b.fmt("src/render/conformance/{s}.png", .{n})) });
         }
-        // The custom-node timing of docs/research/custom-webgpu/, through lcgf_render.gpu: a
+        // The custom-node timing (bench/custom-draw/), through lcgf_render.gpu: a
         // matched pair, the same scene with and without the application's drawing compiled in.
         // It replaced the wgpu-native guest experiment (probe_guest.zig, retired; see the report).
         const probe_shaders = addGpuShaders(b, .vk, .naga, &.{.{ .name = "node", .path = b.path("src/render/vk/probe_projection.wgsl") }});
@@ -1040,18 +1040,19 @@ pub fn build(b: *std.Build) void {
     const wayland_example = lcgfExe(b, "wayland-example", "src/shell/wayland/main.zig", here);
     installStep(b, "wayland-example", "Build zig-out/bin/wayland-example (the example in a Wayland window)", wayland_example);
 
-    // docs/: the API index, generated from the files src/lcgf.zig exports (docs/api/apiindex.py,
-    // zig-out/docs/API.md; ci/run.sh docs). It reads src/ itself, so it runs every time.
+    // docs/: the API index, generated from the files src/lcgf.zig exports (ci/apiindex.py,
+    // zig-out/docs/API.md, committed as docs/api.md; ci/run.sh docs). It reads src/ itself,
+    // so it runs every time.
     const api_index = b.addSystemCommand(&.{"python3"});
-    api_index.addFileArg(b.path("docs/api/apiindex.py"));
+    api_index.addFileArg(b.path("ci/apiindex.py"));
     api_index.addFileArg(b.path("src/lcgf.zig"));
     api_index.has_side_effects = true;
-    const docs_step = b.step("docs", "Generate zig-out/docs/API.md and test the guides' examples");
+    const docs_step = b.step("docs", "Generate zig-out/docs/API.md and test the docs examples");
     docs_step.dependOn(&b.addInstallFile(api_index.addOutputFileArg("API.md"), "docs/API.md").step);
-    // The guides (docs/guide/*.md): their examples run as tests, and every zig block they show
-    // must be a piece of those examples (docs/guide/snippets.py).
-    const guide_tests = lcgfTest(b, "docs/guide/guides.zig", here);
-    // docs/guide/backends.zig draws through the selector: its own lcgf_render, with sw, so the
+    // The docs pages (docs/*.md): their examples (docs/examples/*.zig) run as tests, and every zig
+    // block a page shows must be a piece of those examples (ci/snippets.py).
+    const guide_tests = lcgfTest(b, "docs/examples/guides.zig", here);
+    // docs/examples/backends.zig draws through the selector: its own lcgf_render, with sw, so the
     // example runs without a GPU whatever -Drender says.
     const guide_render_options = b.addOptions();
     guide_render_options.addOption(Render, "render", .sw);
@@ -1060,15 +1061,16 @@ pub fn build(b: *std.Build) void {
     guide_tests.root_module.addImport("lcgf_render", guide_render);
     docs_step.dependOn(&b.addRunArtifact(guide_tests).step);
     const snippets = b.addSystemCommand(&.{"python3"});
-    snippets.addFileArg(b.path("docs/guide/snippets.py"));
-    snippets.addDirectoryArg(b.path("docs/guide"));
+    snippets.addFileArg(b.path("ci/snippets.py"));
+    snippets.addDirectoryArg(b.path("docs"));
+    snippets.addDirectoryArg(b.path("docs/examples"));
     snippets.has_side_effects = true;
     docs_step.dependOn(&snippets.step);
-    // The compile-error catalogue (docs/guide/errors.md): each case in docs/guide/errors/ must
+    // The compile-error catalogue (docs/errors.md): each case in docs/examples/errors/ must
     // fail with the message on its `//! expect: ` first line, as in ct-compile-fail above.
     {
         const io = b.graph.io;
-        const sub = "docs/guide/errors";
+        const sub = "docs/examples/errors";
         var dir = b.root.root_dir.handle.openDir(io, b.pathJoin(&.{ b.root.sub_path, sub }), .{ .iterate = true }) catch @panic("cannot open " ++ sub);
         defer dir.close(io);
         b.dependOnDirectoryContents(b.path(sub));
@@ -1175,14 +1177,14 @@ pub fn build(b: *std.Build) void {
     installStep(b, "app-win32-test-build", "Compile lcgf_app's Direct3D 12 window tests for -Dtarget (x86_64-windows) without running them", app_win32_tests);
     if (target.result.os.tag == .linux) test_step.dependOn(&app_tests.step);
 
-    // Two compile-error cases of docs/guide/errors/ are syntax errors on purpose, which zig fmt
+    // Two compile-error cases of docs/examples/errors/ are syntax errors on purpose, which zig fmt
     // cannot parse.
     // bench/vs/capy/main.zig is Zig 0.14 source, built inside a Capy checkout (its build.sh).
     // zig-out holds generated Zig; zig-pkg the fetched packages (fmt walks into it otherwise: 1.4 GB
     // of third-party Zig); .zig-cache the generated tables.
-    const fmt = b.addFmt(.{ .paths = &.{b.path(".")}, .exclude_paths = &.{ b.path("docs/guide/errors/shift_or.zig"), b.path("docs/guide/errors/packed_struct.zig"), b.path("bench/vs/capy/main.zig"), b.path("zig-out"), b.path("zig-pkg"), b.path(".zig-cache") }, .check = true });
+    const fmt = b.addFmt(.{ .paths = &.{b.path(".")}, .exclude_paths = &.{ b.path("docs/examples/errors/shift_or.zig"), b.path("docs/examples/errors/packed_struct.zig"), b.path("bench/vs/capy/main.zig"), b.path("zig-out"), b.path("zig-pkg"), b.path(".zig-cache") }, .check = true });
     b.step("fmt", "Check formatting of every Zig file").dependOn(&fmt.step);
-    // The performance guide's build-time rules (docs/CODE_STANDARD.md): formatting, then no file
+    // The performance rules checked at build time: formatting, then no file
     // over the findings recorded for it in ci/perf_tidy_baseline.json.
     const tidy = b.addSystemCommand(&.{ "python3", "ci/perf_tidy_gate.py", "src", "build.zig" });
     tidy.setCwd(b.path("."));

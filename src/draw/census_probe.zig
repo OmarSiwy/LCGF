@@ -1,4 +1,4 @@
-//! Branch-census probe for the draw passes in src/draw (docs/CHECKS.md section 2): one exported
+//! Branch-census probe for the draw passes in src/draw: one exported
 //! function per pass, built into `zig build census-src-obj` through src/census_probes.zig. Not
 //! exported from src/lcgf.zig. `p_paint` predates this file and stays in src/layout/census_probe.zig.
 const lcgf = @import("lcgf");

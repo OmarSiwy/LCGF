@@ -1,7 +1,7 @@
 //! The render conformance scene's custom draw (`custom.png`), written once against
 //! `lcgf_render.gpu` and compiled for every back end that has a projection. It replaces the
 //! per-back-end copies that each spoke their own API. It is application code, the kind
-//! docs/guide/gpu.md shows: a pipeline, a uniform buffer, a bind group, and per frame one
+//! docs/examples/gpu.zig shows: a pipeline, a uniform buffer, a bind group, and per frame one
 //! write in the upload phase and one draw in the UI's pass.
 //!
 //!     const Gradient = lcgf.gpu_gradient.Gradient(render.gpu, @import("gpu_shaders").gradient);

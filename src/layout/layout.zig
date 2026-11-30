@@ -163,7 +163,7 @@ inline fn fitOf(t: anytype, fx: anytype, axis: Axis, first: u32, last: u32, comp
         if (flexed) contrib += fx.margin(a, i) * flow[i];
         // fit_[p] is the loop-carried value (every sibling folds into it): sum and max side by
         // side, then a select by the stacking direction, rather than max, sub, mul, add in a row.
-        // `<` and a select is one maxss; @max would add a NaN fix-up (docs/perf/chains.md).
+        // `<` and a select is one maxss; @max would add a NaN fix-up.
         const fp = fit_[p];
         const sum = fp + contrib;
         const mx = simd.selF(fp < contrib, contrib, fp);
@@ -594,7 +594,7 @@ inline fn clipRow(t: anytype, k: anytype, i: usize, inherited: Edges) void {
     const r = @as(Edges, screen) * sign;
     // child_clip[i] feeds the next row whose parent is i, so the path from this load to
     // that store is the pass's latency chain: keep it to one max. The clip-or-not select
-    // is on the other operand, off the chain (docs/perf/chains.md).
+    // is on the other operand, off the chain.
     const v = simd.maxF(r, inherited);
     // Children are clipped to the area inside the border. In the
     // (min, -max) form, insetting all four edges is one add.

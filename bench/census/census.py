@@ -7,7 +7,7 @@
 Disassembles OBJ with objdump and reports, for every function whose name starts
 with the prefix, its conditional jumps. A backward jump is loop control. A short
 forward jump inside a per-row loop is a branch the data can mispredict: the gate
-is that per-row loops contain loop-control jumps only (docs/CHECKS.md section 2).
+is that per-row loops contain loop-control jumps only.
 
 Build the production probes with `zig build census-src-obj -Dcpu=x86_64_v3`
 and pass `zig-out/census_src.o` and `--baseline bench/census/baseline-src.json`.
@@ -16,7 +16,7 @@ and pass `zig-out/census_src.o` and `--baseline bench/census/baseline-src.json`.
 backward jumps or short forward jumps than FILE records, or when the functions
 differ from FILE. Fewer is fine; lower the baseline in the same commit. A new
 jump is accepted only by raising FILE in a commit that explains it (read the
-disassembly, as docs/CHECKS.md does for the four recorded short forward jumps).
+disassembly and say why the jump is there).
 """
 import argparse
 import json

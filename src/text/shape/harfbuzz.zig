@@ -7,7 +7,7 @@
 //! `lcgf` (`zig build harfbuzz`; HarfBuzz 13.2.1 is a lazy build.zig.zon dependency built
 //! from source), never
 //! imported by the core and not exported from src/lcgf.zig. The C API is declared by hand
-//! below (docs/DEPENDENCIES.md: small APIs need no header translation). HarfBuzz allocates
+//! below (small APIs need no header translation). HarfBuzz allocates
 //! internally; the adapter keeps one face, font and buffer and reuses them.
 
 const std = @import("std");

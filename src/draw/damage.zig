@@ -300,7 +300,7 @@ pub const Damage = struct {
             inline for (.{ last, now }) |g| {
                 // Loaded whether or not the row exists (the columns have `cap` rows), so the
                 // select is a blend: a select whose operand is loaded only for it compiles to
-                // branches (docs/CHECKS.md section 2).
+                // branches.
                 const box: V4 = .{ g.vis[0][r], g.vis[1][r], g.vis[2][r], g.vis[3][r] };
                 const in: @Vector(4, bool) = @splat(r < g.len);
                 dm.region.add(@select(f32, in, box, no_box));

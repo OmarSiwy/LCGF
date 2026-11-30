@@ -19,10 +19,10 @@
       system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
-        # One exact Zig development build (docs/DESIGN.md): 0.18.0-dev.1151+8dfb7a7cc, chosen for
+        # One exact Zig development build: 0.18.0-dev.1151+8dfb7a7cc, chosen for
         # its loop auto-vectorizer. Change it on purpose only, and re-run the census and bench.
         zig = zig-overlay.packages.${system}."master-2026-11-14";
-        # The shader translator (docs/DEPENDENCIES.md): naga-cli from crates.io, pinned. Used only
+        # The shader translator: naga-cli from crates.io, pinned. Used only
         # to regenerate the committed translations in src/render/shaders/ (ci/run.sh shaders).
         naga-cli = pkgs.rustPlatform.buildRustPackage rec {
           pname = "naga-cli";
@@ -40,12 +40,12 @@
           packages = [
             zig
             pkgs.python3
-            pkgs.binutils # objdump, for the branch census (docs/CHECKS.md)
+            pkgs.binutils # objdump, for the branch census (bench/census)
           ];
           # One global cache per Zig store path, so the system Zig 0.16 cache is never shared.
           shellHook = ''export ZIG_GLOBAL_CACHE_DIR="''${XDG_CACHE_HOME:-$HOME/.cache}/zig-${builtins.baseNameOf zig}"'';
         };
-        # GPU pixel checks (docs/CHECKS.md section 4, lane tools-golden): wgpu-py on
+        # GPU pixel checks (lane tools-golden): wgpu-py on
         # Mesa's lavapipe, so no GPU or system driver is needed.
         devShells.golden = pkgs.mkShell {
           inputsFrom = [ devShells.default ];
@@ -85,7 +85,7 @@
           packages = [ pkgs.chromium ];
           inherit (devShells.golden) LD_LIBRARY_PATH VK_ICD_FILENAMES;
         };
-        # Hardware counters for the benchmark (lane optimise, docs/perf/cache.md): perf stat
+        # Hardware counters for the benchmark (lane optimise): perf stat
         # over a whole run; `zig build bench -- --counters` counts per pass itself.
         devShells.bench = pkgs.mkShell {
           inputsFrom = [ devShells.default ];
@@ -105,7 +105,7 @@
           inherit (devShells.golden) LD_LIBRARY_PATH VK_ICD_FILENAMES;
           VK_LAYER_PATH = "${pkgs.vulkan-validation-layers}/share/vulkan/explicit_layer.d";
         };
-        # Competitor harnesses in Rust and QML (bench/vs/, docs/perf/vs.md): cargo and rustc for
+        # Competitor harnesses in Rust and QML (bench/vs/): cargo and rustc for
         # egui, Iced and Slint (crates pinned by each Cargo.lock), Qt 6 for Qt Quick. Comparison
         # only, CI only (ci/jobs/vs-*.sh, `# shell: vs`); never used by `zig build`.
         devShells.vs = pkgs.mkShell {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prune a Zig build cache. Zig never collects `o/`, and every edit of src/ leaves one Debug test binary of
-# about 0.5 GB behind (docs/CHECKS.md, "The build cache").
+# about 0.5 GB behind.
 #
 #   ci/gc.sh [--dry-run] [--days N] [--min-mb M] [CACHE_DIR]
 #

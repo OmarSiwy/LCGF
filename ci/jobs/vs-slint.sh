@@ -1,6 +1,6 @@
 # shell: vs
 # all: no
-# Slint on the bench/scenes/ scenes (bench/vs/slint/, docs/perf/vs.md): frame time, resident memory,
+# Slint on the bench/scenes/ scenes (bench/vs/slint/): frame time, resident memory,
 # idle wake-ups and binary size, beside the LCGF benchmark measured the same way. Prints numbers;
 # timings only compare on one machine, so nothing is gated. Built by cargo (crates pinned by
 # bench/vs/slint/Cargo.lock), never by zig build.

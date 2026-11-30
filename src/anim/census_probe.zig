@@ -1,4 +1,4 @@
-//! Branch-census probe for the spring passes (docs/CHECKS.md section 2), imported by
+//! Branch-census probe for the spring passes, imported by
 //! src/census_probes.zig. Not exported from src/lcgf.zig.
 const lcgf = @import("lcgf");
 

@@ -718,7 +718,7 @@ pub fn fitWithOpts(t: *Tree, gs: *Grids, fx: anytype, axis: Axis, comptime opts:
             const gap = gs.g.gap[a][k];
             // An item placed after the tree filled up has no row: it asks for nothing.
             const row = gs.it.node[it];
-            // Select the address, then load (docs/CHECKS.md: a select of a value loaded only
+            // Select the address, then load (a select of a value loaded only
             // for it compiles to a jump): the row's natural size, or a constant zero.
             const zero: f32 = 0;
             const at = [2]*const f32{ &zero, &nat[@min(row, t.cap)] };

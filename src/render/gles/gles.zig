@@ -1,4 +1,4 @@
-//! The OpenGL ES back end, for small Linux devices and older Android (docs/DEPENDENCIES.md).
+//! The OpenGL ES back end, for small Linux devices and older Android.
 //! Outside the tiers and not exported from lcgf.zig: it calls a platform API (EGL and GL ES,
 //! opened at run time), so it is a module of its own over lcgf (`zig build gles`), never
 //! imported by it. The tests run on a real driver (Mesa llvmpipe in `nix develop .#golden`,

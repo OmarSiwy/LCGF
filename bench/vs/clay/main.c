@@ -1,5 +1,5 @@
 // The scenes of bench/scenes/ on Clay (https://github.com/nicbarker/clay), for the comparison of
-// docs/perf/vs.md. Clay is a layout library: a frame here is Clay_BeginLayout, the element
+// bench/vs/. Clay is a layout library: a frame here is Clay_BeginLayout, the element
 // declarations, and Clay_EndLayout, which lays out and emits the render commands. That matches
 // what bench/micro times as `frame` (build, layout, paint into a draw list); neither rasterises.
 // Clay has no widgets, text measuring or animation, so the harness supplies them as a Clay user

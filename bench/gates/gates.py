@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Release gates of docs/GATES.md, checked against bench/gates/recorded.json.
+"""Release gates of bench/gates/README.md, checked against bench/gates/recorded.json.
 
     python3 bench/gates/gates.py frame DIR      frame CPU time against the fastest comparison
     python3 bench/gates/gates.py rss DIR        resident memory against the lightest comparison
@@ -19,7 +19,7 @@ framework. The recorded file says which gates held when it was last measured and
 LCGF missed the others. CI fails when a gate regresses: one that held no longer holds, one that
 did not hold misses by more than TOLERANCE more than it did, or a recorded framework is missing.
 A gate that newly holds is printed so it can be recorded. A gate that does not hold is a finding
-(docs/GATES.md), printed every run; the threshold is never moved to make it hold.
+(bench/gates/README.md), printed every run; the threshold is never moved to make it hold.
 
 Timings mean nothing on a loaded machine: when the 1-minute load average during a measurement was
 above a quarter of the CPU count, timing gates are printed and not applied (as ci/jobs/bench.sh).
@@ -39,8 +39,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RECORDED = os.path.join(HERE, "recorded.json")
-TOLERANCE = 0.5  # timings move by about a third between runs on one machine (docs/CHECKS.md)
-SIZE_GROWTH = 0.02  # docs/GATES.md: growth above 2% fails CI
+TOLERANCE = 0.5  # timings move by about a third between runs on one machine
+SIZE_GROWTH = 0.02  # growth above 2% fails CI
 MEMORY_TOLERANCE = 0.1  # LCGF measured 12,476 and 12,104 KiB in two gates-vs runs (3%)
 # The idle scene is gated by frames built and wake-ups (the idle gate), not by frame time.
 TIMED_SCENES = ("form", "list", "text", "springs", "resize")
@@ -283,7 +283,7 @@ def check_compile_time(seconds, budgets, load):
 
 
 def check_census(src, separate=()):
-    """Branches in hot loops (docs/CHECKS.md section 2): the census jobs fail when a function of
+    """Branches in hot loops: the census jobs fail when a function of
     a census object gains a conditional jump over bench/census/baseline*.json, but only for
     functions in the object. A probe file (src/**/census_probe*.zig) that src/census_probes.zig
     does not import needs its own checked object. separate contains roots whose build, CI and

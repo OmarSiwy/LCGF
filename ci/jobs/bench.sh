@@ -3,7 +3,7 @@
 mkdir -p zig-out
 zig build bench -- --json "$PWD/zig-out/bench.json"
 python3 bench/micro/compare.py --self-test
-# The baseline is from the owner's machine (docs/CHECKS.md: never compare timings across machines),
+# The baseline is from the owner's machine (never compare timings across machines),
 # so on GitHub runners the table is printed but does not fail the job.
 # Timings mean nothing on a loaded machine (many lanes building at once): print, do not fail,
 # when the 1-minute load average is above a quarter of the CPU count.

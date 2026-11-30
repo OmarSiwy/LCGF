@@ -2,7 +2,7 @@
 //! The rules are CLDR `plurals.xml` (cardinal), transcribed for the locales in `Locale`; the test vectors
 //! are CLDR's own `@integer` / `@decimal` samples for those rules.
 // ponytail: rules written out per locale; generate from CLDR data (a pinned build.zig.zon
-// dependency, once docs/DEPENDENCIES.md lists it) when the locale set grows past a handful.
+// dependency) when the locale set grows past a handful.
 
 const std = @import("std");
 

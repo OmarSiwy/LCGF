@@ -1,5 +1,5 @@
 # all: no
-# Clay on the bench/scenes/ scenes (bench/vs/clay/, docs/perf/vs.md): frame time, resident memory,
+# Clay on the bench/scenes/ scenes (bench/vs/clay/): frame time, resident memory,
 # idle wake-ups and binary size, beside the LCGF benchmark measured the same way. Prints numbers;
 # timings only compare on one machine, so nothing is gated.
 zig build vs-lcgf vs-clay web

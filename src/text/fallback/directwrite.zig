@@ -1,7 +1,7 @@
 //! System font discovery on Windows, through DirectWrite font enumeration.
 //!
 //! Outside the tiers (it calls an OS API), reached through system.zig. The COM interfaces are
-//! declared by hand as vtable slot numbers (docs/DEPENDENCIES.md: small APIs need no header
+//! declared by hand as vtable slot numbers (small APIs need no header
 //! translation), in the order of dwrite.h. `find` walks the system font collection
 //! (IDWriteFactory::GetSystemFontCollection), takes each family's regular face
 //! (GetFirstMatchingFont), and returns the first one that has the character

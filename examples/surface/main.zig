@@ -1,7 +1,8 @@
 //! Widgets around a surface the application draws itself: rings from a WGSL shader
 //! (wave.wgsl) through `lcgf_app.gpu`, the build's GPU back end, animated while it runs. The
 //! rings are drawn again every frame and the widgets only when they change: a click on the
-//! button builds a frame, an animation frame does not (docs/guide/surface.md).
+//! button builds a frame, an animation frame does not
+//! (https://omarsiwy.github.io/LCGF/own-drawing.html).
 //!
 //!     zig build surface-example && zig-out/bin/surface-example
 //!

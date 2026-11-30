@@ -1,5 +1,5 @@
 //! The scenes of bench/scenes/ on Slint 1.18 (https://github.com/slint-ui/slint), for the
-//! comparison of docs/perf/vs.md. Slint is retained, with lazily evaluated property bindings: each
+//! comparison of bench/vs/. Slint is retained, with lazily evaluated property bindings: each
 //! scene's component is made once, a frame sets that frame's properties (pointer event, list
 //! viewport, bar widths, window size) and calls `draw_if_needed` on a `MinimalSoftwareWindow`,
 //! which evaluates the dirty bindings and layouts and redraws the dirty region with the software

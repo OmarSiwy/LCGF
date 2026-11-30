@@ -1,5 +1,5 @@
 //! AccessKit's C interface (accesskit-c 0.23.2, include/accesskit.h): the part the bridge uses,
-//! declared by hand (docs/DEPENDENCIES.md: a small API needs no header translation). Enum
+//! declared by hand (a small API needs no header translation). Enum
 //! values are the header's declaration order; a test checks the ones the bridge writes against
 //! the library's own debug output.
 

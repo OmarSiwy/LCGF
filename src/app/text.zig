@@ -1,6 +1,6 @@
 //! The window layer's text: font files in, measured runs and a frame's glyph quads over one
 //! coverage atlas out. It joins the tier-0 text stack (opentype, shape, fallback, text_stack,
-//! raster, raster_atlas; docs/guide/text.md) into the three calls a window makes:
+//! raster, raster_atlas) into the three calls a window makes:
 //!
 //!     var text = try Text.init(buffer, .{}, &.{.{ .bytes = @embedFile("Inter.ttf") }});
 //!     const out = f.end(.{ .text = text.stack.font(text.ascent) }); // measure in logical px

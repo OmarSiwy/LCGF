@@ -4,7 +4,7 @@
 //!
 //! No vtable and no callback: a back end is any type `B` with the declarations below, checked at
 //! compile time by `check`, and the command loop is generic over it. The host owns the device,
-//! the queue, the pass and the loop (docs/DESIGN.md); a back end owns only the objects it created
+//! the queue, the pass and the loop; a back end owns only the objects it created
 //! from the host's device.
 //!
 //!   B.Queue   what `prepare` uploads through (a wgpu queue; `void` for a back end with none)

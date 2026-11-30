@@ -9,7 +9,7 @@
 //!     (`ci/run.sh conformance`, which compares a fresh render against them with
 //!     tools/golden/golden.py). The custom command is drawn by the host's own pipeline: a
 //!     gradient scissored to the rect, the same host draw as the prototype's pixel check
-//!     (docs/CHECKS.md section 4).
+//!    .
 //!
 //! Text uses `protocol.Mono` glyph quads over its 16x16 byte-indexed atlas.
 

@@ -1,6 +1,6 @@
 # shell: vs
 # all: no
-# Qt Quick on the bench/scenes/ scenes (bench/vs/qtquick/, docs/perf/vs.md): frame time, resident
+# Qt Quick on the bench/scenes/ scenes (bench/vs/qtquick/): frame time, resident
 # memory, idle wake-ups and binary size, beside the LCGF benchmark measured the same way. Prints
 # numbers; timings only compare on one machine, so nothing is gated. Built with the dev shell's
 # C++ compiler against Qt 6 from the locked nixpkgs, never by zig build. Qt ships as shared

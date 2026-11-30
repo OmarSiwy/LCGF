@@ -102,11 +102,20 @@ CI measures LCGF and eleven other toolkits in one job on every push. These numbe
 | First frame (ms) | 0.271 | 0.283 | **0.244** | 1.026 | 0.289 | 2.527 |
 | Idle memory (KiB) | **416** | 436 | **416** | 3,772 | 424 | 7,152 |
 
-microui and Nuklear are immediate-mode toolkits without a layout engine, and microui builds list and springs faster. LCGF is also slower to resize a window to verified pixels (9.7 against about 6.5 ms). The [full comparison](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/README.md) covers all twelve toolkits, frame by frame, and the documentation site says what each harness's frame contains.
+microui and Nuklear are immediate-mode toolkits without a layout engine, and microui builds list and springs faster. LCGF is also slower to resize a window to verified pixels (9.7 against about 6.5 ms). The [full comparison](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/README.md) covers all twelve toolkits, frame by frame, and each harness in [bench/vs](bench/vs) says what its frame contains.
 
 ## Documentation
 
-The guides (runtime and comptime front ends, text, renderers and platforms, compile errors, the API index) are on the documentation site: **[omarsiwy.github.io/LCGF](https://omarsiwy.github.io/LCGF/)**.
+The documentation site, **[omarsiwy.github.io/LCGF](https://omarsiwy.github.io/LCGF/)**, is a course in eight short lessons:
+[first window](https://omarsiwy.github.io/LCGF/first-window.html),
+[a UI built at run time](https://omarsiwy.github.io/LCGF/runtime.html),
+[sizing memory](https://omarsiwy.github.io/LCGF/sizing.html),
+[a UI fixed at compile time](https://omarsiwy.github.io/LCGF/comptime.html),
+[what LCGF picks for you](https://omarsiwy.github.io/LCGF/choices.html),
+[architecture](https://omarsiwy.github.io/LCGF/architecture.html),
+[drawing your own content](https://omarsiwy.github.io/LCGF/own-drawing.html) and
+[owning the loop](https://omarsiwy.github.io/LCGF/own-loop.html).
+Reference: [compile errors](https://omarsiwy.github.io/LCGF/errors.html) and the [API index](https://omarsiwy.github.io/LCGF/api.html).
 
 - [Examples](examples/README.md): sample applications to run or copy.
 - [Changelog](CHANGELOG.md): what changed in each release, and how to migrate.
@@ -114,4 +123,4 @@ The guides (runtime and comptime front ends, text, renderers and platforms, comp
 
 ## Licence
 
-MIT ([LICENSE](LICENSE)). The dependencies' licences are in [docs/release/licenses.md](docs/release/licenses.md).
+MIT ([LICENSE](LICENSE)).

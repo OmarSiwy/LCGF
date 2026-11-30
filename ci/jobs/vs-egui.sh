@@ -1,6 +1,6 @@
 # shell: vs
 # all: no
-# egui on the bench/scenes/ scenes (bench/vs/egui/, docs/perf/vs.md): frame time, resident memory,
+# egui on the bench/scenes/ scenes (bench/vs/egui/): frame time, resident memory,
 # idle wake-ups and binary size, beside the LCGF benchmark measured the same way. Prints numbers;
 # timings only compare on one machine, so nothing is gated. Built by cargo (crates pinned by
 # bench/vs/egui/Cargo.lock), never by zig build.

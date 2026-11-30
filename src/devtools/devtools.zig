@@ -1,5 +1,5 @@
-//! Developer tools: the inspector and what it shows. Outside the tiers (docs/ARCHITECTURE.md,
-//! "Adapters are the exception"): `timing` reads the host's clock through `std.Io`, so this is a
+//! Developer tools: the inspector and what it shows. Outside the tiers, as an adapter:
+//! `timing` reads the host's clock through `std.Io`, so this is a
 //! module of its own over `lcgf`, built by `zig build devtools`, and never exported from
 //! src/lcgf.zig. An application adds this file as a module named "devtools" that imports the
 //! `lcgf` module (as build.zig's `devtools` step does) and uses `@import("devtools")`.

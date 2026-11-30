@@ -1,5 +1,5 @@
 // The custom node of src/render/vk/probe_projection.zig: the application drawing the wgpu-native
-// guest experiment timed (docs/research/custom-webgpu/), the same WGSL, now through
+// guest experiment timed, the same WGSL, now through
 // lcgf_render.gpu. A full-target triangle samples a texture, scaled by a tint.
 @group(0) @binding(0) var<uniform> tint: vec4f;
 @group(0) @binding(1) var tex: texture_2d<f32>;

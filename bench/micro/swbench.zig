@@ -3,7 +3,7 @@
 //!
 //! Scenes: the runtime scenes of bench/scenes (built once through `Frame`, their glyphs from
 //! `protocol.Mono` over a stand-in atlas of antialiased cells) and synthetic sets that isolate
-//! one kind of quad. Timings compare on one machine only (docs/CHECKS.md).
+//! one kind of quad. Timings compare on one machine only.
 //!
 //!   zig build swbench                         every scene at 1280x800
 //!   zig build swbench -- --size 1920x1080     another framebuffer size

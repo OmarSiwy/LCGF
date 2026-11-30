@@ -132,7 +132,7 @@ def render(runs, resize, meta):
         sizes.append(row)
     lines += table(["Framework", "Grow", "Shrink", "Drag and settle"], sizes)
     if repo:
-        lines += [f"[Workloads and adapter boundaries](https://github.com/{repo}/blob/{sha}/docs/perf/vs.md) · "
+        lines += [f"[Workloads and adapter boundaries](https://github.com/{repo}/tree/{sha}/bench/vs) · "
                   f"[Release thresholds](https://github.com/{repo}/blob/{sha}/bench/gates/README.md)", ""]
     lines += [f"Measured with Zig `{meta['zig']}`. The raw file includes the frame counts, "
               "load readings and individual verified window-resize samples.",

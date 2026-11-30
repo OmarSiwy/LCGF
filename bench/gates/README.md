@@ -1,6 +1,6 @@
 # Release gates: measurements and methods
 
-The gates of `docs/GATES.md`, as CI checks them (`bench/gates/gates.py`) and as they were last
+The release gates, as CI checks them (`bench/gates/gates.py`) and as they were last
 recorded (`bench/gates/recorded.json`). The table between the markers is generated from the
 recorded file by `python3 bench/gates/gates.py table --write`; `ci/jobs/gates.sh` fails when it
 differs from the recorded file, so a gate cannot be re-recorded without republishing it here.
@@ -38,7 +38,7 @@ met" is a finding: the gate's threshold is not moved to make it hold.
 
 | Gate | Measured by | What is measured | Fails CI when |
 |---|---|---|---|
-| Frame CPU time | `gates.py frame` in gates-vs | Median of 3,000 frames per scene of `bench/scenes/` (form, list, text, springs, resize), median of 5 runs, through `bench/vs/measure.py`; what a frame contains in each harness is in `docs/perf/vs.md` | a scene that held stops holding, or one that did not hold misses by 50% more than recorded |
+| Frame CPU time | `gates.py frame` in gates-vs | Median of 3,000 frames per scene of `bench/scenes/` (form, list, text, springs, resize), median of 5 runs, through `bench/vs/measure.py`; what a frame contains in each harness is in its header comment (`bench/vs/*/`) | a scene that held stops holding, or one that did not hold misses by 50% more than recorded |
 | Resident memory | `gates.py rss` in gates-vs | VmRSS after the idle scene's first frame, waiting for input (`bench/micro/probe.py`), median of 5; shared libraries' touched pages count, GPU driver memory is not there (no harness opens a device) | as above, with 10% |
 | Time to first frame | `gates.py first-frame` in gates-vs | Process start to the harness's "ready" line (`--idle --scene idle`), median of 11 starts | as frame time |
 | Binary size | `gates.py size` in gates | `zig build size` (ReleaseSmall, x86_64-linux, x86_64_v3): text + rodata + data, and bss, per example | either grows more than 2% over its budget |
@@ -49,7 +49,7 @@ met" is a finding: the gate's threshold is not moved to make it hold.
 
 Timed gates are printed and not applied when the 1-minute load average is above a quarter of the
 CPU count; budgets recorded on one machine (latency, compile time) are not applied on GitHub
-runners, since timings never compare across machines (`docs/CHECKS.md`). Comparison gates
+runners, since timings never compare across machines. Comparison gates
 measure every framework in the same run, so they compare on any machine.
 
 CI publishes each complete default-branch comparison, including results that miss a release target. The recorded budgets above change only when the project re-records them. [Latest measured tables](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/README.md) · [Machine-readable results](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/measurements.json)
@@ -57,7 +57,7 @@ CI publishes each complete default-branch comparison, including results that mis
 Measurement boundaries
 
 - The LCGF comparison driver uses one production context sized for the scene. Idle RSS measures touched pages after its first frame.
-- The scene adapters end at different stages, from a native command list to a software-rendered image. Every toolkit also runs a separate mapped resize test with a common pixel oracle. [Adapter boundaries](../../docs/perf/vs.md)
+- The scene adapters end at different stages, from a native command list to a software-rendered image. Every toolkit also runs a separate mapped resize test with a common pixel oracle. [Adapter boundaries](../vs/)
 - Latency excludes the platform: no window, input queue or display scan-out.
 
 To re-record after a deliberate change: run the measurement (`ci/run.sh gates-vs`, then

@@ -95,7 +95,7 @@ pub const Anims = struct {
         // Select the row to write, not the value: a new spring's start goes to its row, an
         // existing one's to the last spare row, which no pass reads (it is past
         // `padded(cap)`). A select of a value loaded only for it becomes a branch on Zig 0.18
-        // (docs/CHECKS.md), and `flip.apply` calls this once per registered node.
+        //, and `flip.apply` calls this once per registered node.
         const dst = simd.selU(is_new, i, spare);
         c.x[dst] = initial;
         c.v[dst] = 0;

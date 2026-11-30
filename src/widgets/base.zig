@@ -1,6 +1,6 @@
 //! Widgets (tier 2): the base every widget is built on, and the four reference widgets (label,
 //! button, checkbox, slider) that prove it in both front ends. Written against the public API of
-//! tiers 0 and 1 and nothing else (docs/ARCHITECTURE.md, granularity rule). Ported from
+//! tiers 0 and 1 and nothing else. Ported from
 //! prototype/ui.zig ("widgets").
 //!
 //! Each widget is a handful of lines; copy and change one rather than configuring it. State

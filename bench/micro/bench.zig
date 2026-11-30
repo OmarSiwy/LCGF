@@ -1,5 +1,5 @@
 //! Frame benchmark: per-pass timers over a 330-row scene of 3,961 nodes and 1,320 text runs
-//! (bench/scenes/rows.zig, the scene of docs/CHECKS.md section 3, so the numbers compare).
+//! (bench/scenes/rows.zig, the scene every frame benchmark uses, so the numbers compare).
 //! Linux only: it reads the monotonic clock through std.os.linux.
 //!
 //! Every pass times lcgf's runtime front end (src/runtime/): `Context.begin` (settle, hit test,
@@ -19,7 +19,7 @@
 //!   zig build bench -- --counters      also count cycles, instructions, L1D and LLC read misses
 //!                                      per pass (perf_event_open; pin to one core with taskset)
 //!   zig build bench -- --huge          put benchmark columns in 2 MB transparent huge pages
-//!                                      (mmap + madvise; docs/perf/huge-pages.md)
+//!                                      (mmap + madvise)
 //!   zig build probe                    build one frame, then idle: resident memory and wake-ups
 //!                                      (bench --idle under bench/micro/probe.py)
 const std = @import("std");

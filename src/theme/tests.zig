@@ -1,6 +1,6 @@
 //! Theme tests across the widget set: every stock theme and density applied to every widget page
 //! that takes a theme, through both front ends. The per-feature tests sit next to the code in
-//! theme.zig; this file checks the claim of target G2 (docs/TARGETS.md), "every visual of every
+//! theme.zig; this file checks the claim of target G2, "every visual of every
 //! widget can be replaced", for the widgets that exist.
 
 const std = @import("std");

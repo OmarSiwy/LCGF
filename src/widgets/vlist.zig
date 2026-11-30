@@ -1,5 +1,5 @@
 //! Virtual list (tier 2): a list box over any number of options that builds only the rows on
-//! screen (docs/TARGETS.md E1: cost scales with the screen, not with the data). Follows the
+//! screen (cost scales with the screen, not with the data). Follows the
 //! five-commit recipe of widgets/base.zig; the options, their look and their keys are the list
 //! box's (widgets/list.zig), reused here.
 //!

@@ -2,7 +2,7 @@
 //!
 //! Outside the tiers (it calls an OS API), reached through system.zig. Core Text and Core
 //! Foundation are opened at run time from their framework paths and their few functions looked
-//! up by name (docs/DEPENDENCIES.md: reached through the system, no extra library), so building
+//! up by name (reached through the system, no extra library), so building
 //! needs no macOS SDK. `find` asks Core Text for the font it would draw the character with,
 //! starting from Helvetica (CTFontCreateForString, the system's own fallback cascade), and
 //! returns that font's file (the descriptor attribute kCTFontURLAttribute). Core Text gives no

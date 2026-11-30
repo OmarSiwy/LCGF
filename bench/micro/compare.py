@@ -7,7 +7,7 @@
 Exits 1 when a gated pass median is slower than the baseline by more than the tolerance (a
 fraction: 0.5 means 50 percent). Gated by default are the frame passes; the layout sub-passes are
 printed but not gated, because the small ones (1 to 70 us) moved by 50 to 100 percent between two
-runs on a loaded machine. Timings move by about a third between runs on one machine (docs/CHECKS.md)
+runs on a loaded machine. Timings move by about a third between runs on one machine
 and are not comparable across machines: record the baseline on the machine that compares.
 To record one: zig build bench -- --json "$PWD/bench/micro/baseline.json"
 """

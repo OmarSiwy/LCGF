@@ -41,12 +41,12 @@ with, under `share/licenses/`), `zig build run` opens its window and `zig build 
 projects' build.zig is examples/app's: LCGF as a dependency with the default back
 end, `lcgf.addApp`, and a test of the same module with `lcgf_app.replay`, which
 plays recordings into the `App` through the window's frame path, without a window, and
-checks what it built and drew ([runtime guide](../docs/guide/runtime.md#testing-it-without-a-window)).
+checks what it built and drew (`lcgf_app.replay`, src/app/replay.zig).
 `LCGF_APP_SECONDS=1` closes a window after a second and `LCGF_RENDER=sw` forces the
 software window. For interactive timing at large window sizes, run
 `zig build run -Doptimize=ReleaseFast` in the example directory.
 
-What the widgets cannot draw goes through the three layers of docs/DESIGN.md:
+What the widgets cannot draw goes through three layers ([Drawing your own content](https://omarsiwy.github.io/LCGF/own-drawing.html)):
 `dashboard` uses `Frame.canvas`, `viewport` a `Surface` (and an `lcgf_app.Image`
 where the window has no GPU), `texture` an `lcgf_app.Image`. `texture` rasterizes its
 inner UI with `render_sw` itself, since `lcgf_app` has no call that draws a list into

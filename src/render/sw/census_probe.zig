@@ -1,4 +1,4 @@
-//! Branch-census probe for the software renderer's per-pixel loops (docs/CHECKS.md section 2),
+//! Branch-census probe for the software renderer's per-pixel loops,
 //! built into `zig build census-src-obj` through src/census_probes.zig. Not exported from
 //! src/lcgf.zig. Alpha8 probes live in a separate object so LLVM cannot merge
 //! equivalent cross-format bodies and leave an exported wrapper hiding a loop.

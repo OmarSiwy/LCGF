@@ -1,4 +1,4 @@
-//! Branch-census probe for the interaction passes (docs/CHECKS.md section 2): one exported
+//! Branch-census probe for the interaction passes: one exported
 //! function per pass, imported by src/census_probes.zig. Not exported from src/lcgf.zig.
 const lcgf = @import("lcgf");
 const Tree = lcgf.tree.Tree;

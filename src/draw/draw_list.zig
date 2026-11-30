@@ -1,6 +1,6 @@
 //! Draw list: what a renderer consumes. Flat arrays and u32 indices only; every row type that
 //! crosses to the GPU is `extern` with `[4]f32` fields, because `@Vector` is not allowed in an
-//! extern struct (docs/ZIG_0_17_1.md). Tier 0. Ported from prototype/ui.zig ("Draw list").
+//! extern struct. Tier 0. Ported from prototype/ui.zig ("Draw list").
 
 const std = @import("std");
 const mem = @import("../core/mem.zig");

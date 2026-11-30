@@ -1,5 +1,5 @@
 // The scenes of bench/scenes/ on LVGL (https://github.com/lvgl/lvgl), for the comparison of
-// docs/perf/vs.md. LVGL is retained: each scene's objects are created once (in frame 0) and a
+// bench/vs/. LVGL is retained: each scene's objects are created once (in frame 0) and a
 // frame applies that frame's changes the LVGL way (pointer through an input device, new label
 // texts, widths or resolution), then lv_refr_now lays out and redraws the invalidated areas.
 //

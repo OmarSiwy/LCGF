@@ -9,7 +9,7 @@ bytes of every .zig file under PATHS, the baseline and the linter; the next run 
 prints "cached" and returns at once (`zig build lint` calls it on every run). `--no-stamp` skips it.
 
 The linter and its rules are the build-time checks of "The Ultimate System-Level Performance
-Guide" (docs/CODE_STANDARD.md). The code predates them, so the gate starts from what it found
+Guide". The code predates them, so the gate starts from what it found
 (ci/perf_tidy_baseline.json: file -> rule -> count) and only ever goes down: a new finding is
 fixed, or silenced on its line with `// tidy: allow(rule) reason`. Fewer is fine; lower the
 baseline in the same commit with --record. A file that is gone is ignored.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measures one comparison harness the way docs/perf/vs.md reports it (Linux).
+"""Measures one comparison harness the way bench/vs/report.py reports it (Linux).
 
     python3 bench/vs/measure.py --name clay --exe zig-out/bin/vs-clay --small zig-out/bin/vs-clay-small
 

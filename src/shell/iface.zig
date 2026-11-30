@@ -1,7 +1,7 @@
 //! The shell contract: what every platform shell (Win32, macOS, Wayland, X11, web, Android, iOS,
 //! bare metal, headless) provides so one host loop runs on any of them. A shell turns the
 //! platform's events into `Input` and applies the effects a frame asks for; it never builds a
-//! frame and never owns the loop (docs/DESIGN.md: the host owns the loop, the memory and the
+//! frame and never owns the loop (the host owns the loop, the memory and the
 //! GPU objects).
 //!
 //! No vtable and no callback: a shell is any type `S` with the declarations below, checked at

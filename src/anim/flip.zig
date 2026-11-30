@@ -123,8 +123,8 @@ pub fn apply(t: *Tree, prev: *const Tree, fl: *Flips, an: *Anims, frame: u32) f3
             // add axis 1's id.
             const i = an.place(@backingInt(key), target, known[a]);
             // A spring new this frame for a node shown last frame starts at the shown rect.
-            // Select the row to write, not the value (a value select re-branches on Zig 0.18;
-            // docs/CHECKS.md): otherwise the rect goes to the spare row no pass reads.
+            // Select the row to write, not the value (a value select re-branches on Zig 0.18):
+            // otherwise the rect goes to the spare row no pass reads.
             const restart = simd.andB(known[a] == none, was != none);
             an.c.x[simd.selU(restart, i, @intCast(an.c.x.len - 1))] = prev.c.rect[a][row];
             an.c.target[i] = target;

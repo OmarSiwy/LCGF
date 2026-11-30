@@ -1,0 +1,31 @@
+# GitHub Pages builds this folder (Settings > Pages: branch main, folder /docs) with Jekyll.
+# Pages are the *.md files here; diagrams are assets/diagrams/*.excalidraw.svg, which open
+# for editing in excalidraw.com or the VS Code Excalidraw extension.
+title: LCGF
+description: A Zig GUI framework where you own the memory, the loop and the GPU.
+remote_theme: just-the-docs/just-the-docs@v0.10.1
+plugins:
+  - jekyll-remote-theme
+  - jekyll-relative-links
+url: https://omarsiwy.github.io
+baseurl: /LCGF
+search_enabled: true
+heading_anchors: true
+aux_links:
+  GitHub: https://github.com/OmarSiwy/LCGF
+gh_edit_link: true
+gh_edit_repository: https://github.com/OmarSiwy/LCGF
+gh_edit_branch: main
+gh_edit_source: docs
+gh_edit_view_mode: edit
+callouts:
+  note:
+    color: blue
+  tip:
+    title: Why
+    color: green
+  warning:
+    color: red
+# The pages' examples are tested by `zig build docs`; the pages link to them on GitHub.
+exclude:
+  - examples/

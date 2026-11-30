@@ -1,4 +1,4 @@
-//! The scenes of bench/scenes/ on LCGF, for the comparison of docs/perf/vs.md. The driver is
+//! The scenes of bench/scenes/ on LCGF, for the comparison of bench/vs/. The driver is
 //! bench/vs/harness.h's, line for line (arguments, 3,000 polls on the monotonic clock, median
 //! and p99, `--idle` and its "ready" line), so every row runs the same loop; only the frame is
 //! LCGF's. A frame asks `Context.needsFrame` first, as an LCGF host does, and builds only when it

@@ -1,4 +1,4 @@
-//! Branch-census probe for the semantic-tree passes (docs/CHECKS.md section 2): one exported
+//! Branch-census probe for the semantic-tree passes: one exported
 //! function per pass, imported by src/census_probes.zig. Not exported from src/lcgf.zig.
 const lcgf = @import("lcgf");
 const Tree = lcgf.tree.Tree;

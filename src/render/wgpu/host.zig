@@ -32,7 +32,7 @@ pub const Host = struct {
     pub fn init() Error!Host {
         // One back end, not wgpu-native's default of all: every enabled back end is initialised
         // at instance creation, and the GL one loads the EGL driver it never uses (+46 MB
-        // resident on lavapipe, +81 MB on NVIDIA; docs/research/render-select.md, section 3).
+        // resident on lavapipe, +81 MB on NVIDIA, section 3).
         var extras: c.WGPUInstanceExtras = .{
             .chain = .{ .sType = c.WGPUSType_InstanceExtras },
             .backends = if (builtin.target.os.tag.isDarwin()) c.WGPUInstanceBackend_Metal else c.WGPUInstanceBackend_Vulkan,

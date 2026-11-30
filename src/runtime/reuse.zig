@@ -184,8 +184,7 @@ pub fn reuse(f: *Frame, id: Id, deps: []const Signal) bool {
 /// The insertion ranks of `low` and `high` in a column of owners, ascending (duplicates
 /// allowed). A short column is scanned in whole vectors, which at a few vectors costs less than
 /// a chain of dependent loads; past `scan_limit` rows each rank is a binary search instead,
-/// O(log len) per call whatever the frame holds (the crossover is measured, see
-/// docs/perf/RESULTS.md).
+/// O(log len) per call whatever the frame holds (the crossover is measured).
 inline fn rangeRanks(nodes: []const u32, len: u32, low: u32, high: u32) [2]u32 {
     // Constant per frame, so the branch predicts.
     if (len <= scan_limit) return scanRanks(nodes, len, low, high);
@@ -219,7 +218,7 @@ fn searchRanks(nodes: []const u32, len: u32, low: u32, high: u32) [2]u32 {
     // Bounded by len: n at least halves each pass (log2 len passes), whatever the column holds.
     while (n > 1) {
         const half = n / 2;
-        // Unpredictable: the compiler keeps each select a cmov (docs/CHECKS.md section 2).
+        // Unpredictable: the compiler keeps each select a cmov.
         if (nodes[lo_a + half - 1] < low) {
             @branchHint(.unpredictable);
             lo_a += half;

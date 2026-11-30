@@ -39,7 +39,7 @@ pub const Queue = Renderer.Queue;
 /// a compile error.
 pub const Setup = backend.Setup;
 /// WebGPU's object model projected onto the selected back end at compile time
-/// (src/render/<back end>/gpu.zig, docs/guide/gpu.md). Software has none: naming it there is a
+/// (src/render/<back end>/gpu.zig). Software has none: naming it there is a
 /// compile error.
 pub const gpu = if (kind == .sw) @compileError("lcgf_render.gpu needs a GPU back end; -Drender=sw has none") else backend.gpu;
 

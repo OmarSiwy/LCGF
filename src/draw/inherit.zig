@@ -4,7 +4,7 @@
 //! `scope` row's, which equals what a per-node sweep gives it: opacity 1 and the identity
 //! transform change nothing, and only a clipping node changes the clip it hands down. Rows are
 //! in push order, so a parent's row is final before any child row reads it; the sweeps stay
-//! scalar for that reason (docs/DESIGN.md). `paint.emit` runs all three.
+//! scalar for that reason. `paint.emit` runs all three.
 
 const std = @import("std");
 const Tree = @import("../core/tree.zig").Tree;

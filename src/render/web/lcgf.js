@@ -5,7 +5,7 @@
 //     const ui = await load("hello.wasm");
 //     ui.exports.lcgf_hello(800, 600);
 //
-// The wasm side owns its memory and its loop (docs/DESIGN.md); JS only reads what it is told
+// The wasm side owns its memory and its loop; JS only reads what it is told
 // to read (a pointer and a length) and calls the platform for it. Each feature adds its
 // imports through `parts`: a function from the loaded module to an object of import functions,
 // so a page links only what it uses.

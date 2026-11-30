@@ -6,7 +6,7 @@
 //! `empty` looks beside the batch, so it measures what every band pays to cull all of it.
 //! Each frame bins the rows into the bands first (`sw.canvas.Bin`, counted and timed with the
 //! frame); `--walk` draws without the bin, every band walking the whole batch.
-//! Timings compare on one machine only (docs/CHECKS.md); pin it, e.g.
+//! Timings compare on one machine only; pin it, e.g.
 //!
 //!     zig build canvasbench-build && taskset -c 2-5 zig-out/bin/canvasbench [--size 1920x1080] [--frames 60]
 const std = @import("std");

@@ -1,4 +1,4 @@
-//! Branch-census probe for the runtime front end's reuse (docs/CHECKS.md section 2), imported by
+//! Branch-census probe for the runtime front end's reuse, imported by
 //! src/census_probes.zig. Not exported from src/lcgf.zig.
 const lcgf = @import("lcgf");
 

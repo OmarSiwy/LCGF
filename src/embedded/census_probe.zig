@@ -1,4 +1,4 @@
-//! Branch-census probe for the embedded profile's per-pixel loops (docs/CHECKS.md section 2),
+//! Branch-census probe for the embedded profile's per-pixel loops,
 //! built into `zig build census-src-obj` through src/census_probes.zig. Not exported from
 //! src/lcgf.zig.
 const lcgf = @import("lcgf");

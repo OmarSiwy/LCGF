@@ -1,13 +1,13 @@
 # Working on LCGF
 
-Use the Zig pinned in `flake.nix` (`nix develop`; `zig version` must match). Read `docs/DESIGN.md` for the
-architecture and `docs/ZIG_0_17_1.md` for verified compiler behavior before changing code.
+Use the Zig pinned in `flake.nix` (`nix develop`; `zig version` must match). Read the docs site in `docs/`
+(lesson 6 is the architecture) and run `ci/zigcheck.py` for verified compiler behavior before changing code.
 
 ## Rules for the code
 
 - Keep the core's columns, integer indices, SIMD over padded columns and caller-owned memory. Keep OS, allocator
   and GPU dependencies out of Tier 0.
-- Follow `docs/CODE_STANDARD.md`, `docs/DEPENDENCIES.md` and `CONTRIBUTING.md` when changing the implementation.
+- Follow `CONTRIBUTING.md` when changing the implementation.
 - Preserve observable behavior. Verify a change on the normal production entry points.
 - Report every measurement with the workload and conditions that produced it (optimize mode, CPU target, input,
   machine, Zig version).
@@ -28,9 +28,10 @@ for numbers and gates, so a Debug time is never a performance result.
 | Release gates | `ci/run.sh release`, then the rest of `ci/run.sh all` | very long; run one at a time |
 | Goldens | `nix develop .#golden -c ci/run.sh widget-golden`, `draw-golden` or `vk`; `ci/run.sh sw-golden` | the golden shell carries the GPU tools |
 | One CI job | `ci/run.sh <job>` (`ci/run.sh --matrix` lists them) | what `ci/jobs/<job>.sh` says |
+| Docs pages or `docs/examples/` changed | `zig build docs` | compiles and runs every page's examples, checks every code block and error message |
 | Benchmark | `zig build bench -Doptimize=ReleaseFast -Dcpu=<baseline>` (also `swbench`, `size`, `gates-latency`) | report the minimum of runs with the workload |
 
-`docs/CHECKS.md` describes the remaining verification tools; `docs/GATES.md` tracks the release targets.
+`bench/gates/` holds the release gates and their recorded numbers.
 
 ## The machine rule
 
@@ -52,6 +53,6 @@ holding several times that while linking.
 - **Before a commit** (`CONTRIBUTING.md`): `zig build precommit`, plus `ci/run.sh census-src` when the change
   touches a hot path. Every commit builds and passes.
 - **Before a release**: `ci/run.sh release`, then the rest of `ci/run.sh all`, plus the platform jobs a change
-  touched (`app`, `x11`, `wayland`, `windows`, `macos`). Gate numbers and targets live in `docs/GATES.md`.
+  touched (`app`, `x11`, `wayland`, `windows`, `macos`). Gate numbers and targets live in `bench/gates/`.
 - **CI** runs each `ci/jobs/<name>.sh` through `ci/run.sh <name>`. A dev flag (`--watch`, `-fincremental`)
   never appears in a job file.

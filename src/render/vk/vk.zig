@@ -4,7 +4,7 @@
 //! (Mesa lavapipe in `nix develop .#golden`, ci/jobs/vk.sh).
 //!
 //! Why a thin back end: the overhead worth removing is the abstraction and validation layer
-//! above the GPU API, not the API (docs/DESIGN.md). Zed measured an empty window at about 100 MB
+//! above the GPU API, not the API. Zed measured an empty window at about 100 MB
 //! through a portable layer against about 10 MB native.
 
 const std = @import("std");

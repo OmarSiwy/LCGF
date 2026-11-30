@@ -7,7 +7,7 @@
 //!                     quad and command a depth, for back ends with a depth buffer
 //!
 //! The tests record how many draw commands (batches) each ordering gives for one scene, the
-//! number a GPU back end pays per frame (docs/TARGETS.md D2).
+//! number a GPU back end pays per frame.
 
 const std = @import("std");
 const geometry = @import("geometry.zig");
@@ -127,7 +127,7 @@ pub fn depthOrder(d: *DrawList) void {
         const brk: u32 = @intFromBool(kind != quad_kind) | @intFromBool(kind != prev_kind) | @intFromBool(key != prev_key);
         cmd += brk;
         // Write always, to the spare last row when there is nothing to write: a select that
-        // loads the old value only for itself compiles to a branch (docs/CHECKS.md section 2).
+        // loads the old value only for itself compiles to a branch.
         const spare_quad: u32 = @intCast(d.depth.quad.len - 1);
         const spare_cmd: u32 = @intCast(d.depth.cmd.len - 1);
         d.depth.quad[simd.selU(kind == quad_kind, @min(d.op.ref[j], spare_quad), spare_quad)] = z;

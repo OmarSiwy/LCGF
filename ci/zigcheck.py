@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks docs/ZIG_0_17_1.md against the compiler you actually have.
+"""Checks the Zig behaviour LCGF relies on against the compiler you actually have.
 
     python3 ci/zigcheck.py            run every case
     python3 ci/zigcheck.py vector     only cases whose name contains "vector"
@@ -172,7 +172,7 @@ def main():
         if not want or want in "autovectorization":
             print("note     " + autovectorization(work))
     if bad:
-        sys.exit("{} case(s) disagree with docs/ZIG_0_17_1.md on this compiler".format(bad))
+        sys.exit("{} case(s) disagree with the recorded behaviour on this compiler".format(bad))
 
 
 if __name__ == "__main__":

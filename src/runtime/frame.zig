@@ -614,7 +614,7 @@ pub const Frame = struct {
         incremental.applyTextKept(t, tx, .x, kept);
         incremental.fitKept(t, .x, kept);
         // Nothing kept, the usual frame: resolve level by level, the same sizes bit for bit
-        // and a third cheaper than the row-by-row sweep (docs/perf/port-perf.md).
+        // and a third cheaper than the row-by-row sweep.
         const lv = &f.ctx.levels;
         if (kept.len == 0) levels.build(t, lv);
         resolve(t, lv, .x, f.in.viewport[0], kept);
