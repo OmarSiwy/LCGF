@@ -11,6 +11,28 @@ Machine for every number below unless a section says otherwise: Intel Core i9-14
 benchmark pinned to one CPU. Timings are medians. "Load" is the 1-minute load average during
 the run; above about 8 (a quarter of the CPUs) timings on this machine inflate by up to 40%.
 
+## v0.3.0 against v0.2.0, 2026-11-29
+
+`cacfa428` (v0.2.0) against the v0.3.0 tip, alternating builds on one pinned CPU, interleaved pairs, ReleaseFast, `bench` over 3,000 frames and `app-text-bench` over 200. Machine for this section: AMD Ryzen 7 8700F, Linux 7.0.10, Zig 0.18.0-dev.1151+8dfb7a7cc. Numbers are medians in µs per frame.
+
+| Scene (frame) | v0.2.0 | v0.3.0 | Change | Pairs faster |
+|---|---:|---:|---:|---:|
+| list | 7.15 | 7.10 | level | within noise |
+| springs, resize | | | level | within noise |
+| reuse100 (100 cards under `Frame.reuse`) | | | 0.6 µs faster | 20 of 21 |
+| reuse1000 (1,000 cards under `Frame.reuse`) | 369.9 | 268.2 | 27% faster | 12 of 12 |
+| text service, frame with one styled leaf (TEXT-7) | 699.3 | 52.3 | 13 times faster | 12 of 12 |
+| form (221 nodes, same scene files in both builds) | | | 0.3 µs faster | |
+| rows (4,291 nodes, same scene files in both builds) | | | 7.6 µs faster | |
+| springs, AVX-512 host, 8-lane cap, native build | | | 5.1 µs faster | 21 pairs |
+
+`reuse100` was measured with 16 lanes, after the scan-or-search fix to `Frame.reuse`. Form and rows grew a node per checkbox only because the bench scenes moved from `widgets_base` to the full checkbox widget; v0.2.0 was built with the same scene files for this comparison, so the node counts are equal. Bundled bitmap text in the software back end costs 0.76 against 0.45 ms for 9,530 glyphs, the price of drawing it correctly.
+
+```sh
+zig build bench -Doptimize=ReleaseFast -- --scene reuse1000
+zig build app-text-bench -Doptimize=ReleaseFast
+```
+
 ## Frame implementation experiments, November 17
 
 The local trials ran alternating builds on a pinned CPU. Each invocation used the normal frame driver for 3,000 polls. The table gives the median of the paired changes in microseconds. Negative values mean the candidate finished sooner. These were development runs on a shared machine with a load average of 38–43.

@@ -156,9 +156,9 @@ const draw = out.draw; // hand it to a renderer
 
 Numbers below are copied with their conditions; the sources say how to reproduce them. Where LCGF is not the fastest, the table says so.
 
-### Against other GUI frameworks
+### Against other GUI frameworks (gate run recorded 2026-11-16)
 
-CI measures LCGF and eleven alternatives on one Linux runner and publishes every result, including losses: [latest comparison](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/README.md) · [raw data](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/measurements.json). The table is the last recorded run of the release gates ([bench/gates/README.md](bench/gates/README.md)): every framework in one `ci/run.sh gates-vs` run on one machine (32 CPUs, Linux, no GPU), pinned to the same CPU. Frame CPU time is the median of 3,000 frames per scene, median of 5 runs; the lowest of each row is the best. What a frame contains in each harness is in [docs/perf/vs.md](docs/perf/vs.md): the harnesses end at different stages, and Qt Quick, Slint and LVGL include rasterisation.
+CI measures LCGF and eleven alternatives on one Linux runner and publishes every result, including losses: [latest comparison](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/README.md) · [raw data](https://github.com/OmarSiwy/LCGF/blob/benchmark-results/measurements.json). The table is the run of the release gates recorded on 2026-11-16, before the November 27 layout and paint work: it is not the v0.3.0 code ([bench/gates/README.md](bench/gates/README.md)): every framework in one `ci/run.sh gates-vs` run on one machine (32 CPUs, Linux, no GPU), pinned to the same CPU. Frame CPU time is the median of 3,000 frames per scene, median of 5 runs; the lowest of each row is the best. What a frame contains in each harness is in [docs/perf/vs.md](docs/perf/vs.md): the harnesses end at different stages, and Qt Quick, Slint and LVGL include rasterisation.
 
 | | LCGF | Clay | egui | Iced | Dear ImGui | LVGL | Qt Quick | Slint |
 |---|---|---|---|---|---|---|---|---|
@@ -169,7 +169,16 @@ CI measures LCGF and eleven alternatives on one Linux runner and publishes every
 | Frame, resize (median µs) | **16.7** | 34.3 | 282.6 | 142.2 | 90.7 | 1,967.7 | 322.7 | 2,623.2 |
 | Time to first frame (ms) | 0.32 | **0.31** | 2.44 | 9.01 | 0.93 | 2.91 | 60.72 | 26.64 |
 
-LCGF is 1.055 times Dear ImGui on list, 1.418 times on springs and 1.026 times Clay on first frame: those gates are not met. A poll in which nothing changed builds no frame, so the 0.1 µs medians of form and text are the cost of a poll that builds nothing: in the Capy run of [docs/perf/vs.md](docs/perf/vs.md), 908 of 3,000 form polls and 2 of 3,000 text polls built a frame. The comparison also covers GTK 4, Qt Widgets and Capy ([Capy beside GTK 4 and LCGF](docs/perf/vs.md#capy-beside-gtk-4-and-lcgf-on-one-machine)), a pixel-verified window resize ([docs/perf/RESULTS.md](docs/perf/RESULTS.md)) and the [capability matrix](docs/TARGETS.md). TODO(lead): source for the date and commit of the recorded gates run (`bench/gates/recorded.json` has none in the README).
+A poll in which nothing changed builds no frame, so the 0.1 µs medians of form and text are the cost of a poll that builds nothing: in the Capy run of [docs/perf/vs.md](docs/perf/vs.md), 908 of 3,000 form polls and 2 of 3,000 text polls built a frame. The comparison also covers GTK 4, Qt Widgets and Capy ([Capy beside GTK 4 and LCGF](docs/perf/vs.md#capy-beside-gtk-4-and-lcgf-on-one-machine)), a pixel-verified window resize ([docs/perf/RESULTS.md](docs/perf/RESULTS.md)) and the [capability matrix](docs/TARGETS.md).
+
+Re-measured at v0.3.0 on one machine (AMD Ryzen 7 8700F, ReleaseFast with `-Dcpu=x86_64_v3`, the `bench/vs` harnesses, pinned to one core, 11 interleaved pairs):
+
+- springs: LCGF 32.5 µs, Dear ImGui 78.8 µs (LCGF faster in 11 of 11 pairs);
+- list: LCGF 8.6 µs, Dear ImGui 15.3 µs (11 of 11);
+- resident after one idle frame: LCGF 368 KiB, Clay 376 KiB;
+- first frame: level with Clay, within noise.
+
+The frames do not contain the same work: Dear ImGui emits 8 anti-aliased vertices per springs bar and builds glyph vertices on list, which LCGF does not ([docs/perf/vs.md](docs/perf/vs.md)). CI re-measures every framework on each push to main and publishes the result (the links above).
 
 ### Binary size and memory
 
@@ -179,20 +188,28 @@ LCGF is 1.055 times Dear ImGui on list, 1.418 times on springs and 1.026 times C
 
 Same run and conditions as above: VmRSS after the idle scene's first frame, median of 5; GPU driver memory is not included because no harness opens a device. [bench/gates/README.md](bench/gates/README.md)
 
-- Binary size, recorded gates (`zig build size`, ReleaseSmall, x86_64-linux, x86_64_v3; text + rodata + data, then bss): the golden-dump example 74,683 B loaded and 1,550,856 B bss; the bench harness 258,972 B loaded and 7,440,964 B bss. The bench harness carries a static buffer for 4,096 nodes, so these are upper bounds, not a footprint. [bench/gates/README.md](bench/gates/README.md)
+- Binary size, recorded gates at v0.3.0 (`zig build size -Dtarget=x86_64-linux -Dcpu=x86_64_v3`; text + rodata + data, then bss): the golden-dump example 102,903 B loaded and 1,551,312 B bss; the bench harness 522,134 B loaded and 11,558,796 B bss. The bench harness's static buffers are sized for 8,192 nodes, so these are upper bounds, not a footprint. [bench/gates/README.md](bench/gates/README.md)
+- Embedded demos: the Cortex-M7 demo takes 67,020 B of flash (limit 70 KiB) and the RV32IMAC demo 106,628 B (limit 110 KiB); static RAM is 26,740 B, and `-Dno-float` builds take 30,638 and 30,834 B.
 - Memory per node: `Context.requiredBytes` measures 1005 bytes per node of capacity, and `Look` and the GPU `Quad` stay at 32 and 136 bytes. [docs/perf/bytes.md](docs/perf/bytes.md)
 - Loaded bytes against Capy and GTK 4 on one 2-core VM: LCGF 63,666 B (ReleaseSmall) and 380 KiB resident after one frame, Capy 377,098 B (ReleaseFast, GTK shared) and 100,800 KiB, GTK 4 22,671 B (GTK shared) and 101,360 KiB. [docs/perf/vs.md](docs/perf/vs.md)
 
 ### v0.3.0 against v0.2.0
 
-AMD Ryzen 7 8700F, Linux 7.0.10, Zig 0.18.0-dev.1151+8dfb7a7cc, ReleaseFast, benchmark pinned to one core, 12 interleaved before/after pairs per scene, medians of 3,000 frames (`bench`) or 200 (`app-text-bench`).
+AMD Ryzen 7 8700F, Linux 7.0.10, Zig 0.18.0-dev.1151+8dfb7a7cc, ReleaseFast, benchmark pinned to one core, interleaved before/after pairs, against `cacfa428` (v0.2.0); medians of 3,000 frames (`bench`) or 200 (`app-text-bench`).
 
-| Frame | v0.2.0 | v0.3.0 |
-|---|---:|---:|
-| 1,000 cards under `Frame.reuse` (`reuse1000`) | 359.2 µs | 262.3 µs |
-| One styled text leaf (`f.textSpans`, TEXT-7) | 694.5 µs | 53.0 µs |
+| Frame | v0.2.0 | v0.3.0 | Median paired change | Pairs faster in v0.3.0 |
+|---|---:|---:|---:|---:|
+| 1,000 cards under `Frame.reuse` (`reuse1000`) | 369.9 µs | 268.2 µs | −99.5 µs | 12 of 12 |
+| 100 cards under `Frame.reuse` (`reuse100`) | | | −0.6 µs | 20 of 21 |
+| One styled text leaf (`f.textSpans`, TEXT-7) | 699.3 µs | 52.3 µs | −647.1 µs | 12 of 12 |
+| list | 7.15 µs | 7.10 µs | 0.0 µs | level |
+| springs | 39.9 µs | 39.8 µs | within noise | level |
+| resize | 12.8 µs | 12.1 µs | within noise | level |
+| form (221 nodes in both, same scene files) | | | −0.3 µs | 14 of 15 |
+| rows (4,291 nodes in both, same scene files) | | | −7.6 µs | 14 of 15 |
+| springs on an AVX-512 host (8-lane cap, native build) | | | −5.1 µs | 20 of 21 |
 
-The `reuse1000` build pass fell from 268.7 to 172.6 µs in all 12 pairs. The plain text frame is unchanged (47.0 and 46.7 µs). [docs/perf/RESULTS.md](docs/perf/RESULTS.md)
+`reuse100` was measured with 16 lanes after the scan-or-search fix. Bundled bitmap text in the software back end costs 0.76 ms against 0.45 ms for 9,530 glyphs, the price of drawing it correctly. [docs/perf/RESULTS.md](docs/perf/RESULTS.md)
 
 Reproduce with [docs/guide/perf.md](docs/guide/perf.md) and [docs/CHECKS.md](docs/CHECKS.md).
 

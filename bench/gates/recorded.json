@@ -104,12 +104,12 @@
  },
  "size": {
   "golden-dump": {
-   "loaded": 74683,
-   "bss": 1550856
+   "loaded": 102903,
+   "bss": 1551312
   },
   "bench": {
-   "loaded": 258972,
-   "bss": 7440964
+   "loaded": 522134,
+   "bss": 11558796
   }
  },
  "first-frame": {

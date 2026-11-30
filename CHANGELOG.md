@@ -85,7 +85,7 @@
     that animates its layout inside another that does moves once;
   - nothing is copied from a frame that hit `Limits.depth`;
   - a full memo table gives new ids the rows of ids no longer asked for;
-  - `reuse` costs O(log n) in the frame's text, custom and extras rows, not O(n);
+  - `reuse` finds a subtree's text, custom and extras rows by a scan of a short column or a binary search of a long one, not by scanning the frame;
   - `end` on the default grid after a frame on another grid lays a copy out again;
   - `Frame.transition` scans the tween table only when it is nearly full.
 - The desktop examples are packages on `lcgf_app`, written as an application is: `main` calls `lcgf_app.run`, build.zig calls `lcgf.addApp` with the render back end left at its default. dashboard draws its charts with `Frame.canvas`; viewport's sphere is a `Surface` drawn by a WGSL shader, and a CPU-shaded `lcgf_app.Image` in the software window; texture gives its inner UI as an `lcgf_app.Image`. `ci/run.sh examples` builds and tests each package, `examples-x11` runs each window on the GPU and in software. [Examples](examples/README.md)
@@ -98,9 +98,11 @@
 - A run-time slider or number field over a reversed range clamps into it instead of panicking.
 - Combobox, context menu, date picker and toast have `ct.*` forms that work inside `ComptimeUi` beside any other widget.
 - `dialog.showFace`, `combobox.inputFace`/`listFace`, `contextmenu.showFace`, `datepicker.buttonFace`/`dialogFace` and `toast.showFace` restyle them.
-- `Frame.reuse` over 1,000 memoized subtrees builds a frame in 172.6 µs instead of 268.7 µs, and the whole frame takes 262.3 µs instead of 359.2 µs (median of 12 interleaved pairs, ReleaseFast, Ryzen 7 8700F, one pinned core); with 100 subtrees it costs 0.6 µs more (15.9 to 16.4 µs). [docs/perf/RESULTS.md](docs/perf/RESULTS.md)
-- A frame with one styled text leaf (`f.textSpans`) takes 53.0 µs instead of 694.5 µs (TEXT-7; the `app-text-bench` frame, 12 pairs, same machine); the plain frame is unchanged (46.7 against 47.0 µs), and the text service's frames are unchanged within 1% (45.1 µs steady against 45.0).
-- The list and resize build-pass regression found while measuring this release (labels built through `widgets_label.label` and `textStyled`, from `3e7bfc3e`) is fixed in `f06ed448`: the list frame takes 7.0 µs, back to v0.2.0's level (7.8 µs before the fix). TODO(lead): source
+- `Frame.reuse` over 1,000 memoized subtrees takes 268.2 µs a frame instead of 369.9 µs (12 of 12 interleaved pairs, ReleaseFast, Ryzen 7 8700F, one pinned core); with 100 subtrees it is 0.6 µs faster than v0.2.0 (20 of 21 pairs). [docs/perf/RESULTS.md](docs/perf/RESULTS.md)
+- A frame with one styled text leaf (`f.textSpans`) takes 52.3 µs instead of 699.3 µs (TEXT-7; the `app-text-bench` frame, 12 of 12 pairs, same machine); the plain frame is unchanged within noise.
+- The list frame takes 7.10 µs against v0.2.0's 7.15 µs, and springs and resize are level within noise; the form and rows scenes are 0.3 µs and 7.6 µs faster on like-for-like scenes (v0.2.0 built with the same scene files: 221 and 4,291 nodes).
+- SIMD uses at most 8 lanes unless `-Dlanes` asks for more (AVX-512 hosts: springs 5.1 µs faster, 21 pairs, native build).
+- `Frame.reuse` finds a subtree's text, custom and extras rows by a scan (short columns) or a binary search (long ones), with the two bounds searched together (`reuse1000` 27% faster, `reuse100` 0.6 µs faster than v0.2.0).
 
 ### Removed
 
@@ -130,6 +132,8 @@
 - The comptime front end reports `pressed` as a level, not an edge; the overlays use `popover.ctPress` for the edge.
 - The recipe overlays keep a private page for per-row hiding.
 - The one-axis scroll form (`widgets_scroll.open`) is not yet a tier over the two-axis core (`openArea`).
+- sw draws the bundled font at 1.7 times its old cost (0.76 against 0.45 ms for 9,530 glyphs); trimming blank cell columns is the follow-up.
+- `Context.initZeroed` builds its Context on the stack (about 12 KiB of resident memory); an `initZeroedInto` is a follow-up.
 
 ## 0.2.0 — 2026-11-27
 
