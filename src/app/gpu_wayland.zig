@@ -215,6 +215,13 @@ pub const Window = struct {
         return p.w.background;
     }
 
+    /// Waits for the last frame's callback and a free image, before the loop reads the input:
+    /// the frame is then built from input as new as the display can show. At once while no
+    /// frame is on its way.
+    pub fn ready(p: *Window) void {
+        if (p.w.framePending()) _ = p.shown();
+    }
+
     /// The image the next frame goes to, once the last frame's callback came; null when
     /// neither is there within `wait_ms`.
     fn shown(p: *Window) ?u32 {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- The GPU loop waits for the display before it reads the input, where the platform can (`P.ready`, Wayland): a frame was built from input read before the wait, a refresh old when it was drawn. From input read to frame committed: 15.8 ms to 1.2 ms at 60 Hz.
+
 ### Fixed
 
 - The Wayland GPU window froze for up to 100 ms after a click, a key or anything else followed by no more events: `Wayland.settle` handled the events already there, the frame callback among them, and then slept its whole timeout. Test "wayland: settle does not sleep past a frame callback that already came".

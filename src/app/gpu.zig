@@ -67,6 +67,7 @@
 //!   fn kept(p: *const P) ?*const DrawList        the list of the last rows given
 //!   fn canvasUploaded(p: *const P) ?usize        canvas bytes the last `present` wrote
 //!
+//!   fn ready(p: *P) void            optional: waits for the next frame's turn before `poll`
 //!   fn poll(p: *P, ev: *Events) Polled           the shell's events since the last poll
 //!   fn apply(p: *P, platform: *const lcgf.context.Platform) void   cursor, IME, title
 //!   fn wait(p: *P, seconds: f32, pace: scheduler.Pace) void        asleep until an event
@@ -459,6 +460,9 @@ pub fn Gpu(comptime P: type) type {
             // tidy: allow(unbounded-loop) the event loop: it ends when the window closes or
             // `clock` says
             while (true) {
+                // Not after `poll`: what it reads would be as old as the wait by the time it
+                // is drawn.
+                if (@hasDecl(P, "ready")) w.ready();
                 const polled = w.poll(&ev);
                 if (polled == .closed) break;
                 const exposed = polled == .exposed;
