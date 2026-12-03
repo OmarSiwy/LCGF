@@ -101,18 +101,40 @@ pub fn normalize(shape: RoundedRect) Error!RoundedRect {
     return out;
 }
 
+/// `shape` moved in by `edges` (left, top, right, bottom; negative moves out), its radii
+/// shrunk or grown with it, collapsed to its centre line where the edges cross. Asserts that
+/// `edges` holds no NaN.
 fn insetShape(shape: RoundedRect, edges: [4]f32) RoundedRect {
+    for (edges) |e| std.debug.assert(!std.math.isNan(e));
+    // Finite inputs can still overflow (a spread or blur near f32's largest value, or a shape
+    // already moved there by an offset), so every value is clamped to the finite range before
+    // and after the arithmetic: for finite values the clamp is the identity. `x0 * 0.5 +
+    // x1 * 0.5` is `(x0 + x1) * 0.5` exactly (halving is exact) without overflowing.
+    const e = [4]f32{ finite(edges[0]), finite(edges[1]), finite(edges[2]), finite(edges[3]) };
     const r = shape.rect;
-    const x0 = r.x0 + edges[0];
-    const y0 = r.y0 + edges[1];
-    const x1 = r.x1 - edges[2];
-    const y1 = r.y1 - edges[3];
+    const x0 = finite(finite(r.x0) + e[0]);
+    const y0 = finite(finite(r.y0) + e[1]);
+    const x1 = finite(finite(r.x1) - e[2]);
+    const y1 = finite(finite(r.y1) - e[3]);
+    const mx = x0 * 0.5 + x1 * 0.5;
+    const my = y0 * 0.5 + y1 * 0.5;
     var out = shape;
-    out.rect = .{ .x0 = @min(x0, (x0 + x1) * 0.5), .y0 = @min(y0, (y0 + y1) * 0.5), .x1 = @max(x1, (x0 + x1) * 0.5), .y1 = @max(y1, (y0 + y1) * 0.5) };
+    out.rect = .{ .x0 = @min(x0, mx), .y0 = @min(y0, my), .x1 = @max(x1, mx), .y1 = @max(y1, my) };
     const horizontal = [4]usize{ 0, 2, 2, 0 };
     const vertical = [4]usize{ 1, 1, 3, 3 };
-    inline for (0..4) |k| out.radii[k] = .{ @max(shape.radii[k][0] - edges[horizontal[k]], 0), @max(shape.radii[k][1] - edges[vertical[k]], 0) };
+    inline for (0..4) |k| out.radii[k] = .{
+        @max(finite(finite(shape.radii[k][0]) - e[horizontal[k]]), 0),
+        @max(finite(finite(shape.radii[k][1]) - e[vertical[k]]), 0),
+    };
+    // tidy: allow(swallowed-error) every rect value and radius is finite and every radius is at
+    // least 0 by the clamps above, and the powers are `shape`'s, which callers normalized.
     return normalize(out) catch unreachable;
+}
+
+/// `v` clamped to f32's finite range: infinities become the largest finite value of their sign.
+fn finite(v: f32) f32 {
+    const max = std.math.floatMax(f32);
+    return std.math.clamp(v, -max, max);
 }
 
 fn offsetShape(shape: RoundedRect, offset: [2]f32) RoundedRect {
@@ -638,6 +660,25 @@ pub fn rasterize(dst: surface.Surface, shape: RoundedRect, description: Descript
 }
 
 const testing = std.testing;
+
+test "an inset, spread or blur that overflows f32 paints and bounds without failing" {
+    const big = std.math.floatMax(f32);
+    const shape: RoundedRect = .{ .rect = .{ .x0 = 2, .y0 = 2, .x1 = 14, .y1 = 14 }, .radii = @splat(.{ 3, 3 }) };
+    for ([_]f32{ big, -big, big / 3, 1e30 }) |amount| {
+        const shadows = [_]Shadow{.{ .offset = .{ big, -big }, .sigma = @abs(amount) / 4, .spread = amount, .color = .{ 0, 0, 0, 1 } }};
+        const description: Description = .{ .shadows = &shadows, .padding = @splat(@abs(amount)) };
+        const b = try bounds(shape, description);
+        try testing.expect(std.math.isFinite(b.x0));
+        try testing.expect(std.math.isFinite(b.x1));
+        try testing.expect(std.math.isFinite(b.y0));
+        try testing.expect(std.math.isFinite(b.y1));
+    }
+    const inset = insetShape(shape, @splat(-big));
+    try testing.expect(std.math.isFinite(inset.rect.x0));
+    try testing.expect(std.math.isFinite(inset.rect.x1));
+    try testing.expect(std.math.isFinite(inset.radii[0][0]));
+    try testing.expectEqual(insetShape(shape, .{ 1, 2, 3, 4 }), insetShape(shape, .{ 1, 2, 3, 4 }));
+}
 
 test "gradient border shadow and separate focus outline coexist in one texture" {
     var stops: [3]brushes.Segment = undefined;
