@@ -34,8 +34,8 @@ simd: vector width, column access and branch-free scalar selects.
 - `fn maxF(a: anytype, b: @TypeOf(a)) @TypeOf(a)`: `a > b ? a : b`, for f32 or a vector of f32: a tie or a NaN `a` gives `b`, the same on every target.
 - `fn minF(a: anytype, b: @TypeOf(a)) @TypeOf(a)`: `a < b ? a : b`: as `maxF`, a tie or a NaN `a` gives `b`.
 - `fn b2f(c: bool) f32`: 1.0 or 0.0, built from the bit pattern so that it stays a mask operation instead of becoming a compare-and-jump.
-- `fn andB(a: bool, b: bool) bool`: `a and b` as one bitwise AND, with no short-circuit jump.
-- `fn orB(a: bool, b: bool) bool`: `a or b` as one bitwise OR.
+- `fn andB(a: bool, b: bool) bool`
+- `fn orB(a: bool, b: bool) bool`
 - `fn find(col: []const u32, len: u32, needle: u32) u32`: First index of `needle` in `col[0..len]`, or `none`.
 - `fn firstBelow(col: []const u32, len: u32, bound: u32) u32`: First index of a value below `bound` in `col[0..len]`, or `none`.
 - `fn rank(col: []const u32, len: u32, bound: u32) u32`: Number of values in `col[0..len]` that are below `bound`.
@@ -58,7 +58,7 @@ Fields: `time`, `dt`, `viewport`, `scale`, `pointer`, `buttons`, `wheel`, `scrol
 - `none = types.none`: No contact has the id (`contact` result).
 - `fn contact(in: *const Input, id: u32) u32`: Row of the contact with pointer id `id` in `contacts`, or `none`.
 - `fn typed(in: *const Input, e: Event) []const u8`: The UTF-8 a `.text` event typed; empty for key events.
-- `fn stamp(in: *const Input) u64`: Fingerprint of everything except the clock.
+- `fn stamp(in: *const Input) u64`
 
 ### `Input.Keys` (struct)
 256 key states as a bit set.
@@ -94,7 +94,6 @@ Recorded input, replayed one frame per `next` call, so tests can drive the core 
 Fields: `src`, `at`, `line`, `in`, `started`
 
 - `Buffers = struct { text: []u8, events: []Input.Event, contacts: []Input.Contact }`: Caller-owned storage for the per-frame slices of the returned Input.
-- `Error = error{ Syntax, BufferFull }`
 - `fn next(r: *Replay, buf: Buffers) Error!?*const Input`: The next frame, or null after the last.
 
 ## `lcgf.types` (src/core/types.zig)
@@ -143,7 +142,7 @@ Fields: `x0`, `y0`, `x1`, `y1`
 - `fn w(r: Rect) f32`
 - `fn h(r: Rect) f32`
 - `fn array(r: Rect) [4]f32`
-- `fn intersect(a: Rect, b: Rect) Rect`: Stored as (x0, y0, -x1, -y1), the intersection of two rects is one @max.
+- `fn intersect(a: Rect, b: Rect) Rect`
 - `fn contains(r: Rect, x: f32, y: f32) bool`
 
 ### `Size` (struct)
@@ -212,7 +211,7 @@ Columns carved from a caller-owned buffer.
 
 - `column_align = 64`: Each column starts on its own cache line.
 - `fn copyRows(comptime S: type, dst: *const S, dst_at: usize, src: *const S, src_at: usize, n: usize) void`: Copies rows [src_at, src_at + n) of every column in `src` to rows starting at `dst_at` in `dst`.
-- `fn copyRowsExcept(comptime S: type, dst: *const S, dst_at: usize, src: *const S, src_at: usize, n: usize, comptime skip: []const []const u8) void`: `copyRows` of every column but those named in `skip`.
+- `fn copyRowsExcept(comptime S: type, dst: *const S, dst_at: usize, src: *const S, src_at: usize, n: usize, comptime skip: []const []const u8) void`
 
 ### `Carver` (struct)
 Bump pointer over a caller-owned buffer.
@@ -326,7 +325,7 @@ fmt: the format of a formatted label (`spec.text("Volume {.1} dB", .{.volume})`,
 - `Seg = struct { kind: Kind, prec: u8 = 0, arg: u32 = 0, start: u32 = 0, len: u32 = 0 }`: A piece of the output: format text (`start`, `len` into it), or argument `arg` written as `kind` (with `prec` decimals, an f32).
 - `max_prec = 6`
 - `fn maxSegs(text: []const u8) usize`: An upper bound on the segments of `text`: one per placeholder or brace, one per text run.
-- `fn parse(text: []const u8, args: []const Kind, out: []Seg) Error!usize`: The segments of `text` for arguments of kinds `args`, into `out` (at least `maxSegs` long); returns how many.
+- `fn parse(text: []const u8, args: []const Kind, out: []Seg) Error!usize`: The segments of `text` for arguments of kinds `args`, into `out` (at least `maxSegs` long); returns how many, at most `maxSegs(text)`.
 - `fn kindOf(comptime T: type) ?Kind`: The kind a field of Zig type `T` formats as, or null when it cannot be an argument.
 - `fn write(segs: anytype, text: []const u8, args: anytype, sink: *Sink) void`: Writes `segs` of `text` to `sink`, reading argument values from `args`, anything with `str(i) []const u8`, `boolean(i) bool`, `uint(i) u64` (a u32), `byte(i) u64` (a u8) and `float(i) f32` for argument i.
 - `fn Fields(comptime State: type, comptime names: []const []const u8) type`: The arguments of a format as fields of a Zig value: argument i is field `names[i]` of `state`.
@@ -394,8 +393,8 @@ layout: a fixed sequence of linear passes over the tree columns.
 
 ### Top level
 
-- `pass_call: std.builtin.CallModifier = .always_inline`: SIMD.
-- `fn prepare(t: anytype) void`
+- `pass_call: std.builtin.CallModifier = .always_inline`: How the frame's passes are called from code that knows its tree at compile time (the comptime static pipeline): inlined into that instantiation, so its constant columns and axis fold (about 16-49% fewer instructions per frame).
+- `fn prepare(t: anytype) void`: SIMD.
 - `fn applyText(t: anytype, tx: *const Texts, axis: Axis) void`: Scatters measured text extents into their leaf nodes for one axis.
 - `fn fit(t: anytype, axis: Axis) void`: Bottom-up: natural size of every node on one axis.
 - `fn fitFlex(t: *Tree, fx: *const Flex, axis: Axis) void`: `fit` with the extra sizing rules of `fx` (flex.zig).
@@ -416,7 +415,7 @@ layout: a fixed sequence of linear passes over the tree columns.
 - `fn finalizeWith(t: anytype, options: rounding.Options) error{InvalidScale}!void`: Snap cumulative endpoints on the selected device grid, then derive exact transforms, ancestor clips and hit visibility.
 - `fn finalizeSpan(t: anytype, first: u32, last: u32) void`: Legacy finalization over an incremental subtree.
 - `fn snapSubtree(t: anytype, node: u32) void`: Puts the subtree under `node` on the pixel grid from `node`'s snapped origin instead of the window's, after `finalize`: its descendants move by the distance `node` snapped, and are finalized again.
-- `fn finalizeSpanWith(t: anytype, first: u32, last: u32, options: rounding.Options) error{InvalidScale}!void`
+- `fn finalizeSpanWith(t: anytype, first: u32, last: u32, options: rounding.Options) error{InvalidScale}!void`: `finalizeWith` over rows [first, last): snaps them on the grid of `options`, then re-derives clips and visibility.
 - `fn snapSpanDefault(t: anytype, first: u32, last: u32) void`: `snapSpan` on the default grid, as `finalizeSpan` snaps.
 - `fn clipSpanAuto(t: anytype, first: u32, last: u32) void`: The clip half of finalize over rows [first, last), after `snapSpan` of those rows and `inherit.all` of the tree (`*Tree`).
 - `fn run(t: anytype, tx: *Texts, viewport: [2]f32) void`: Diagonal: every pass in order, for text that does not wrap (or whose `w`/`h` the caller has already settled).
@@ -518,9 +517,9 @@ grid: two-dimensional layout in rows and columns of tracks, after CSS Grid (http
 - `fn autoPlace(gs: *Grids) void`
 - `fn fit(t: *Tree, gs: *Grids, axis: Axis) void`: `layout.fit` for a tree with grids.
 - `fn fitWith(t: *Tree, gs: *Grids, fx: anytype, axis: Axis) void`: `fit` with the flex rules of `fx` (a `*const Flex`, or void for none) on the rows around the grids, for a page with both.
-- `fn fitWithOpts(t: *Tree, gs: *Grids, fx: anytype, axis: Axis, comptime opts: FlexOptions) void`: `fitWith` with the flex features of `opts` compiled in (`layout.fitFlexOpts`).
+- `fn fitWithOpts(t: *Tree, gs: *Grids, fx: anytype, axis: Axis, comptime opts: FlexOptions) void`
 - `fn resolve(t: *Tree, gs: *Grids, axis: Axis, viewport: f32) void`: `layout.resolve` for a tree with grids.
-- `fn resolveWith(t: *Tree, gs: *Grids, fx: anytype, axis: Axis, viewport: f32) void`: `resolve` with the flex rules of `fx`, as `fitWith`.
+- `fn resolveWith(t: *Tree, gs: *Grids, fx: anytype, axis: Axis, viewport: f32) void`
 - `fn run(t: *Tree, tx: *Texts, gs: *Grids, viewport: [2]f32) void`: Every pass in order, as `layout.run`, with `fit` and `resolve` taken from this file.
 
 ### `Track` (struct)
@@ -1509,13 +1508,9 @@ The signals of a UI over `State` declared by `spec`.
 - `dirty_masks: [field_count]Mask = withDerived(bindMasks(.ancestors))`: For each state field: every node a change can touch in either pass, which is every node bound to it or to a field derived from it, and their ancestors (the probe's `dirty_masks`; `layout_masks | paint_masks` is a subset).
 - `layout_masks: [field_count]Mask = withDerived(bindMasks(.layout))`: For each state field: the nodes to lay out again (and so paint again) when it changes.
 - `Pending = @Int(.unsigned, effect_count)`: One bit per effect.
-- `fn FieldType(comptime field: Field) type`: The type a setter of `field` takes.
+- `fn FieldType(comptime field: Field) type`
 - `fn isSet(m: Mask, i: usize) bool`: Whether node `i` is set in `m`.
 - `fn orInto(dst: *Mask, comptime m: Mask) void`: `dst |= m` for a constant `m`: one OR for an integer mask, one per nonzero word for an array, so a field's setter touches only the words its nodes are in.
-
-### `Signals(..).FieldType(..)` (generic struct)
-The type a setter of `field` takes.
-
 
 ### `Signals(..).Runtime` (struct)
 The run-time half of the signals: the state and the nodes it has made dirty.
@@ -1611,7 +1606,7 @@ Portable surface preparation and ordinary frame integration.
 
 ### Top level
 
-- `TreeInput = struct { value: *const tree.Tree, nodes: NodeMap, scratch: []decoration.Clip }`
+- `TreeInput = struct { value: *const tree.Tree, nodes: NodeMap, scratch: []decoration.Clip }`: The tree, node map and clip scratch of `View.tree`; `scratch` is reused per primitive.
 - `fn measure(shape: decoration.RoundedRect, description: decoration.Description, scale: f32, limits: Limits) Error!decoration.Dimensions`: Query before allocating/carving.
 - `fn bake(shape: decoration.RoundedRect, description: decoration.Description, scale: f32, clips: []const decoration.Clip, quality: decoration.Quality, limits: …`: Bake the declared decoration model (including analytic box shadows) into supplied pixels.
 - `fn row(style: *const types.Style) tree.Template`: Reserve the one sparse paint-extra row while building the node, before its descendants.
@@ -1622,12 +1617,14 @@ Portable surface preparation and ordinary frame integration.
 - `fn applyClips(dst: surface.Surface, clips: []const decoration.Clip, view: View) Error!void`: Applies the intersection at each coverage sample, avoiding double-darkening where two identical rounded edges meet.
 
 ### `Limits` (struct)
+Budgets a prepared surface may not exceed: size, bytes, clip depth, layers and blur.
 
 Fields: `width`, `height`, `bytes`, `clips`, `layers`, `blur_sigma`
 
-- `fn pixels(limits: Limits, width: u32, height: u32) Error!usize`
+- `fn pixels(limits: Limits, width: u32, height: u32) Error!usize`: Returns the pixels a `width` x `height` surface needs, rows padded to whole vectors.
 
 ### `Painted` (struct)
+The result of `bake`: the image borrows `bake`'s `rgba` buffer and lives as long as it.
 
 Fields: `image`, `source`, `rect`, `scale`
 
@@ -1640,11 +1637,13 @@ Fields: `quads`, `runs`, `len`
 - `fn init(carver: *mem.Carver, nodes: u32, text: *const Texts) NodeMap`
 
 ### `Resources` (struct)
+What `drawRange` samples, borrowed for the call: images by texture, glyphs, custom images.
 
 Fields: `images`, `glyphs`, `customs`
 
 
 ### `View` (struct)
+Where and how `drawRange` draws: origin and scale of the surface, clips and node range.
 
 Fields: `origin`, `scale`, `quality`, `clips`, `tree`, `nodes`
 
@@ -1794,7 +1793,7 @@ Composed decoration rasterization into caller-owned RGBA8 surfaces.
 - `fn validateClipSources(destination: []const u32, clips: []const Clip) Error!void`
 - `fn validateSources(destination: []const u32, description: Description, clips: []const Clip) Error!void`: Checks all borrowed paint/clip images before a clear or write.
 - `fn transformed(matrix: [6]f32, x: F, y: F) [2]F`
-- `fn clipCoverage(clips: []const Clip, x: F, y: F) F`
+- `fn clipCoverage(clips: []const Clip, x: F, y: F) F`: Coverage of the sample points (x, y), one per lane: the product of every clip's coverage (0 or 1 for a rounded clip, the mask's value for a coverage clip).
 - `fn pathClip(coverage: []const u8, box: paths.Box, scale: f32, rgba: []u32) Error!Clip`: Converts the existing path rasterizer's u8 output to a borrowed RGBA coverage clip.
 - `fn validate(description: Description) Error!void`
 - `fn bounds(shape: RoundedRect, description: Description) Error!Rect`: Conservative logical paint bounds, including outward border, outline, and three-sigma shadow halos.
@@ -2454,9 +2453,9 @@ Fields: `quads`, `quad_len`, `runs`, `run_len`, `customs`, `custom_len`, `canvas
 - `CmdColumns = struct { kind: []u8, first: []u32, count: []u32, key: []u32 }`: `key` is texture << 16 | material for quad batches, 0 otherwise.
 - `OpColumns = struct { kind: []u8, key: []u32, ref: []u32 }`: Paint's intermediate stream: one op per painted quad, text run or custom draw, in paint order, before quads with equal keys merge into commands.
 - `Depth = struct { quad: []f32, cmd: []f32, opaques: []u32 }`: `quad[i]` is quad i's depth and `cmd[k]` that of text or custom command k, in (0, 1), smaller in front (later in paint order).
-- `fn init(carver: *mem.Carver, nodes: u32, texts: u32, customs: u32) DrawList`
+- `fn init(carver: *mem.Carver, nodes: u32, texts: u32, customs: u32) DrawList`: An empty list carved from `carver` for `nodes` quads, `texts` runs and `customs` custom draws, each table with one spare row (emitters write first and advance after).
 - `fn command(d: *const DrawList, i: u32) Cmd`: Command `i` as a tagged union, for a renderer's one switch per command.
-- `fn quadBytes(d: *const DrawList) []const u8`: The instance data, ready for one buffer write.
+- `fn quadBytes(d: *const DrawList) []const u8`: The instance data, ready for one buffer write: a view of `quads[0..quad_len]`, valid until the next paint rewrites the rows.
 
 ## `lcgf.opentype` (src/text/font/opentype.zig)
 
@@ -2597,7 +2596,7 @@ paint: tree and side lists in, draw list out, in three linear sweeps.
 
 ### Top level
 
-- `fn emit(t: *Tree, tx: *const Texts, cu: *const Customs, strings: []const u8, d: *DrawList) void`: Tree and side lists in, draw list out.
+- `fn emit(t: *Tree, tx: *const Texts, cu: *const Customs, strings: []const u8, d: *DrawList) void`: Paints tree `t` and its side lists into `d`, nodes in row order, rewriting every row and count of `d`.
 - `fn emitLayered(t: *Tree, tx: *const Texts, cu: *const Customs, strings: []const u8, ly: *const Layers, d: *DrawList) void`: `emit` with nodes painted in stacking-layer order: `ly.c.order` as written by `overlay.order`, so a raised node and its subtree draw over every row of a lower layer.
 - `fn encode(d: *DrawList) void`: Sweep 3 alone: `d.op[0..op_len]` -> commands by run-length encoding.
 - `fn fade(color: u32, alpha: f32) u32`: `color` (rgba8, alpha in the top byte) with its alpha times `alpha`, rounded.
@@ -2622,7 +2621,7 @@ Fields: `x0`, `y0`, `x1`, `y1`
 - `fn add(g: *Region, box: [4]f32) void`: Adds `box` (x0, y0, x1, y1) to the slot whose area grows least by it, the lowest such slot on a tie: a box inside or overlapping a slot joins it, a distant one takes an empty slot while there is one.
 - `fn rect(g: *const Region, k: u32) [4]f32`: Slot `k` as (x0, y0, x1, y1); empty slots have x0 > x1.
 - `fn bounds(g: *const Region) [4]f32`: The smallest rect holding every slot, for a back end with one scissor rect.
-- `fn scissor(box: [4]f32, size: [2]u32, scale: f32) [4]u32`: `box` as a scissor rect (x, y, w, h) on a target of `size` physical pixels, with `scale` physical pixels per logical one: rounded outwards to whole pixels and clamped to the target, so an empty box gives w = h = 0 and `everything` the whole target.
+- `fn scissor(box: [4]f32, size: [2]u32, scale: f32) [4]u32`
 - `fn touches(g: *const Region, box: [4]f32) bool`: True when `box` (x0, y0, x1, y1) overlaps a slot by some area.
 - `fn count(g: *const Region) u32`: Number of non-empty slots.
 - `fn pixels(g: *const Region) f32`: Pixels covered, counting an overlap of two slots twice.
@@ -2691,7 +2690,7 @@ order: paint order and batching.
 ### Top level
 
 - `Counts = struct { quads: u32 = 0, text: u32 = 0, custom: u32 = 0 }`: Quad batches, text and custom commands in `d`, for the batch-count records.
-- `fn counts(d: *const DrawList) Counts`
+- `fn counts(d: *const DrawList) Counts`: Counts the commands of each kind in `d.cmd[0..cmd_len]`; canvas commands are not counted.
 - `fn mergeAcrossText(d: *DrawList) void`: Reorders `d`'s op stream so that fewer commands result, then encodes it again.
 - `fn depthOrder(d: *DrawList) void`: For a back end with a depth buffer (Qt's scene graph renderer does the same with its opaque batches).
 
@@ -2732,12 +2731,12 @@ A path as two column sets the caller owns: `verb[0..verbs]` and the points they 
 
 Fields: `verb`, `x`, `y`, `verbs`, `points`
 
-- `fn init(verb: []Verb, x: []f32, y: []f32) Path`
-- `fn moveTo(p: *Path, x: f32, y: f32) void`
-- `fn lineTo(p: *Path, x: f32, y: f32) void`
-- `fn quadTo(p: *Path, cx: f32, cy: f32, x: f32, y: f32) void`
+- `fn init(verb: []Verb, x: []f32, y: []f32) Path`: An empty path over the caller's columns, which it borrows for its whole life.
+- `fn moveTo(p: *Path, x: f32, y: f32) void`: Appends `move`: a new contour starting at (x, y).
+- `fn lineTo(p: *Path, x: f32, y: f32) void`: Appends `line` to (x, y).
+- `fn quadTo(p: *Path, cx: f32, cy: f32, x: f32, y: f32) void`: Appends `quad` through control point (cx, cy) to (x, y).
 - `fn cubicTo(p: *Path, c0x: f32, c0y: f32, c1x: f32, c1y: f32, x: f32, y: f32) void`
-- `fn close(p: *Path) void`
+- `fn close(p: *Path) void`: Appends `close`, which consumes no point.
 - `fn clear(p: *Path) void`: Empties the path, keeping its columns.
 
 ### `Polyline` (struct)
@@ -2903,7 +2902,7 @@ Glyph rasteriser: TrueType outlines to 8-bit coverage, by accumulated signed are
 - `fn fill(o: *const Outline, scale: f32, dx: f32, b: Box, acc: []f32) void`: Accumulates the signed area of every contour of `o` (scaled by `scale`, shifted right by `dx` pixels) into `acc`, which it zeroes first.
 - `fn segments(o: *const Outline, scale: f32, dx: f32, b: Box, out: *Segments) error{NoSpace}!void`: Appends the edges of `o` (curves flattened as `fill` flattens them) to `out`, in the pixel space of box `b`: x right from its left side, y down from its top.
 - `fn coverage(acc: []const f32, out: []u8, n: usize) void`: SIMD.
-- `fn compare(gb: Box, got: []const u8, r: Ref) Diff`
+- `fn compare(gb: Box, got: []const u8, r: Ref) Diff`: The `Diff` of image `got` in box `gb` against reference `r`.
 - `fn pixel(b: Box, px: []const u8, x: i32, y: i32) u8`: The pixel at column `x` (from the pen) and row `y` (rows above the baseline, the top row of the image being `b.top`), 0 outside the box.
 - `fn render(face: opentype.Face, r: Ref, o: *Outline, acc: []f32, out: []u8) struct { Box, []u8 }`: Rasterises one reference glyph here, into the caller's buffers.
 
@@ -2972,7 +2971,7 @@ Fields: `w`, `h`, `pixels`, `sky`, `sky_len`, `dirty`
 - `fn init(w: u32, h: u32, pixels: []u8, sky: Skyline) Atlas`: An empty atlas over the caller's `pixels` (`w * h`, cleared here) and skyline columns.
 - `fn clear(a: *Atlas) void`: Forgets every packed rectangle and clears the texture.
 - `fn pack(a: *Atlas, w: u32, h: u32) ?Rect`: Room for a `w` x `h` rectangle, or null when the atlas has none.
-- `fn put(a: *Atlas, r: Rect, src: []const u8) void`: Copies a `r.w` x `r.h` image (row by row, `src.len >= r.w * r.h`) into the texture at `r`.
+- `fn put(a: *Atlas, r: Rect, src: []const u8) void`: Copies a `r.w` x `r.h` image (row by row) into the texture at `r`.
 - `fn takeDirty(a: *Atlas) ?Upload`: The part of the texture to upload this frame: a region of `pixels` the GPU copy has not seen, as the arguments of a texture write (wgpu `queue.writeTexture`: data `pixels[offset..]`, `bytes_per_row`, origin `x`, `y`, extent `w`, `h`).
 - `fn uv(a: *const Atlas, r: Rect) [4]f32`: Texture coordinates of `r`: left, top, right, bottom in 0..1 (a quad's `uv`).
 
@@ -2986,7 +2985,7 @@ The atlas plus its glyph table: one row per image in the atlas.
 
 Fields: `atlas`, `rows`, `len`
 
-- `fn init(atlas: Atlas, rows: Rows) Cache`
+- `fn init(atlas: Atlas, rows: Rows) Cache`: An empty cache over `atlas` and the caller's row columns.
 - `fn find(c: *const Cache, k: u32) u32`: Row of the image with key `k`, or `none`.
 - `fn insert(c: *Cache, k: u32, w: u32, h: u32, frame: u32) u32`: Room for a `w` x `h` image with key `k` drawn in `frame`: a new row with its rectangle, or `none` when the atlas or the table is full.
 - `fn evict(c: *Cache, keep_from: u32) void`: Drops every image last drawn before frame `keep_from`.
@@ -3131,7 +3130,7 @@ The back-end contract: what every renderer (software, Vulkan, Metal, D3D12, GL E
 - `fn drawsCanvas(comptime B: type) bool`: Whether back end `B` draws `canvas` commands: it declares `drawCanvas(*const B, B.Pass, k: u32)`, drawing `DrawList.canvases[k]` inside `customs[k]`.
 - `fn drawUntilCustom(b: anytype, pass: @TypeOf(b.*).Pass, draw: *const DrawList, from: u32) u32`: Draws commands `from`, `from + 1`, ...
 - `fn glyphSpan(g: Glyphs, list: anytype, i: *u32, run: u32) [2]u32`: Text command `i.*`'s glyphs (run `run`) and those of the text commands after it, while each run's glyphs start where the last one's end; `i.*` is left at the last command taken.
-- `fn render(b: anytype, pass: @TypeOf(b.*).Pass, draw: *const DrawList) void`: Diagonal: the whole list, skipping custom draws.
+- `fn render(b: anytype, pass: @TypeOf(b.*).Pass, draw: *const DrawList) void`: Draws the whole list, skipping custom draws: the loop of `drawUntilCustom` for a host with nothing to draw between the UI's commands.
 
 ### `Glyphs` (struct)
 Glyph quads for the frame's text runs, produced by `protocol.Mono.quads` or by your own shaper.
@@ -3157,6 +3156,7 @@ Conformance scenes: small frames every back end must draw the same way.
 - `fn fill(s: *const Scene, d: *DrawList) void`: Copies a scene into a draw list carved with at least the `max_*` capacities.
 
 ### `Scene` (struct)
+One conformance scene: its draw-list rows, its commands, and the draws a back end makes.
 
 Fields: `name`, `viewport`, `quads`, `runs`, `customs`, `strings`, `cmds`, `draws`
 
@@ -3176,7 +3176,7 @@ The canvas batch (lcgf.canvas): every kind and cap, fills, strokes in a layer's 
 - `rows = 256`
 - `verts = 64`
 - `fn w(x: i32, y: i32) [2]i32`: World point at logical (x, y) from the camera's origin.
-- `fn build(s: *canvas.Instances) [2]canvas.Range`
+- `fn build(s: *canvas.Instances) [2]canvas.Range`: Appends the scene's shapes to `s` and returns two ranges: every row before the selection, and the selection.
 
 ### `canvas_scene.inset` (struct)
 A second canvas node over the first, under its parents' turn of 0.3 rad about its centre and a clip with rounded corners: the whole batch again, panned to the rects and arcs.
@@ -3199,7 +3199,7 @@ One scene, ready to draw: the draw list and its glyph quads, in caller-owned mem
 Fields: `buf`, `glyph_quads`, `first`, `count`, `draw`, `glyph_len`
 
 - `fn load(st: *Storage, s: *const Scene) void`: Fills the draw list and the glyphs for `s`.
-- `fn glyphs(st: *const Storage) iface.Glyphs`
+- `fn glyphs(st: *const Storage) iface.Glyphs`: The glyph quads `load` made, as a back end's `prepare` takes them; borrows `st`.
 
 ## `lcgf.quad_shader` (src/render/shaders/quad.zig)
 
@@ -3573,7 +3573,7 @@ Context: the runtime front end's state that outlives a frame (tier 1).
 
 - `Cursor = types.Cursor`
 - `Purpose = @import("../interact/keyboard.zig").Purpose`
-- `root_id = types.Id.from("ui.root")`
+- `root_id = types.Id.from("ui.root")`: The id of every frame's root, row 0, which `Context.begin` opens.
 
 ### `Limits` (struct)
 Capacities.
@@ -3614,7 +3614,7 @@ Fields: `limits`, `trees`, `texts`, `customs`, `strings`, `cur`, `canvas_gen`, `
 - `fn canvasRows(ctx: *Context) [2][]draw_list.CanvasDraw`: This frame's canvas rows and last frame's.
 - `fn redrawAll(ctx: *Context) void`: With `trackDamage`: the next frame's draw list covers the whole window, as for a host that has lost last frame's pixels (a new buffer).
 - `fn requiredBytes(limits: Limits) usize`: Bytes `init` needs.
-- `fn init(buffer: []align(mem.column_align) u8, limits: Limits) error{BufferTooSmall}!Context`: The buffer is the only memory the library will ever use.
+- `fn init(buffer: []align(mem.column_align) u8, limits: Limits) error{BufferTooSmall}!Context`: Carves every table of the context from `buffer`, which it borrows: the buffer must stay alive and unmoved, and unused by anything else, as long as the context is used.
 - `fn initZeroed(buffer: []align(mem.column_align) u8, limits: Limits) error{BufferTooSmall}!Context`: `init` over a buffer that is all zero bytes (a static buffer never used before, fresh `mmap` memory): it is not cleared, so capacity the frames never reach stays untouched and costs no resident memory.
 - `fn begin(ctx: *Context, in: *const Input) Frame`: Starts a frame: swaps generations, empties the new one, steps interaction against last frame's geometry and opens the root, sized to the viewport.
 - `fn beginWithHit(ctx: *Context, in: *const Input, node: u32) Frame`: Starts the ordinary frame with a caller-computed row in the previous completed tree (`ctx.trees[ctx.cur]` before this call).
@@ -3634,17 +3634,18 @@ Fields: `camera`, `palette`, `ranges`, `overrides`
 
 
 ### `Frame` (struct)
+One frame under construction.
 
 Fields: `ctx`, `in`
 
 - `timer = scheduler.timer`
 - `reuse = @import("reuse.zig").reuse`
-- `fn tree(f: *const Frame) *Tree`
-- `fn texts(f: *const Frame) *Texts`
-- `fn prevTree(f: *const Frame) *const Tree`
-- `fn outline(f: *Frame, node: Node, options: outlines.Outline) Node`: Paint an outside ring at this point in the command order.
-- `fn open(f: *Frame, id: Id, style: Style) callconv(style_call) Node`: Starts a node.
-- `fn close(f: *Frame) void`
+- `fn tree(f: *const Frame) *Tree`: This frame's tree.
+- `fn texts(f: *const Frame) *Texts`: This frame's text runs, in the same two generations as `tree`.
+- `fn prevTree(f: *const Frame) *const Tree`: Last frame's laid-out tree: what interaction stepped against and `lastRect` reads.
+- `fn outline(f: *Frame, node: Node, options: outlines.Outline) Node`: Paints an outside ring at this point in the command order.
+- `fn open(f: *Frame, id: Id, style: Style) callconv(style_call) Node`: Starts a node under the innermost open one.
+- `fn close(f: *Frame) void`: Ends the innermost open node: its subtree is the rows pushed since its `open`.
 - `fn leaf(f: *Frame, id: Id, style: Style) callconv(style_call) Node`: A node with no children.
 - `fn openRow(f: *Frame, id: Id, row: anytype) Node`: `open` from a style already turned into its row (`Template.from`; a `*const Template` or a `*const FlatRow`): the row is pushed as it is.
 - `fn leafRow(f: *Frame, id: Id, row: anytype) Node`: `leaf` from a row (`openRow`).
@@ -3665,7 +3666,7 @@ Fields: `ctx`, `in`
 - `fn drag(f: *const Frame, id: Id) [2]f32`: Pointer movement this frame while `id` is dragged; zero otherwise.
 - `fn lastRect(f: *const Frame, id: Id) Rect`: Where `id` was laid out last frame.
 - `fn heldRect(f: *const Frame) Rect`: Last frame's rect of the widget the pointer is holding.
-- `fn setFill(f: *Frame, node: Node, color: Color) void`
+- `fn setFill(f: *Frame, node: Node, color: Color) void`: Sets `node`'s fill for this frame, in place of the one its style gave it.
 - `fn setCursor(f: *Frame, cursor: Cursor, when: bool) void`: Requests `cursor` if `when` holds.
 - `fn focusScope(f: *Frame, node: Node, kind: u8) void`: Makes `node` a focus scope (`focus.Scopes`): `group` for a composite widget that is one Tab stop with arrows inside (a toolbar, a radio group), `trap` for a modal layer that keeps focus among its descendants.
 - `fn animate(f: *Frame, id: Id, target: anytype, spring: Spring) values.Of(@TypeOf(target))`: A value that eases toward `target` across frames on a spring keyed by `id`.
@@ -3679,7 +3680,7 @@ Fields: `ctx`, `in`
 - `fn arrange(f: *Frame, with: anytype) Arranged(@TypeOf(with))`: Measures and places, leaving positions fractional for the caller's own placement passes.
 - `fn finish(f: *Frame, with: anytype) Output`: The paint half of `end`, for callers who ran `layout` themselves: paint (in layer order when `layers` is named, whose rows go back to layer 0), bookkeeping, then the font's decorations after their runs, before the host reads the draw list.
 - `fn withStrings(f: *const Frame, font: anytype) @TypeOf(font)`: `font` over this frame's strings: a font with a `strings` field takes the bytes (a `[]const u8`) or the table (a `*const Strings`); any other font is returned as it is.
-- `fn finalizeLayout(f: *Frame, options: rounding.Options) error{InvalidScale}!void`: Apply layout transitions after all placement passes, then snap, transform and clip.
+- `fn finalizeLayout(f: *Frame, options: rounding.Options) error{InvalidScale}!void`: Applies layout transitions after all placement passes, then snaps, transforms and clips.
 
 ## `lcgf.kept` (src/runtime/kept.zig)
 
@@ -4018,7 +4019,7 @@ Fields: `text`, `text_px`, `panel`, `control`, `control_hot`, `control_held`, `a
 The `Spec.widget` of a node inside a custom widget that is a focus stop of its own (a radio option, a range slider's thumb, a chip's remove button): its owner pushes and steps it, so it only says `focusable`.
 
 - `focusable = true`
-- `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
+- `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`: Never called: the owning widget pushes the stop's row.
 
 ### `ComptimeUi(..)` (generic struct)
 The comptime front end running the reference widgets of `spec`: state in `Signals`, input through `Events`, look and behaviour through the functions above.
@@ -4037,21 +4038,21 @@ Fields: `buf`, `tokens`, `seen`, `tables`, `signals`, `springs`, `pointer`, `rec
 - `Output = struct { draw: *const DrawList, tree: *const Tree, event: ?E.Event, wake: f32 = types.inf, failure: ?anyerror = null, cursor: types.Cursor = .arrow }`
 - `nodes = rows`: Rows of the page's tree: the capacity of its `damage.Damage` (`recordDamage`).
 - `fn themeChanged(ui: *const Self) bool`: Whether the token table changed since the last frame, which lays the page out with the new values.
-- `fn needsAnimationFrame(ui: *const Self) bool`: True while a declared spring moves or its target has changed since the last frame.
-- `fn animated(ui: *const Self, comptime target: S.Field) f32`: The displayed value of a bool/f32 field, interpolated if State declares a spring for it.
+- `fn needsAnimationFrame(ui: *const Self) bool`: Whether a declared spring moves or its target has changed since the last frame: the host keeps drawing frames while it holds.
+- `fn animated(ui: *const Self, comptime target: S.Field) f32`: The displayed value of a bool or f32 field: interpolated when `State` declares a spring for it, else the field's own value.
 - `fn frame(ui: *Self, in: *const Input, with: anytype) FrameResult(@TypeOf(with))`: Steps input against last frame's rects, applies each widget's behaviour to the state, then builds, lays out and paints the frame.
 - `fn rebuild(ui: *Self, in: *const Input, with: anytype) FrameResult(@TypeOf(with))`: Builds, lays out and paints the frame again from the state as it is now, applying no input: for a caller that changed what the layout reads after `frame` (a fit region's kept size, `ct_interop.setFit`), so the frame shows it without waiting for the next.
 - `fn recordDamage(ui: *Self, dm: *damage.Damage) void`: Records what the frame just built changed since the last one recorded into `dm` (the caller's, `Damage.init(carver, nodes)`, kept across frames), as `Context.trackDamageWhole` does: the frame's `draw.damage` becomes that region and its list stays whole, for `ct_interop.compose` to join with a region's.
 - `fn push(ui: *Self, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`: Pushes `n` (spec row `next.*`) and its subtree under tree row `parent`.
 - `fn semantics(ui: *Self, s: *a11y.Semantics) void`: Names each live node of this frame that has an accessible name (`Spec.name`, set with `spec.named`) in `s` (`Semantics.label`), its bytes added to this frame's strings.
-- `fn keep(ui: *Self, comptime W: type) *[4]f32`: Hover and held for the widget at spec row `row`, as `Interaction.response` reports them: while a widget is held, only it shows hover.
-- `fn treeRow(ui: *const Self, row: u32) u32`: Current tree row of a spec descriptor, or types.none when its subtree is inactive.
-- `fn lastRect(ui: *const Self, row: u32) types.Rect`: During a widget step, geometry of a descriptor in the last completed frame.
-- `fn fail(ui: *Self, err: anyerror) void`: Custom widgets keep the existing non-error-returning frame API and report failure as output data.
-- `fn setCursor(ui: *Self, cursor: types.Cursor, when: bool) void`: Explicit override as on Frame.
+- `fn keep(ui: *Self, comptime W: type) *[4]f32`: The floats the custom widget `W` (its `Spec.widget`) keeps (`kept`), valid while `ui` is.
+- `fn treeRow(ui: *const Self, row: u32) u32`: The tree row of spec row `row` in the frame built last, or `types.none` when its subtree is inactive on a dynamic page, where the row moves from frame to frame: do not keep it across `frame`.
+- `fn lastRect(ui: *const Self, row: u32) types.Rect`: The rect spec row `row` was laid out at in the frame built last, for a widget's `step`; a zero rect before the first frame and for a row inactive on a dynamic page.
+- `fn fail(ui: *Self, err: anyerror) void`: Records `err` as this frame's `Output.failure` unless one is already recorded: the first failure wins.
+- `fn setCursor(ui: *Self, cursor: types.Cursor, when: bool) void`: Requests `cursor` if `when` holds, as `Frame.setCursor`: the last request in a frame wins.
 - `fn rowsOf(comptime row: u32) u32`: Rows of the spec node at row `row`, itself included.
-- `fn response(ui: *const Self, row: u32, in: *const Input) Response`
-- `fn field(comptime name: []const u8) S.Field`
+- `fn response(ui: *const Self, row: u32, in: *const Input) Response`: Hover and held for the widget at spec row `row`, as `Interaction.response` reports them: while a widget is held, only it shows hover; a widget whose input is unavailable reports nothing.
+- `fn field(comptime name: []const u8) S.Field`: The state field named `name`, for `signals.set`; a name `State` lacks is a compile error.
 
 ### `Shaped` (struct)
 A real shaper for `ComptimeUi.frame`'s `.text`: the caller's stack, `ascent` scratch (a row per label), and for a page with styled labels the rows `Stack.style` points the stack at and `rects` scratch for `Stack.decorate` (at least the glyph rows), as in `Stack.styledFont`.
@@ -4178,8 +4179,8 @@ Button: a caption on a face that reports a click.
 The comptime button named `name` (`Spec.widget`): it builds the same rows as `button`, with the comptime front end's hover and held, and turns Enter and Space on it while focused into its event, as `button` sets `clicked`.
 
 - `focusable = true`
-- `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
-- `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) @TypeOf(event)`
+- `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`: Pushes the face under `parent` and its caption under the face, advancing `next` by the two spec rows.
+- `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) @TypeOf(event)`: The button's event when Enter or Space activated it while focused, else null: a click is already the frame's pointer event, so it is not reported twice.
 
 ### `Page` (struct)
 The button's example page: two buttons on a panel, in both front ends, counting their clicks.
@@ -4270,8 +4271,8 @@ The comptime checkbox named `name` over field `bind` (`Spec.widget`): the same r
 
 - `focusable = true`
 - `fn bindError(comptime State: type, comptime field: []const u8) ?[]const u8`
-- `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
-- `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) @TypeOf(event)`
+- `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`: Pushes the row, its box and dash under `parent` from the bound field's value, then its caption, advancing `next` by the four spec rows.
+- `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) @TypeOf(event)`: Writes the toggled value to the bound field when the box toggles this frame, and returns the checkbox's event when Space toggled it (a click is already the frame's pointer event), else null.
 
 ### `Page` (struct)
 The checkbox's example page: a tri-state "All" that starts mixed and two plain boxes on a panel, in both front ends.
@@ -4461,8 +4462,8 @@ The comptime slider named `name` over field `bind`, running `range` (`Spec.widge
 - `focusable = true`
 - `Payload = f32`: Its event is its value, each frame it is held or a key moves it, as the reference slider's is.
 - `fn bindError(comptime State: type, comptime field: []const u8) ?[]const u8`
-- `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
-- `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) @TypeOf(event)`
+- `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`: Pushes the track and its filled part under `parent` from the bound field's displayed value (its spring's, when it has one), advancing `next` by the two spec rows.
+- `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) @TypeOf(event)`: Moves the bound field with the pointer while held (once a frame was built) and with the keys while focused, writing it only when it changed; returns the slider's event with the new value when either moved it, else null.
 
 ### `Page` (struct)
 The slider's example page: Volume (0..100) and Gain (-12..12), each under its label, on a panel, in both front ends.
@@ -4605,7 +4606,7 @@ List box (tier 2): a column of options, one of them selected, in both front ends
 - `fn ctRect(ui: anytype, comptime row: u32) types.Rect`: Last frame's rect of the widget at spec row `row`.
 - `fn widgetRow(comptime Ui: type, comptime id: []const u8) u32`: The spec row of the widget named `id` on page `Ui`: its `Widget` tag's value.
 - `fn pushLabel(tb: anytype, parent: u32, style: *const Style, str: []const u8, ts: *const types.TextStyle) void`: A text leaf as `label_zig.label` makes it: `style` (a label's), the string, its text style `ts` (`label_zig.labelText` for the theme's).
-- `fn labelCount(comptime n: Spec) u32`: Spec nodes in `n`'s subtree that show text.
+- `fn labelCount(comptime n: Spec) u32`
 - `fn nodeAt(comptime n: Spec, comptime row: comptime_int) Spec`: The spec node at depth-first row `row` of `n`.
 - `fn Example(comptime th: Theme) type`: The example page: a caption and a list of five fruits on a panel, in both front ends, in theme `th`.
 
@@ -6421,6 +6422,8 @@ Date picker (tier 2): a button showing the chosen date, which opens a dialog bel
 
 - `no_target: u8 = 0xff`: Nothing of the dialog.
 - `cells = 42`: Cells in the grid: six weeks of seven days.
+- `text_capacity = 32`: The buffer length `title` and `valueText` need for any day they accept: the longest English text is "September 30, 5881579" (21 bytes): an `i32` day count ends in July 5881580.
+- `first_day = daysFromCivil(1, 1, 1)`: The first day `title` and `valueText` accept, 0001-01-01: CLDR writes earlier years with an era, which the long pattern has not.
 - `Look = struct { dialog: Style, text: TextStyle }`: How the dialog looks: its panel's style (placed below the button, `dialogStyle`) and the text style of its labels.
 - `dialog_rows = 1 + (1 + 6) + (1 + 1 + 14) + 6 * (1 + 14)`: Rows `buildDialog` makes, and how many of them are text: the comptime front end's capacity.
 - `dialog_texts = 3 + 7 + cells`
@@ -6635,7 +6638,7 @@ Text field: one line of editable text.
 - `fn selectionColor(th: *const Theme) Color`: The selection's colour: the accent at less than half strength.
 - `fn selectionStyle(th: *const Theme, sel: [2]f32, top: f32) Style`: The selection behind the text, from x `sel[0]` to `sel[1]` px, one line tall.
 - `fn caretStyle(th: *const Theme, x: f32, top: f32, focused: bool) Style`: The caret: 1 px wide at x `x`, one line tall, in the text colour while focused and invisible otherwise (it keeps its row, so both front ends have the same rows either way).
-- `fn shown(s: anytype, th: *const Theme, hint: []const u8) Shown`
+- `fn shown(s: anytype, th: *const Theme, hint: []const u8) Shown`: What field `s` (a `*Text(cap)`) shows this frame, placeholder `hint` while it is empty (`Shown`); the text as it is, for a field that is not a password.
 - `fn shownAs(comptime secure: bool, s: anytype, th: *const Theme, hint: []const u8, buf: []u8) Shown`: `shown`, and for a password field (`secure`) its text as one `mask` per grapheme (`Editor.display`, written to `buf`, at least the field's capacity), with the caret and the selection over the mask.
 - `fn fresh(s: anytype) ?moves.View`: `s.view` while it is the layout of the field's current text, else null.
 - `fn caretX(s: anytype, th: *const Theme, at: u32) f32`: The caret's x at byte `at`, px from the text's left edge: from the view when fresh, else `at` advances.
@@ -6666,8 +6669,8 @@ Fields: `bytes`, `ed`, `copied`, `clipboard`, `ime`, `input`, `result`, `scroll`
 - `capacity = cap`
 - `fn init(initial: []const u8) Self`: A field holding `initial` (cut at `cap` bytes, at a code point), caret at its end.
 - `fn editor(s: *Self) *edit.Editor`: The editor over this value's own bytes.
-- `fn text(s: *Self) []const u8`: The text, valid until the next edit.
-- `fn set(s: *Self, str: []const u8) void`: Replaces the whole text (not recorded for undo), caret at its end.
+- `fn text(s: *Self) []const u8`: The text, a slice of `s.bytes`: valid until the next edit, and until `s` moves.
+- `fn set(s: *Self, str: []const u8) void`: Replaces the whole text (not recorded for undo), caret at its end; `str` is cut at `cap` bytes, at a code point, and copied.
 
 ### `Shown` (struct)
 What a single-line field shows this frame: its text or placeholder, and where the caret and the selection are, px from the text's left edge.
@@ -6686,8 +6689,8 @@ The comptime text field named `name` over field `bind`, placeholder `hint` (`hin
 - `focusable = true`
 - `Payload = edit.Result`
 - `fn bindError(comptime State: type, comptime field: []const u8) ?[]const u8`
-- `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`
-- `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) @TypeOf(event)`
+- `fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void`: Pushes the box, its selection bands, the text and the caret under `parent` from the bound field, advancing `next` by its `bands + 3` spec rows.
+- `fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) @TypeOf(event)`: Applies this frame's input to the bound field (`behaveAs`), and returns the field's event carrying its `edit.Result` when the text changed or was submitted, else null.
 
 ### `Page` (struct)
 The text field's example page: Name (empty, placeholder "Your name") and City ("Oslo"), each under its caption, on a panel, in both front ends.
@@ -6788,7 +6791,7 @@ Number field: a number typed as text or stepped by keys and the wheel (WAI-ARIA 
 - `fn bindError(comptime State: type, comptime name: []const u8) ?[]const u8`: Why `State`'s field `name` cannot be a number field's state, or null when it can.
 - `fn rangeError(comptime name: []const u8, comptime range: Range) ?[]const u8`: A compile error message for a range whose ends are not ordered or whose step is not positive, or null.
 - `fn numberStyle(th: *const Theme, focused: bool, scroll: f32) Style`: The box: a text field's (`textfield.fieldStyle`), as wide as it is given, one line tall.
-- `fn format(value: f32, buf: *[24]u8) []const u8`: `value` written as the field shows it: the shortest text that reads back as it.
+- `fn format(value: f32, buf: *[24]u8) []const u8`: `value` written as the field shows it: the shortest text that reads back as it, in scientific notation when the decimal one does not fit `buf` (at 1e24 and above, and below about 1e-14).
 - `fn show(s: *Number) void`: Writes the value as the text, caret at its end.
 - `fn parse(text: []const u8, range: Range) ?f32`: The value typed in `text` (spaces around it ignored), clamped to `range`, or null when it is not a number.
 - `fn stepped(value: f32, code: u8, range: Range) ?f32`: The value after key `code` on a focused field, or null for a key that does not step: Up and Down by the step, Page Up and Page Down by ten, Home and End to the ends.
@@ -7085,12 +7088,12 @@ The render target: `height` rows of `stride` pixels, one u32 each, owned by the 
 Fields: `pixels`, `width`, `height`, `stride`, `format`
 
 - `fn len(width: u32, height: u32) usize`: Pixels a `width` x `height` framebuffer needs.
-- `fn init(pixels: []u32, width: u32, height: u32, format: Format) Framebuffer`
+- `fn init(pixels: []u32, width: u32, height: u32, format: Format) Framebuffer`: A framebuffer over the caller's `pixels`, rows padded to whole vectors (`len`).
 - `fn all(fb: *const Framebuffer) [4]u32`: Whole framebuffer as a scissor rect.
 - `fn pack(fb: *const Framebuffer, c: Color) u32`: `c` in this framebuffer's byte order.
 - `fn at(fb: *const Framebuffer, x: u32, y: u32) Color`: Pixel (x, y) as a colour.
 - `fn fill(fb: *Framebuffer, box: [4]u32, c: Color) void`: Sets every pixel of `box` (x0, y0, x1, y1, clamped to the framebuffer) to `c`.
-- `fn clear(fb: *Framebuffer, c: Color) void`
+- `fn clear(fb: *Framebuffer, c: Color) void`: Sets every pixel of the framebuffer, padding excluded, to `c`.
 
 ### `Image` (struct)
 A caller-owned texture: `width` x `height` texels, RGBA8 (`Color` bits) in `pixels` or coverage in `alpha8`, sampled nearest with clamped coordinates, as the GPU back ends' samplers do.
@@ -7218,7 +7221,7 @@ Mipmap chains for images a back end samples with a mipmapped sampler (trilinear 
 - `fn size(w: u32, h: u32, l: u32) [2]u32`: Width and height of level `l`.
 - `fn offset(w: u32, h: u32, l: u32) usize`: Byte offset of level `l` in a chain.
 - `fn chainBytes(w: u32, h: u32) usize`: Bytes of the whole chain: about 4/3 of level 0.
-- `fn generate(w: u32, h: u32, chain: []u8) void`: Fills levels 1 and down of `chain` (`chainBytes(w, h)`), whose first `w * h * 4` bytes hold level 0.
+- `fn generate(w: u32, h: u32, chain: []u8) void`
 
 ## `lcgf.render_wgpu` (src/render/wgpu/wgpu.zig)
 
@@ -7294,7 +7297,7 @@ Fields: `buf`, `gap`, `after`
 - `fn delete(b: *Buffer, from: u32, to: u32) void`: Removes the text in `[from, to)`.
 - `fn replace(b: *Buffer, from: u32, to: u32, bytes: []const u8) Error!void`: Replaces `[from, to)` with `bytes`.
 - `fn text(b: *Buffer) []const u8`: The whole text as one slice, valid until the next edit.
-- `fn copy(b: *const Buffer, from: u32, to: u32, out: []u8) []u8`: The text `[from, to)` copied to `out`, which must be large enough.
+- `fn copy(b: *const Buffer, from: u32, to: u32, out: []u8) []u8`: The text `[from, to)` copied to `out`.
 
 ## `lcgf.text_moves` (src/text/edit/moves.zig)
 
@@ -8769,7 +8772,7 @@ Optional vector styling on the existing Path/Polyline representation.
 - `fn transform(src: *const Polyline, matrix: [6]f32, out: *Polyline) Error!void`: Transforms padded columns, allowing exact in-place use.
 - `fn strokeTransformed(src: *const Polyline, style: paths.Stroke, matrix: [6]f32, units: StrokeUnits, device_scale: f32, tolerance: f32, scratch: *Polyline, ou…`: Stroke before transform for geometry-scaled widths; transform the centerline first for logical/device widths.
 - `fn variableStrokeCapacity(src: *const Polyline, widths: []const f32, tolerance: f32) Error!Capacity`
-- `fn variableStroke(src: *const Polyline, widths: []const f32, tolerance: f32, out: *Polyline) Error!void`: Round-capped/round-joined varying-width outline: the union of vertex discs and tangent quadrilaterals between them.
+- `fn variableStroke(src: *const Polyline, widths: []const f32, tolerance: f32, out: *Polyline) Error!void`
 - `fn dashCapacity(src: *const Polyline, pattern: []const f32) Error!Capacity`
 - `fn dash(src: *const Polyline, pattern: []const f32, phase: f32, out: *Polyline) Error!void`: Splits centerlines into on-contours.
 - `fn strokeDashed(src: *const Polyline, style: paths.Stroke, dashes: DashStyle, tolerance: f32, scratch: *Polyline, out: *Polyline) Error!void`: Common dash + stroke sequence.
@@ -8784,21 +8787,23 @@ Explicit optional filter graphs and backdrop snapshots.
 
 ### Top level
 
-- `Error = prepared.Error || primitives.Error || error{ InvalidGraph, InvalidReference }`
-- `Ref = union(enum) { external: u32, node: u32 }`
-- `Node = struct { a: Ref = .{ .external = 0 }, b: Ref = .{ .external = 0 }, operation: Operation }`
-- `Storage = struct { outputs: []const surface.Surface, work: [2]surface.Surface, kernel: []f32 }`
-- `Report = struct { image: surface.Image, passes: u32, peak_bytes: usize }`
-- `fn validate(nodes: []const Node, external: []const surface.Image, storage: Storage, limits: Limits) Error!usize`: Validate shape, references, resource budgets and aliasing before modifying any pixels.
-- `fn run(nodes: []const Node, external: []const surface.Image, storage: Storage, limits: Limits) Error!Report`: Execute in the supplied order; backward-only references make cycles impossible.
+- `Error = prepared.Error || primitives.Error || error{ InvalidGraph, InvalidReference }`: Every failure of `validate`, `run`, `changes` and `Backdrop`: each is returned before any output pixel changes, except a primitive's own numeric error from `run`.
+- `Ref = union(enum) { external: u32, node: u32 }`: A node's input: external image `external`, or the output of an earlier node `node`.
+- `Node = struct { a: Ref = .{ .external = 0 }, b: Ref = .{ .external = 0 }, operation: Operation }`: One step of the graph: an operation over inputs `a` and `b`, the unused ones ignored.
+- `Storage = struct { outputs: []const surface.Surface, work: [2]surface.Surface, kernel: []f32 }`: The caller's memory for `run`: one output per node, two work surfaces and the blur kernel.
+- `Report = struct { image: surface.Image, passes: u32, peak_bytes: usize }`: The result of `run`: the last node's image (it borrows `Storage.outputs`), the full-surface sweeps made, and the bytes of storage the graph used.
+- `fn validate(nodes: []const Node, external: []const surface.Image, storage: Storage, limits: Limits) Error!usize`: Validates shape, references, resource budgets and aliasing before modifying any pixels, and returns the bytes of storage the graph uses.
+- `fn run(nodes: []const Node, external: []const surface.Image, storage: Storage, limits: Limits) Error!Report`: Executes in the supplied order; backward-only references make cycles impossible.
 - `fn changes(nodes: []const Node, external: []const bool, node_changes: []const bool, out: []bool) Error!void`: Propagate changed external resources through the graph into caller-owned flags.
 
 ### `Operation` (union)
+What a node computes from its inputs: none (`turbulence`), `a` alone, or `a` and `b`.
 
 Fields: `copy`, `composite`, `mask`, `combine_mask`, `matrix`, `components`, `blur`, `blur_xy`, `morphology`, `shadow`, `displacement`, `convolution`, `arithmetic`, `turbulence`, `lighting`
 
 
 ### `Limits` (struct)
+Budgets `validate` enforces before `run` writes a pixel.
 
 Fields: `surfaces`, `convolution_taps`, `morphology_radius`, `noise_octaves`
 
@@ -8808,8 +8813,8 @@ A backdrop samples the already-painted scene over this world-space region.
 
 Fields: `origin`, `size`, `sigma`, `edge`
 
-- `fn dependency(value: Backdrop) Error![4]f32`
-- `fn affected(value: Backdrop, damaged: []const [4]f32) Error!bool`
+- `fn dependency(value: Backdrop) Error![4]f32`: Returns the world-space rect the snapshot reads: the region and its blur halo of three sigma.
+- `fn affected(value: Backdrop, damaged: []const [4]f32) Error!bool`: Whether any rect of `damaged` reaches the region the snapshot reads, halo included.
 - `fn dimensions(value: Backdrop, limits: prepared.Limits) Error!struct { origin: [2]i32, size: [2]u32 }`: Halo-inclusive dimensions required by captureFiltered.
 - `fn captureFiltered(value: Backdrop, scene: surface.Image, out: surface.Surface, captured: surface.Surface, scratch: surface.Surface, kernel_storage: []f32, l…`: Capture before drawing this panel, blur including its halo, then let the caller mask to the intended panel shape and composite exactly once at the returned world origin.
 
@@ -8887,24 +8892,30 @@ Renderer support is a checked data contract.
 
 ### Top level
 
-- `Set = std.enums.EnumSet(Feature)`
-- `Support = enum { exact, approximation, unsupported }`
-- `Route = enum { direct, prepared }`
-- `Finding = struct { feature: Feature, support: Support, route: Route }`
-- `Error = prepared.Error || error{ ApproximationRejected, PreparationRequired, InvalidDrawList }`
-- `fn support(profile: Profile, feature: Feature) Finding`
+- `Set = std.enums.EnumSet(Feature)`: A set of features: what a frame needs, or what a plan routes one way.
+- `Support = enum { exact, approximation, unsupported }`: How faithfully a route draws a feature: as declared, approximately, or not at all.
+- `Route = enum { direct, prepared }`: Where a feature is drawn: by the back end's own shader, or by CPU preparation (`prepared.zig`) into a texture the back end draws as an image.
+- `Finding = struct { feature: Feature, support: Support, route: Route }`: The route and support `support` found for one feature.
+- `Error = prepared.Error || error{ ApproximationRejected, PreparationRequired, InvalidDrawList }`: `prepared.Error` and the plan's rejections: `PreparationRequired` when a feature needs CPU preparation the caller must do, `InvalidDrawList` for a command outside its list.
+- `fn support(profile: Profile, feature: Feature) Finding`: Returns how `profile` draws `feature`: directly when its shader or host can, else through preparation when the profile is portable and the feature is one preparation can make.
 - `fn plan(requirements: Set, profile: Profile, policy: Policy) Plan`: No mutation.
-- `fn decorationRequirements(shape: decoration.RoundedRect, value: decoration.Description, clips: []const decoration.Clip) Set`: Requirements are derived from data that the actual rasterizer will consume.
+- `fn decorationRequirements(shape: decoration.RoundedRect, value: decoration.Description, clips: []const decoration.Clip) Set`
 - `fn bake(shape: decoration.RoundedRect, value: decoration.Description, scale: f32, clips: []const decoration.Clip, quality: decoration.Quality, profile: Profi…`: Checked preparation.
 - `fn checkDraw(list: *const draw.DrawList, glyphs: iface.Glyphs, t: ?*const tree.Tree, profile: Profile, policy: Policy) Error!void`: Validate the exact stock specialization and draw resources before a backend sees commands.
 - `fn render(backend: anytype, pass: @TypeOf(backend.*).Pass, list: *const draw.DrawList, glyphs: iface.Glyphs, t: ?*const tree.Tree, profile: Profile, policy: …`: Normal rendering with validation.
 
+### `Feature` (enum)
+A rendering feature a frame or decoration may need, from plain fills to host-only scenes.
+
+
 ### `Policy` (struct)
+What the host accepts: CPU preparation at all, and which approximations.
 
 Fields: `preparation`, `approximations`
 
 
 ### `Profile` (struct)
+What a back end and its host can draw: the compiled shader features and host capabilities.
 
 Fields: `native`, `portable`, `linear_hdr`, `native_material`, `custom_material`, `inline_custom`, `depth_scene`, `canvas`
 
@@ -8912,10 +8923,11 @@ Fields: `native`, `portable`, `linear_hdr`, `native_material`, `custom_material`
 - `portable_sdr: Profile = .{ .portable = true }`
 
 ### `Plan` (struct)
+The routes `plan` chose for a set of requirements, and the first one it rejected.
 
 Fields: `direct`, `prepared`, `approximations`, `rejected`
 
-- `fn require(value: Plan) Error!void`
+- `fn require(value: Plan) Error!void`: Fails with `ApproximationRejected` when the first rejected feature is only approximated and the policy did not accept it, else with `UnsupportedFeature`; succeeds when nothing was rejected.
 
 ## `lcgf.scroll_policy` (src/layout/scroll_policy.zig)
 
@@ -9095,7 +9107,7 @@ Fields: `data`, `scale`, `constants`, `glyph_info`, `variants`
 
 - `fn fromFace(face: *const ot.Face, px: f32) Error!?Font`
 - `fn parse(data: []const u8, units_per_em: u16, px: f32) Error!Font`
-- `fn metrics(font: Font) Metrics`
+- `fn metrics(font: Font) Metrics`: Reads the face's MathConstants scaled to the font's pixel size.
 - `fn italic(font: Font, glyph: u16) Error!f32`
 - `fn accent(font: Font, glyph: u16, fallback_center: f32) Error!f32`
 - `fn extended(font: Font, glyph: u16) Error!bool`
