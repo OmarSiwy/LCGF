@@ -43,7 +43,8 @@ pub fn open(f: *Frame, th: *const Theme, ids: []const Id, selected: *u32, titles
 /// `open` with the tab set laid out by `face` instead of `setStyle(th)` and the titles drawn in
 /// `text`; the tabs' fill still follows the selection and the state (`tabFill`).
 pub fn openFace(f: *Frame, th: *const Theme, ids: []const Id, selected: *u32, titles: []const []const u8, face: Style, text: types.TextStyle) void {
-    std.debug.assert(ids.len == titles.len and ids.len > 0);
+    std.debug.assert(ids.len == titles.len);
+    std.debug.assert(ids.len > 0);
     const count: u32 = @intCast(ids.len);
     // What happened to the tabs, from this frame's interaction step (as `Frame.interact`).
     var clicked: u32 = none;
@@ -227,6 +228,7 @@ pub const ct = struct {
             }
 
             pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
+                std.debug.assert(parent < ui.tables.t.len);
                 const th = @TypeOf(ui.*).theme;
                 const t = &ui.tables.t;
                 const sel: u32 = @min(@as(u32, @field(ui.signals.state, selected)), names.len - 1);

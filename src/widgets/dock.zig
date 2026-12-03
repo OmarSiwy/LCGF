@@ -127,7 +127,8 @@ pub const Dock = struct {
     /// Ends the pane being built, if any, and opens pane `p`, which must exist and come after
     /// it; build its children next.
     pub fn pane(d: *Dock, f: *Frame, p: Pane) void {
-        std.debug.assert(has(d.panes, p) and @backingInt(p) >= d.next);
+        std.debug.assert(has(d.panes, p));
+        std.debug.assert(@backingInt(p) >= d.next);
         d.advance(f, @backingInt(p));
         const n = f.open(paneId(d.id, p), paneStyle(d.th));
         _ = f.interact(n, .{ .focus = true });
@@ -294,6 +295,7 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime field:
         }
 
         pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
+            std.debug.assert(parent < ui.tables.t.len);
             const t = &ui.tables.t;
             const st: State = @field(ui.signals.state, field);
             const id = Id.hash(name);

@@ -291,6 +291,7 @@ fn TreeWidget(comptime state: []const u8, comptime labels: []const u8, comptime 
         }
 
         pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
+            std.debug.assert(parent < ui.tables.t.len);
             const th = &@TypeOf(ui.*).theme;
             const row = comptime list_zig.widgetRow(@TypeOf(ui.*), n.id.?);
             const tb = &ui.tables;

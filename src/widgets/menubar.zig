@@ -474,6 +474,7 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime field:
 
         pub const Menus = struct {
             pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
+                std.debug.assert(parent < ui.tables.t.len);
                 _ = in;
                 const t = &ui.tables.t;
                 const bs: BarState = @field(ui.signals.state, field);

@@ -329,6 +329,7 @@ fn PickerWidget(comptime name: []const u8, comptime color: []const u8) type {
         }
 
         pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
+            std.debug.assert(parent < ui.tables.t.len);
             _ = in;
             const th = &@TypeOf(ui.*).theme;
             const tb = &ui.tables;

@@ -285,6 +285,7 @@ fn ListWidget(comptime selected: []const u8, comptime options: []const Spec) typ
         }
 
         pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
+            std.debug.assert(parent < ui.tables.t.len);
             const th = &@TypeOf(ui.*).theme;
             const row = comptime widgetRow(@TypeOf(ui.*), n.id.?);
             const tb = &ui.tables;
@@ -353,6 +354,9 @@ pub fn pushLabel(tb: anytype, parent: u32, style: *const Style, str: []const u8,
 }
 
 /// Spec nodes in `n`'s subtree that show text.
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 pub fn labelCount(comptime n: Spec) u32 {
     var k: u32 = @intFromBool(n.kind == .label);
     for (n.children) |c| k += labelCount(c);
@@ -367,6 +371,9 @@ pub fn nodeAt(comptime n: Spec, comptime row: comptime_int) Spec {
     }
 }
 
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn nodeWalk(comptime n: Spec, comptime row: comptime_int, comptime next: *comptime_int) ?Spec {
     if (next.* == row) return n;
     next.* += 1;

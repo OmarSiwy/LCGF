@@ -37,7 +37,8 @@ pub fn bar(f: *Frame, th: *const Theme, ids: []const Id, titles: []const []const
 /// `bar` laid out by `face` instead of `barStyle(th)`, its buttons' titles drawn in `text`; the
 /// buttons' fill still follows their state.
 pub fn barFace(f: *Frame, th: *const Theme, ids: []const Id, titles: []const []const u8, current: *u32, face: Style, text: types.TextStyle) u32 {
-    std.debug.assert(ids.len == titles.len and ids.len > 0);
+    std.debug.assert(ids.len == titles.len);
+    std.debug.assert(ids.len > 0);
     var clicked: u32 = none;
     var focused: u32 = none;
     for (ids, 0..) |id, k| {

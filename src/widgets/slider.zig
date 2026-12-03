@@ -80,6 +80,9 @@ pub fn keyed(value: f32, lo: f32, hi: f32, in: *const Input) ?f32 {
         };
         v = std.math.clamp(v, a, b);
     }
+    // A moved value stays on the track: every key that moved it was clamped to the ends.
+    std.debug.assert(!any or v >= a);
+    std.debug.assert(!any or v <= b);
     return if (any) v else null;
 }
 

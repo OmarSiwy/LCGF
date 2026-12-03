@@ -195,6 +195,7 @@ pub const ct = struct {
             }
 
             pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
+                std.debug.assert(parent < ui.tables.t.len);
                 const th = @TypeOf(ui.*).theme;
                 const t = &ui.tables.t;
                 const value: f32 = @field(ui.signals.state, split);

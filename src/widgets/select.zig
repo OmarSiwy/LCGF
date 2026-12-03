@@ -356,6 +356,7 @@ pub fn ComptimeWith(comptime th: Theme, comptime id: [:0]const u8, comptime fiel
 
         pub const List = struct {
             pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
+                std.debug.assert(parent < ui.tables.t.len);
                 const tb = &ui.tables;
                 const t = &tb.t;
                 const st: SelectState = @field(ui.signals.state, field);

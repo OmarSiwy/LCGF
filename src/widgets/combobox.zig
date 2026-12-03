@@ -192,7 +192,11 @@ pub fn filter(texts: []const []const u8, typed: []const u8) u64 {
 pub fn nextShown(shown: u64, n: u8, from: u8, back: bool) u8 {
     if (shown == 0) return no_item;
     const step: u8 = if (back) n - 1 else 1;
+    std.debug.assert(n > 0);
+    std.debug.assert(n <= 64);
     var k: u8 = if (from != no_item) from else if (back) 0 else n - 1;
+    // Bounded by `n` steps: `shown` is nonzero and holds only bits below `n` (a filter of the
+    // `n` options), so one lap of the wrap meets a set bit.
     while (true) {
         k = (k + step) % n;
         if ((shown >> @intCast(k)) & 1 != 0) return k;

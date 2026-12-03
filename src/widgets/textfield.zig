@@ -256,6 +256,7 @@ pub fn shownAs(comptime secure: bool, s: anytype, th: *const Theme, hint: []cons
     const t = ed.text();
     const adv = advance(th);
     const sel = ed.selection();
+    std.debug.assert(sel[0] <= sel[1]);
     const empty = t.len == 0;
     const mono = [2]f32{ @as(f32, @floatFromInt(shownAt(secure, ed, sel[0]))) * adv, @as(f32, @floatFromInt(shownAt(secure, ed, sel[1]))) * adv };
     var band: [bands][2]f32 = @splat(.{ 0, 0 });
@@ -263,6 +264,7 @@ pub fn shownAs(comptime secure: bool, s: anytype, th: *const Theme, hint: []cons
     if (if (secure) null else fresh(s)) |v| {
         var rects: [bands]Rect = undefined;
         const n = query.selection(v.l, v.g, v.text, sel[0], sel[1], &rects);
+        std.debug.assert(n <= bands);
         band = @splat(.{ 0, 0 });
         for (rects[0..n], 0..) |r, k| band[k] = .{ r.x0, r.x1 };
     }
@@ -372,6 +374,8 @@ fn pointAs(comptime secure: bool, s: anytype, th: *const Theme, r: Response, las
         const at = if (secure)
             ed.fromDisplay(@intFromFloat(std.math.clamp(@round(px / advance(th)), 0, @as(f32, @floatFromInt(ed.toDisplay(@intCast(ed.text().len)))))))
         else if (fresh(s)) |v| v.hit(px, v.l.top[0] + v.l.height[0] / 2) else stopNear(ed.text(), px / advance(th));
+        // A click lands on a boundary of the text, never past its end.
+        std.debug.assert(at <= ed.text().len);
         ed.caret = at;
         if (!s.held and !in.mods.shift) ed.anchor = at;
         ed.goal = std.math.nan(f32);

@@ -194,6 +194,9 @@ pub fn fieldError(comptime State: type, comptime widget: []const u8, comptime na
 /// a label needs a string; a custom widget (`Spec.widget`) says by its optional `bindError`,
 /// and its subtree is its own (it may bind its nodes differently), so it is not walked, unless
 /// it declares `pub const holds_content = true` (a dialog: its children are the page's).
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn checkBindings(comptime State: type, comptime n: Spec) void {
     comptime {
         if (n.region) |r| if (@import("../comptime/validate.zig").regionError(State, r)) |msg| @compileError(msg);
@@ -645,6 +648,9 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
             if (comptime paragraph_slots > 0) ui.paragraphs.len = 0;
             if (comptime Tokens != void) ui.seen = ui.tokens.generation;
             ui.push(spec, 0, &next, in);
+            // Every spec row was pushed or skipped once: custom widgets advance `next` past
+            // their whole subtree (`push`'s contract).
+            std.debug.assert(next == rows - 1);
             tb.t.seal(0);
             tb.d.scale = in.scale;
 
@@ -725,6 +731,7 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
                 try layout.finalizeWith(t, device);
             } else {
                 // The default grid always validates.
+                // tidy: allow(swallowed-error) the default rounding grid cannot fail to validate
                 layout.finalizeWith(t, device) catch unreachable;
             }
             if (has_layers) {
@@ -777,6 +784,7 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
         /// widget pushes its own rows, one per node of its subtree in row order, and advances
         /// `next` past them.
         pub fn push(ui: *Self, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
+            std.debug.assert(parent < ui.tables.t.len); // pushed this frame
             if (dynamic and ui.tree_rows[next.*] == types.none) {
                 next.* += comptime flatten.count(n);
                 return;
@@ -1021,12 +1029,18 @@ fn decorates(comptime n: Spec) bool {
     return comptime anyDecoration(n) or spanDecoration(n);
 }
 
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn spanDecoration(comptime n: Spec) bool {
     if (n.kind == .label) for (n.spans) |sp| if (sp.decoration.underline or sp.decoration.overline or sp.decoration.strike) return true;
     for (n.children) |c| if (spanDecoration(c)) return true;
     return false;
 }
 
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn anySpans(comptime n: Spec) bool {
     if (n.kind == .label and n.spans.len > 0) return true;
     for (n.children) |c| if (anySpans(c)) return true;
@@ -1034,12 +1048,18 @@ fn anySpans(comptime n: Spec) bool {
 }
 
 /// Labels in `n` that `MonoParagraphs` measures.
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn paragraphCount(comptime n: Spec) u32 {
     var k: u32 = @intFromBool(styledLabel(n));
     for (n.children) |c| k += paragraphCount(c);
     return k;
 }
 
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn anyDecoration(comptime n: Spec) bool {
     if (n.kind == .label and n.decoration != null) return true;
     for (n.children) |c| if (anyDecoration(c)) return true;
@@ -1059,6 +1079,9 @@ fn paragraphDistinct(comptime n: Spec) ParagraphStyles {
     }
 }
 
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn paragraphWalk(comptime n: Spec, comptime out: *ParagraphStyles) void {
     if (styledLabel(n)) {
         if (paragraphIndexIn(out.*, n) == null) {
@@ -1088,6 +1111,9 @@ fn paragraphIndexIn(comptime styles: ParagraphStyles, comptime n: Spec) ?u16 {
 }
 
 /// Whether a node of `n` is a baseline-aligned wrapping row (`FlexOptions.line_baseline`).
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn anyLineBaseline(comptime n: Spec) bool {
     if (n.flex) |f| if (f.wrap and f.baseline) return true;
     for (n.children) |c| if (anyLineBaseline(c)) return true;
@@ -1096,6 +1122,9 @@ fn anyLineBaseline(comptime n: Spec) bool {
 
 /// The grid rows, track rows, item rows and auto-placement cells `n`'s subtree needs, every
 /// grid at its most implicit tracks; zero grids when it has none.
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn gridCapacity(comptime n: Spec) grid.Grids.Capacity {
     comptime {
         var cap: grid.Grids.Capacity = .{ .grids = 0, .tracks = 0, .items = 0, .cells = 1 };
@@ -1114,6 +1143,9 @@ fn gridCapacity(comptime n: Spec) grid.Grids.Capacity {
 }
 
 /// How many nodes of `n`'s subtree set `field` (`anchor`, `sticky`) or a nonzero `layer`.
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn countPositioned(comptime n: Spec, comptime field: enum { anchor, sticky, layer }) u32 {
     comptime {
         var k: u32 = switch (field) {
@@ -1138,6 +1170,9 @@ fn checkSubgrid(comptime n: Spec) void {
     };
 }
 
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn anyFlex(comptime n: Spec) bool {
     if (n.flex != null) return true;
     for (n.children) |c| if (anyFlex(c)) return true;
@@ -1197,6 +1232,9 @@ fn namedRows(comptime n: Spec) []const u32 {
     }
 }
 
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn namedWalk(comptime n: Spec, comptime next: *u32, comptime rows: *[]const u32) void {
     if (n.name != null) rows.* = rows.* ++ .{next.*};
     next.* += 1;
@@ -1204,12 +1242,18 @@ fn namedWalk(comptime n: Spec, comptime next: *u32, comptime rows: *[]const u32)
 }
 
 /// Whether a widget of `n` (itself included) decides its own input (`inputAvailability`).
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn gatesInput(comptime n: Spec) bool {
     if (n.id != null and n.widget != null and @hasDecl(n.widget.?, "inputAvailability")) return true;
     for (n.children) |c| if (gatesInput(c)) return true;
     return false;
 }
 
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn customWalk(comptime n: Spec, comptime next: *u32, comptime rows: *[]const u32) void {
     if (n.widget != null) rows.* = rows.* ++ .{next.*};
     next.* += 1;
@@ -1225,6 +1269,9 @@ fn customCapacity(comptime n: Spec) u32 {
     return @max(1, known + @intFromBool(spare));
 }
 
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn countCustoms(comptime n: Spec, known: *u32, spare: *bool) void {
     if (n.custom != null) known.* += 1;
     if (n.widget) |W_| {
@@ -1234,6 +1281,9 @@ fn countCustoms(comptime n: Spec, known: *u32, spare: *bool) void {
 }
 
 /// Spec nodes in `n`'s subtree that show text.
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn labelCount(comptime n: Spec) u32 {
     var k: u32 = @intFromBool(n.kind == .label);
     for (n.children) |c| k += labelCount(c);
@@ -1251,6 +1301,9 @@ fn nodeAt(comptime n: Spec, comptime row: comptime_int) Spec {
     }
 }
 
+// Recursion depth: bounded by the spec's nesting depth; runs at compile time, one
+// call per level of `n.children`, so a run-time stack never holds it.
+// tidy: allow(recursion) comptime walk, one call per spec nesting level
 fn nodeWalk(comptime n: Spec, comptime row: comptime_int, comptime next: *comptime_int) ?Spec {
     if (next.* == row) return n;
     next.* += 1;
@@ -1336,6 +1389,7 @@ pub fn Harness(comptime App: type, comptime Ui: type, comptime caps: context.Lim
 
         /// Carves the runtime context from the harness's buffer and resets both front ends.
         pub fn init(h: *Self) void {
+            // tidy: allow(swallowed-error) the buffer is `requiredBytes(caps)` at `column_align`
             h.ctx = context.Context.init(&h.buffer, caps) catch unreachable;
             h.app = .{};
             h.ui = .{};
