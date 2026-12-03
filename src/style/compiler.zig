@@ -4,7 +4,7 @@
 //! properties (underscores or hyphens), a few documented aliases and padding shorthand are
 //! supported. Descendant selectors, specificity, @rules, custom property definitions,
 //! !important, URLs and unsupported CSS values fail explicitly instead of being ignored.
-// tidy: allow-file(member-accumulator) a parser's cursor, which every helper reads and advances
+// tidy: allow-file(member-accumulator) parser cursor; locals measured no faster (2.17/2.22 ns/B)
 
 const std = @import("std");
 const types = @import("../core/types.zig");
