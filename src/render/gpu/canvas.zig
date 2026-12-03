@@ -151,7 +151,9 @@ pub fn Canvas(comptime gpu: type, comptime source: type) type {
         /// Fills `cv` in place (its arena must not move). `target` is the pass's format and
         /// sample count.
         pub fn init(cv: *C, dev: gpu.Device, target: desc.Target, cap: Capacity) !void {
-            std.debug.assert(cap.frames >= 1 and cap.frames <= max_frames and cap.rows > 0);
+            std.debug.assert(cap.frames >= 1);
+            std.debug.assert(cap.frames <= max_frames);
+            std.debug.assert(cap.rows > 0);
             if (cap.batches == 0 or cap.batches > max_batches) return error.CanvasBatches;
             if (cap.draws == 0 or cap.draws > max_draws) return error.CanvasDraws;
             if (cap.overrides > shader.max_overrides) return error.CanvasOverrides;

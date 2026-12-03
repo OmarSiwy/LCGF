@@ -73,7 +73,10 @@ pub const Uniforms = extern struct {
 };
 
 comptime {
-    std.debug.assert(@offsetOf(Uniforms, "rect") == 32 and @offsetOf(Uniforms, "inv") == 96 and @offsetOf(Uniforms, "palette") == 192 and @sizeOf(Uniforms) == 192 + 4096 + 16 * max_overrides);
+    std.debug.assert(@offsetOf(Uniforms, "rect") == 32);
+    std.debug.assert(@offsetOf(Uniforms, "inv") == 96);
+    std.debug.assert(@offsetOf(Uniforms, "palette") == 192);
+    std.debug.assert(@sizeOf(Uniforms) == 192 + 4096 + 16 * max_overrides);
 }
 
 /// Fills the head, palette and overrides of canvas command `k` of `list` at `scale` physical

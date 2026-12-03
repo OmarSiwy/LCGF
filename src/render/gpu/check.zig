@@ -414,6 +414,7 @@ const Leaky = struct {
 test "every check's init releases what it made when a later step fails" {
     inline for (.{ RenderToTexture(Leaky, Leaky.shaders), Compute(Leaky, Leaky.shaders), Instancing(Leaky, Leaky.shaders) }) |C| {
         var steps: u32 = 0;
+        // Bound: the number of allocations `init` makes; the step that affords them all ends it.
         while (true) : (steps += 1) {
             Leaky.budget = steps;
             Leaky.live = 0;

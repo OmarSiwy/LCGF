@@ -159,6 +159,7 @@ pub fn treeClips(t: *const tree.Tree, node: u32, storage: []decoration.Clip) Err
     const c = &t.c;
     var i = c.parent[geometry.paintSource(t, node)];
     var count: u32 = 0;
+    // Bound: the parent chain, which ends at the root (row 0), at most `t.len` steps.
     while (true) {
         if (c.clips[i] != 0) {
             if (count == storage.len) return error.NoSpace;

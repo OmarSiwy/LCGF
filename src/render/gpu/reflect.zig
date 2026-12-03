@@ -68,6 +68,7 @@ pub const Module = struct {
         comptime {
             var out: []const Binding = &.{};
             var next: u32 = 0;
+            // Bound: `next` rises past one binding a pass, so at most `m.bindings.len` passes.
             while (true) {
                 var best: ?Binding = null;
                 for (m.bindings) |b| if (b.group == g and b.binding >= next and (best == null or b.binding < best.?.binding)) {
@@ -192,6 +193,7 @@ pub fn parseInto(src: []const u8, text: []u8, bindings: []Binding, entries: []En
 pub fn groupInto(m: Module, g: u32, out: []Binding) []Binding {
     var n: usize = 0;
     var next: u32 = 0;
+    // Bound: `next` rises past one binding a pass, so at most `m.bindings.len` passes.
     while (true) {
         var best: ?Binding = null;
         for (m.bindings) |b| if (b.group == g and b.binding >= next and (best == null or b.binding < best.?.binding)) {

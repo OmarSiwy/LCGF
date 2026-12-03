@@ -93,6 +93,7 @@ pub const Pool = struct {
     }
 
     fn work(pool: *Pool) void {
+        // Bound: `pool.bands` claims; `next` only grows, so the loop ends past the last band.
         while (true) {
             const k = pool.next.fetchAdd(1, .monotonic);
             if (k >= pool.bands) return;
@@ -102,6 +103,7 @@ pub const Pool = struct {
 
     fn worker(pool: *Pool) void {
         var seen: u32 = 0;
+        // Runs until `quit`: a worker thread's event loop, one pass per generation.
         while (true) {
             var now = pool.generation.load(.acquire);
             var i: u32 = 0;

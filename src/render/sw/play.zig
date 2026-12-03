@@ -139,6 +139,7 @@ pub fn main(init: std.process.Init) !void {
     var z: std.ArrayList(u8) = .empty;
     try z.appendSlice(gpa, &.{ 0x78, 0x01 });
     var rest = raw.items;
+    // Bound: one stored block per 65535 bytes of `raw`, ending at the block marked last.
     while (true) {
         const n: u16 = @intCast(@min(rest.len, 0xffff));
         const last = n == rest.len;

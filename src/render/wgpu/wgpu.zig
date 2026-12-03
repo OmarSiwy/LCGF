@@ -383,7 +383,8 @@ const Mock = struct {
         q.push(.{ .write = .{ .buffer = b, .offset = offset, .bytes = bytes.len } });
     }
     pub fn createPipeline(d: Device, desc: *const Renderer(Mock).PipelineDesc) Pipeline {
-        std.debug.assert(desc.instance_stride == 136 and desc.attrs.len == 12);
+        std.debug.assert(desc.instance_stride == 136);
+        std.debug.assert(desc.attrs.len == 12);
         return d.handle();
     }
     pub fn globalsBindGroup(d: Device, b: Buffer) BindGroup {
