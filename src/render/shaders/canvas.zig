@@ -5,6 +5,8 @@
 //! Two variants differ only in where polygon vertices come from: `wgsl` reads a storage buffer,
 //! `wgsl_es` an r32uint texture of two texels a vertex, `verts_width` texels a row, since GL ES
 //! 3.0 has no storage buffers in the fragment stage.
+// tidy: allow-file(fixed-vector-width) a node's [4]f32 rect, clip and radii, scaled as one value
+// for the uniforms; not a lane count
 const std = @import("std");
 const canvas = @import("../../draw/canvas.zig");
 const draw_list = @import("../../draw/draw_list.zig");

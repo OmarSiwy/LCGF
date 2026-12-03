@@ -10,6 +10,9 @@
 //! the node's own space first, and a clip's rounded corners are a coverage (`Space`), as
 //! canvas.wgsl does too.
 //! Output is premultiplied "over", in 8 bits per channel through `sw.overColor`.
+// tidy: allow-file(fixed-vector-width) the literal widths are data formats, not lanes: a node's
+// [4]f32 rect, clip and radii, an (x, y) pair and a pixel's four bytes; pixel lanes are
+// `simd.lanes` wide
 
 const std = @import("std");
 const simd = @import("../../core/simd.zig");

@@ -177,6 +177,7 @@ fn checkQuad(q: draw.Quad, profile: Profile, policy: Policy) Error!void {
     if (!profile.native.kinds.contains(kind)) return error.UnsupportedFeature;
     var requested: Set = .initOne(.solid);
     if (q.border != 0) requested.insert(.border);
+    // tidy: allow(fixed-vector-width) a quad's four corner radii, not a lane count
     if (@reduce(.Or, @as(@Vector(4, f32), q.radii) > @as(@Vector(4, f32), @splat(0)))) requested.insert(.circular_corners);
     if (kind == .shadow) requested.insert(.analytic_box_shadow);
     try plan(requested, profile, policy).require();
@@ -191,6 +192,7 @@ pub fn checkDraw(list: *const draw.DrawList, glyphs: iface.Glyphs, t: ?*const tr
             const i = value.x.node[r];
             const extra = value.x.row[r];
             if (value.c.clips[i] == 0) continue;
+            // tidy: allow(fixed-vector-width) a clip's four corner radii, not a lane count
             const rounded = @reduce(.Or, @as(@Vector(4, f32), extra.radii) > @as(@Vector(4, f32), @splat(0)));
             if (!rounded) continue;
             var exact_chain = !std.mem.eql(f32, &extra.world, &geometry.identity);

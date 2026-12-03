@@ -28,6 +28,9 @@
 //! in 8-bit integers, two channels per 16-bit field of a u32 (`overSa`), as pixman does; it may
 //! differ from float arithmetic by a level. `frame` starts at the last quad that covers the
 //! target opaquely, so what lies under a full-window panel, the clear included, is not drawn.
+// tidy: allow-file(fixed-vector-width) the literal widths are data formats, not lanes: a quad's
+// [4]f32 rect, clip and radii, an (x, y) pair, a pixel's four bytes, and the 16-byte alpha8 window
+// that `shuffleBytes` feeds to vpshufb; pixel lanes are `simd.lanes` wide
 
 const std = @import("std");
 const builtin = @import("builtin");

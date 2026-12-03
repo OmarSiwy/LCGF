@@ -324,6 +324,7 @@ pub fn Canvas(comptime gpu: type, comptime source: type) type {
         }
 
         /// The node's rect on screen, logical pixels: the bounds of its transformed corners.
+        // tidy: allow-fn(fixed-vector-width) an (x, y) point, not a lane count
         fn screenRect(node: draw_list.CustomDraw) [4]f32 {
             const a, const b, const c, const d, const tx, const ty = node.xform;
             const r = node.rect;
