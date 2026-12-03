@@ -25,7 +25,7 @@ const inf = types.inf;
 /// Rects a `Region` holds. Four keeps a region one vector wide per edge.
 pub const max_rects = 4;
 const R = @Vector(max_rects, f32);
-const V4 = @Vector(4, f32);
+const V4 = @Vector(4, f32); // tidy: allow(fixed-vector-width) a box's four edges, not lanes
 /// The empty box (x0, y0, x1, y1): the identity of a union.
 const no_box: V4 = .{ inf, inf, -inf, -inf };
 
@@ -68,8 +68,10 @@ pub const Region = struct {
         g.y1 = @select(f32, pick, uy1, g.y1);
     }
 
-    /// Slot `k` as (x0, y0, x1, y1); empty slots have x0 > x1.
+    /// Slot `k` as (x0, y0, x1, y1); empty slots have x0 > x1. Asserts that `k` is less than
+    /// `max_rects`.
     pub fn rect(g: *const Region, k: u32) [4]f32 {
+        std.debug.assert(k < max_rects);
         const x0: [max_rects]f32 = g.x0;
         const y0: [max_rects]f32 = g.y0;
         const x1: [max_rects]f32 = g.x1;
@@ -85,6 +87,7 @@ pub const Region = struct {
     /// `box` as a scissor rect (x, y, w, h) on a target of `size` physical pixels, with
     /// `scale` physical pixels per logical one: rounded outwards to whole pixels and clamped to
     /// the target, so an empty box gives w = h = 0 and `everything` the whole target.
+    // tidy: allow-fn(fixed-vector-width) (x, y) pairs of a 2D box, not lanes
     pub fn scissor(box: [4]f32, size: [2]u32, scale: f32) [4]u32 {
         const lo = @Vector(2, f32){ box[0], box[1] } * @as(@Vector(2, f32), @splat(scale));
         const hi = @Vector(2, f32){ box[2], box[3] } * @as(@Vector(2, f32), @splat(scale));
@@ -134,7 +137,8 @@ comptime {
 /// Writes, for every node of `t`, a hash of what painting it reads: its rect, its visible
 /// (clipped) rect, its look, and the text run or custom draw it owns. Two frames that paint a
 /// node identically give it the same hash. `out` has at least `t.len` rows. `strings` is the
-/// storage `tx`'s spans index, as passed to `paint.emit`.
+/// storage `tx`'s spans index, as passed to `paint.emit`. Asserts that `out` has at least
+/// `t.len` rows.
 pub fn hashNodes(t: *const Tree, tx: *const Texts, cu: *const Customs, strings: []const u8, out: []u32) void {
     hashInto(t, tx, cu, strings, out, null);
 }
@@ -145,6 +149,7 @@ const glyph_overhang = 2;
 /// `hashNodes`, also writing each node's paint bounds into `bounds` (`[4][]f32`, or null for
 /// none) in the same row loop.
 inline fn hashInto(t: *const Tree, tx: *const Texts, cu: *const Customs, strings: []const u8, out: []u32, bounds: anytype) void {
+    std.debug.assert(out.len >= t.len);
     const c = &t.c;
     for (0..t.len) |i| {
         if (@TypeOf(bounds) != @TypeOf(null)) {
@@ -265,7 +270,8 @@ pub const Damage = struct {
 
     /// Records this frame's paint inputs, marks in `dirty` the rows that differ from the last
     /// frame recorded and sets `region` to what they covered then and cover now. Returns the
-    /// number of dirty rows. `folds` adds the paint inputs the side tables hold.
+    /// number of dirty rows. `folds` adds the paint inputs the side tables hold. Asserts that
+    /// `t` has at most `cap` rows and that `folds.layer` has at most a row per node.
     pub fn frame(dm: *Damage, t: *const Tree, tx: *const Texts, cu: *const Customs, strings: []const u8, folds: Folds) u32 {
         std.debug.assert(t.len <= dm.cap);
         std.debug.assert(folds.layer.len <= t.len);
@@ -336,8 +342,10 @@ pub fn addTextures(d: *const DrawList, changed: u128, into: *Region) void {
 /// left as two commands. Rewrites `d` in place: every write lands at or before the row it reads.
 /// Sets `d.damage` to `g`, which is how the renderer learns what to redraw. After `cull` the
 /// `op` columns are as `paint.emit` wrote them, not what `d.cmd` holds: re-encoding
-/// (`paint.encode`, `order.mergeAcrossText`) is valid only before it.
+/// (`paint.encode`, `order.mergeAcrossText`) is valid only before it. Invalidates commands and
+/// `quadBytes` views read before the call.
 pub fn cull(d: *DrawList, g: *const Region) void {
+    std.debug.assert(d.cmd_len <= d.cmd.kind.len);
     const quads_kind = @backingInt(DrawList.Kind.quads);
     var q: u32 = 0;
     var n: u32 = 0;
@@ -357,6 +365,8 @@ pub fn cull(d: *DrawList, g: *const Region) void {
         d.cmd.count[n] = simd.selU(is_quads, q - q0, d.cmd.count[i]);
         n += @intFromBool(simd.orB(!is_quads, q > q0));
     }
+    // Writes land at or before the rows they read: the list only shrinks.
+    std.debug.assert(n <= d.cmd_len);
     d.quad_len = q;
     d.cmd_len = n;
     d.damage = g.*;

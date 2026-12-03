@@ -24,8 +24,11 @@ const features = @import("features.zig");
 const W = simd.lanes;
 const none = types.none;
 
-/// Tree and side lists in, draw list out. `strings` is the storage `TextRun.start` indexes.
-/// Nodes paint in row order. Runs `inherit.all` first: over the few `Extras` rows only.
+/// Paints tree `t` and its side lists into `d`, nodes in row order, rewriting every row and
+/// count of `d`. `strings` is the storage `TextRun.start` indexes; `d` borrows it until the next
+/// paint. Runs `inherit.all` first: over the few `Extras` rows only. Invalidates earlier views
+/// of `d`'s rows (`quadBytes`, commands read before). Asserts that `d` was carved for at least
+/// `tx.len` runs and `cu.len` custom draws.
 pub fn emit(t: *Tree, tx: *const Texts, cu: *const Customs, strings: []const u8, d: *DrawList) void {
     inherit.all(t);
     paintIn(t, tx, cu, strings, false, &.{}, d);
@@ -33,13 +36,18 @@ pub fn emit(t: *Tree, tx: *const Texts, cu: *const Customs, strings: []const u8,
 
 /// `emit` with nodes painted in stacking-layer order: `ly.c.order` as written by
 /// `overlay.order`, so a raised node and its subtree draw over every row of a lower layer.
-/// Each node still clips to its parent's clip.
+/// Each node still clips to its parent's clip. Invalidates and asserts as `emit` does, and
+/// asserts that `ly.c.order` has a row per node.
 pub fn emitLayered(t: *Tree, tx: *const Texts, cu: *const Customs, strings: []const u8, ly: *const Layers, d: *DrawList) void {
     inherit.all(t);
     paintIn(t, tx, cu, strings, true, ly.c.order[0..t.len], d);
 }
 
+// tidy: allow(too-many-parameters) only `emit` and `emitLayered` call it; `ordered` is comptime
 inline fn paintIn(t: *const Tree, tx: *const Texts, cu: *const Customs, strings: []const u8, comptime ordered: bool, order: []const u32, d: *DrawList) void {
+    std.debug.assert(tx.len <= d.runs.len);
+    std.debug.assert(cu.len <= d.customs.len);
+    if (ordered) std.debug.assert(order.len == t.len);
     const c = &t.c;
     const x = &t.x;
     const sign: V4 = .{ 1, 1, -1, -1 };
@@ -95,6 +103,7 @@ inline fn paintIn(t: *const Tree, tx: *const Texts, cu: *const Customs, strings:
 /// Node `i`'s quad read through its extras rows, its own (`extra`) and the one it inherits
 /// from (`scope`; row 0 is the defaults): what sweep 1 writes for a node that has either.
 inline fn quadOf(t: *const Tree, i: usize, alpha: f32) Quad {
+    std.debug.assert(i < t.len);
     const c = &t.c;
     const x = &t.x;
     const look = &c.look[i];
@@ -106,6 +115,7 @@ inline fn quadOf(t: *const Tree, i: usize, alpha: f32) Quad {
         .uv = x.row[own].uv,
         .fill = look.fill,
         .border_color = look.border_color,
+        // tidy: allow(fixed-vector-width) four corner radii of the `[4]f32` GPU row, not lanes
         .radii = @select(f32, @as(@Vector(4, bool), @splat(x.row[own].prepared_texture != 0)), @as(@Vector(4, f32), @splat(0)), @as(@Vector(4, f32), radiiOf(x.row[own].radii, look.radius))),
         // Row 0 (the defaults) has border 0: the row is selected, then loaded. A select on
         // the loaded border compiled to a jump around its load.
@@ -222,6 +232,7 @@ inline fn nodeOps(
     var q: u32 = 0;
     var o: u32 = 0;
     const n: usize = t.len;
+    if (ordered) std.debug.assert(order.len == n);
     const parents = c.parent;
     // The row from which whole vectors of plain siblings are looked for again (`by_runs`).
     var again: usize = 0;

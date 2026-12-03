@@ -19,6 +19,7 @@ const simd = @import("../core/simd.zig");
 /// Quad batches, text and custom commands in `d`, for the batch-count records.
 pub const Counts = struct { quads: u32 = 0, text: u32 = 0, custom: u32 = 0 };
 
+/// Counts the commands of each kind in `d.cmd[0..cmd_len]`; canvas commands are not counted.
 pub fn counts(d: *const DrawList) Counts {
     var n: Counts = .{};
     for (d.cmd.kind[0..d.cmd_len]) |k| {
@@ -37,9 +38,10 @@ pub fn counts(d: *const DrawList) Counts {
 /// same; quads that were split only by text now run on into one batch. Overlap is tested
 /// against one bounding box of the held ops (conservative), on rects cut to their clip.
 /// Layers need nothing extra: `paint.emitLayered` has already put the ops in layer order, and
-/// a raised quad that overlaps a held run still waits for it.
+/// a raised quad that overlaps a held run still waits for it. Overwrites the command columns
+/// (they hold the held ops), so it invalidates commands read before the call.
 pub fn mergeAcrossText(d: *DrawList) void {
-    const V4 = @Vector(4, f32);
+    const V4 = @Vector(4, f32); // tidy: allow(fixed-vector-width) a rect's four edges, not lanes
     const sign: V4 = .{ 1, 1, -1, -1 };
     const empty: V4 = @splat(std.math.inf(f32)); // in (x0, y0, -x1, -y1) form: a union identity
     const quad_kind = @backingInt(DrawList.Kind.quads);
@@ -64,8 +66,10 @@ pub fn mergeAcrossText(d: *DrawList) void {
         const qb: V4 = geometry.quadBounds(q);
         const rb: V4 = geometry.intersect(geometry.transformRect(r.rect, r.xform), r.clip);
         const cb: V4 = geometry.intersect(geometry.transformRect(cd.rect, cd.xform), cd.clip);
+        // tidy: allow(fixed-vector-width) a select over the four edges of `V4`
         const box = @select(f32, @as(@Vector(4, bool), @splat(is_quad)), qb, @select(f32, @as(@Vector(4, bool), @splat(kind == text_kind)), rb, cb)) * sign;
         // Overlap with the held bound: x0 < bx1 and bx0 < x1, same on y.
+        // tidy: allow(fixed-vector-width) the shuffle mask of the four edges
         const flipped = @shuffle(f32, bound, undefined, @Vector(4, i32){ 2, 3, 0, 1 });
         const overlaps = @reduce(.And, box < -flipped);
         const flush: u32 = @intFromBool(simd.andB(is_quad, overlaps));
@@ -112,7 +116,12 @@ pub fn mergeAcrossText(d: *DrawList) void {
 /// uses the stock solid material with plain params on the white texture, and it has square
 /// corners, a square clip and no rotation, scale or skew: then every pixel inside its clipped
 /// rect is covered with alpha 1. Run after paint (and after `mergeAcrossText`, if used).
+/// Asserts that `d.depth` was carved (`DrawList.init` does): each column has its spare row.
 pub fn depthOrder(d: *DrawList) void {
+    // The spare last rows take the writes that have nowhere to go.
+    std.debug.assert(d.depth.quad.len > 0);
+    std.debug.assert(d.depth.cmd.len > 0);
+    std.debug.assert(d.op_len <= d.op.kind.len);
     const quad_kind = @backingInt(DrawList.Kind.quads);
     const step = 1.0 / @as(f32, @floatFromInt(d.op_len + 1));
     // Depth per op, by paint order; commands take their first op's depth, so walk the ops and
@@ -143,10 +152,15 @@ pub fn depthOrder(d: *DrawList) void {
         const ref = @min(d.op.ref[j], d.quads.len - 1);
         const q = d.quads[ref];
         const params: [4]u32 = @bitCast(q.params);
-        // Bitwise ANDs of the conditions: `and` would be a jump per condition.
+        // Bitwise ANDs of the conditions: `and` would be a jump per condition. The four-lane
+        // vectors below are the `[4]f32` / `[4]u32` fields of the GPU row, not a target width.
+        // tidy: allow(fixed-vector-width) `params`, a `[4]u32` field of the row
         const flat: u1 = @intFromBool(@reduce(.Or, @as(@Vector(4, u32), params)) == 0);
+        // tidy: allow(fixed-vector-width) `radii`, a `[4]f32` field of the row
         const square: u1 = @intFromBool(@reduce(.And, @as(@Vector(4, f32), q.radii) == @as(@Vector(4, f32), @splat(0))));
+        // tidy: allow(fixed-vector-width) `clip_radii`, a `[4]f32` field of the row
         const square_clip: u1 = @intFromBool(@reduce(.And, @as(@Vector(4, f32), q.clip_radii) == @as(@Vector(4, f32), @splat(0))));
+        // tidy: allow(fixed-vector-width) the 2x2 part of `xform`, four floats
         const upright: u1 = @intFromBool(@reduce(.And, @as(@Vector(4, f32), q.xform[0..4].*) == @Vector(4, f32){ 1, 0, 0, 1 }));
         const border_ok: u1 = @intFromBool(q.border == 0) | @intFromBool((q.border_color >> 24) == 255);
         const covers: u1 = @intFromBool(d.op.kind[j] == quad_kind) & @intFromBool(d.op.key[j] == 0) &
@@ -154,6 +168,7 @@ pub fn depthOrder(d: *DrawList) void {
         d.depth.opaques[n] = ref;
         n += covers;
     }
+    std.debug.assert(n <= d.op_len);
     d.opaque_len = n;
 }
 
