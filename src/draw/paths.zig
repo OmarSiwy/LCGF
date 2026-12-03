@@ -57,27 +57,40 @@ pub const Path = struct {
     verbs: u32 = 0,
     points: u32 = 0,
 
+    /// An empty path over the caller's columns, which it borrows for its whole life. Asserts that
+    /// `x` and `y` have the same length.
     pub fn init(verb: []Verb, x: []f32, y: []f32) Path {
         std.debug.assert(x.len == y.len);
         return .{ .verb = verb, .x = x, .y = y };
     }
 
+    /// Appends `move`: a new contour starting at (x, y). Asserts that the path has room for one
+    /// more verb and one more point.
     pub fn moveTo(p: *Path, x: f32, y: f32) void {
         p.add(.move, &.{ x, y });
     }
 
+    /// Appends `line` to (x, y). Asserts that the path has room for one more verb and one more
+    /// point.
     pub fn lineTo(p: *Path, x: f32, y: f32) void {
         p.add(.line, &.{ x, y });
     }
 
+    /// Appends `quad` through control point (cx, cy) to (x, y). Asserts that the path has room
+    /// for one more verb and two more points.
     pub fn quadTo(p: *Path, cx: f32, cy: f32, x: f32, y: f32) void {
         p.add(.quad, &.{ cx, cy, x, y });
     }
 
+    /// Appends `cubic` through control points (c0x, c0y) and (c1x, c1y) to (x, y). Asserts that
+    /// the path has room for one more verb and three more points.
+    // tidy: allow(too-many-parameters) the receiver and three points, as SVG's C command names them
     pub fn cubicTo(p: *Path, c0x: f32, c0y: f32, c1x: f32, c1y: f32, x: f32, y: f32) void {
         p.add(.cubic, &.{ c0x, c0y, c1x, c1y, x, y });
     }
 
+    /// Appends `close`, which consumes no point. Asserts that the path has room for one more
+    /// verb.
     pub fn close(p: *Path) void {
         p.add(.close, &.{});
     }
@@ -90,14 +103,18 @@ pub const Path = struct {
 
     /// `xy` is x, y pairs.
     fn add(p: *Path, v: Verb, xy: []const f32) void {
-        std.debug.assert(p.verbs < p.verb.len and p.points + xy.len / 2 <= p.x.len);
+        const n: u32 = @intCast(xy.len / 2);
+        std.debug.assert(xy.len % 2 == 0);
+        std.debug.assert(p.verbs < p.verb.len);
+        std.debug.assert(p.points + n <= p.x.len);
         p.verb[p.verbs] = v;
         p.verbs += 1;
-        for (0..xy.len / 2) |k| {
-            p.x[p.points] = xy[2 * k];
-            p.y[p.points] = xy[2 * k + 1];
-            p.points += 1;
+        const at = p.points;
+        for (0..n) |k| {
+            p.x[at + k] = xy[2 * k];
+            p.y[at + k] = xy[2 * k + 1];
         }
+        p.points = at + n;
     }
 };
 
@@ -177,7 +194,8 @@ pub fn flattenLen(p: *const Path, tolerance: f32) struct { points: usize, contou
 
 /// The polylines of `p`, curves cut into chords that stay within `tolerance` px of them, into
 /// `out` (emptied first; sized by `flattenLen` with the same tolerance). A point equal to the one before it is dropped, so no chord has zero length,
-/// and a closed contour does not repeat its first point at the end.
+/// and a closed contour does not repeat its first point at the end. Asserts that `tolerance` is
+/// positive.
 pub fn flatten(p: *const Path, tolerance: f32, out: *Polyline) void {
     flattenImpl(false, p, &.{}, tolerance, out, &.{});
 }
@@ -191,10 +209,13 @@ pub fn flattenWidthsLen(p: *const Path, tolerance: f32) struct { points: usize, 
 
 /// One endpoint width per authored verb, and one output width per flattened point. Curves
 /// interpolate width linearly in their parameter. The ordinary flatten specialization contains
-/// no width loads/stores; both paths share the geometry implementation.
+/// no width loads/stores; both paths share the geometry implementation. Asserts that
+/// `tolerance` is positive, that `command_widths` has a row per verb and that `point_widths`
+/// has the rows `flattenWidthsLen` gives.
 pub fn flattenWidths(p: *const Path, command_widths: []const f32, tolerance: f32, out: *Polyline, point_widths: []f32) void {
     const needed = flattenWidthsLen(p, tolerance);
-    std.debug.assert(command_widths.len >= p.verbs and point_widths.len >= needed.points);
+    std.debug.assert(command_widths.len >= p.verbs);
+    std.debug.assert(point_widths.len >= needed.points);
     flattenImpl(true, p, command_widths, tolerance, out, point_widths);
 }
 
@@ -321,6 +342,11 @@ fn Flattener(comptime carry_widths: bool) type {
         /// advancing by the ones that are real; the end point goes through `push`.
         fn curve(f: *@This(), c: [8]f32, comptime quadratic: bool) void {
             const n = curveSteps(c, quadratic, f.tolerance);
+            // `reopen` came first, so the pen is the last point written and `o.points - 1` below
+            // is a row.
+            std.debug.assert(f.open);
+            std.debug.assert(n >= 1);
+            std.debug.assert(n <= max_curve_steps);
             const o = f.out;
             const F = simd.F;
             const inv: F = @splat(1 / @as(f32, @floatFromInt(n)));
@@ -421,8 +447,10 @@ fn shape(m: usize, closed: bool) struct { segments: usize, joins: usize, caps: u
 /// closed contours to fill under `Rule.nonzero`: one quadrilateral per segment, one piece per
 /// join and per cap, all wound the same way so their union is what fills. Overlap costs
 /// nothing under the nonzero rule, so no piece is clipped against another; round joins and caps
-/// are polygons within `tolerance` px of their circle.
+/// are polygons within `tolerance` px of their circle. Asserts that `out` has the rows
+/// `strokeLen` gives.
 pub fn stroke(l: *const Polyline, st: Stroke, tolerance: f32, out: *Polyline) void {
+    std.debug.assert(l.contours <= l.end.len);
     out.points = 0;
     out.contours = 0;
     const hw = st.width / 2;
@@ -472,7 +500,9 @@ fn unit(dx: f32, dy: f32) [2]f32 {
 
 /// Appends one closed contour.
 fn piece(out: *Polyline, xs: []const f32, ys: []const f32) void {
-    std.debug.assert(out.points + xs.len <= out.x.len and out.contours < out.end.len);
+    std.debug.assert(xs.len == ys.len);
+    std.debug.assert(out.points + xs.len <= out.x.len);
+    std.debug.assert(out.contours < out.end.len);
     @memcpy(out.x[out.points..][0..xs.len], xs);
     @memcpy(out.y[out.points..][0..ys.len], ys);
     out.points += @intCast(xs.len);
@@ -492,7 +522,8 @@ fn quad(out: *Polyline, ax: f32, ay: f32, bx: f32, by: f32, hw: f32) void {
 
 /// A polygon of `n` points on the circle, angle decreasing so it winds like `quad`.
 fn circle(out: *Polyline, cx: f32, cy: f32, r: f32, n: u32) void {
-    std.debug.assert(out.points + n <= out.x.len and out.contours < out.end.len);
+    std.debug.assert(out.points + n <= out.x.len);
+    std.debug.assert(out.contours < out.end.len);
     const step = -2 * std.math.pi / @as(f32, @floatFromInt(n));
     for (0..n) |i| {
         const a = step * @as(f32, @floatFromInt(i));
@@ -527,7 +558,8 @@ fn corner(out: *Polyline, px: f32, py: f32, d1: [2]f32, d2: [2]f32, hw: f32, lim
         // From p1 to p3 the angle around p decreases by the turn, as in `circle`.
         const turn = std.math.acos(dot);
         const k: u32 = @intFromFloat(@max(@ceil(turn / (2 * std.math.pi) * @as(f32, @floatFromInt(disc))), 1));
-        std.debug.assert(out.points + k + 2 <= out.x.len and out.contours < out.end.len);
+        std.debug.assert(out.points + k + 2 <= out.x.len);
+        std.debug.assert(out.contours < out.end.len);
         const start = std.math.atan2(p1[1] - py, p1[0] - px);
         const o = out.x[out.points..];
         const oy = out.y[out.points..];
@@ -726,9 +758,10 @@ pub const no_clip = [4]f32{ -types.inf, -types.inf, types.inf, types.inf };
 /// fill by the texture sample, so the host binds the coverage as a white texture with coverage
 /// in alpha. The quad joins the last command when that is a run of quads with the same texture
 /// and material that ends where it starts, else opens a command. `d` needs a spare quad and
-/// command row (size `DrawList.init` with the paths counted as nodes).
+/// command row (size `DrawList.init` with the paths counted as nodes): asserts that both exist.
 pub fn emit(d: *DrawList, b: Box, uv: [4]f32, texture: types.Texture, color: types.Color, clip: [4]f32) void {
-    std.debug.assert(d.quad_len < d.quads.len and d.cmd_len < d.cmd.kind.len);
+    std.debug.assert(d.quad_len < d.quads.len);
+    std.debug.assert(d.cmd_len < d.cmd.kind.len);
     const q = d.quad_len;
     const x: f32 = @floatFromInt(b.x);
     const y: f32 = @floatFromInt(b.y);

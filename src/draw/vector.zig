@@ -177,23 +177,30 @@ pub fn variableStrokeCapacity(src: *const Polyline, widths: []const f32, toleran
 /// Round-capped/round-joined varying-width outline: the union of vertex discs and tangent
 /// quadrilaterals between them. It is the convex hull of the two endpoint discs on each segment,
 /// so a larger radius that encloses the smaller disc needs no degenerate tangent polygon.
+/// Fails as `variableStrokeCapacity` does, or with `error.InsufficientStorage` when `out` is
+/// smaller than it says; `out` is untouched on error. Asserts that `src` and `out` are distinct
+/// polylines.
 pub fn variableStroke(src: *const Polyline, widths: []const f32, tolerance: f32, out: *Polyline) Error!void {
-    try polylineRoom(out, try variableStrokeCapacity(src, widths, tolerance));
-    out.points = 0;
-    out.contours = 0;
+    std.debug.assert(@intFromPtr(src) != @intFromPtr(out));
+    const need = try variableStrokeCapacity(src, widths, tolerance);
+    try polylineRoom(out, need);
+    // The counts live in locals and are stored once at the end: the columns written are
+    // slices that the compiler cannot prove do not alias `out`.
+    var points: u32 = 0;
+    var contours: u32 = 0;
     for (0..src.points) |i| {
         const radius = widths[i] * 0.5;
         if (radius == 0) continue;
         const pieces = paths.discSteps(radius, tolerance);
         for (0..pieces) |k| {
             const radians = -2 * std.math.pi * @as(f32, @floatFromInt(k)) / @as(f32, @floatFromInt(pieces));
-            out.x[out.points] = src.x[i] + radius * @cos(radians);
-            out.y[out.points] = src.y[i] + radius * @sin(radians);
-            out.points += 1;
+            out.x[points] = src.x[i] + radius * @cos(radians);
+            out.y[points] = src.y[i] + radius * @sin(radians);
+            points += 1;
         }
-        out.end[out.contours] = out.points;
-        out.closed[out.contours] = true;
-        out.contours += 1;
+        out.end[contours] = points;
+        out.closed[contours] = true;
+        contours += 1;
     }
     var first: usize = 0;
     for (src.end[0..src.contours], src.closed[0..src.contours]) |end, closed| {
@@ -219,14 +226,18 @@ pub fn variableStroke(src: *const Polyline, widths: []const f32, tolerance: f32,
             const lower = [2]f32{ dx * slope + dy * normal, dy * slope - dx * normal };
             const xs = [4]f32{ ax + upper[0] * a, bx + upper[0] * b, bx + lower[0] * b, ax + lower[0] * a };
             const ys = [4]f32{ ay + upper[1] * a, by + upper[1] * b, by + lower[1] * b, ay + lower[1] * a };
-            @memcpy(out.x[out.points..][0..4], &xs);
-            @memcpy(out.y[out.points..][0..4], &ys);
-            out.points += 4;
-            out.end[out.contours] = out.points;
-            out.closed[out.contours] = true;
-            out.contours += 1;
+            @memcpy(out.x[points..][0..4], &xs);
+            @memcpy(out.y[points..][0..4], &ys);
+            points += 4;
+            out.end[contours] = points;
+            out.closed[contours] = true;
+            contours += 1;
         }
     }
+    std.debug.assert(points <= need.points);
+    std.debug.assert(contours <= need.contours);
+    out.points = points;
+    out.contours = contours;
 }
 
 fn dashPeriod(pattern: []const f32) Error!f32 {
