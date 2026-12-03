@@ -425,6 +425,9 @@ fn targetUi(ui: anytype, parent: u32) Target {
 /// native tree ids with inert rows so later siblings retain their event/geometry indices.
 /// Radio/range child ids derive from the group id; hashing the descriptor's dotted spelling
 /// would produce a different tree id from the successful shared builder.
+// Recursion depth: bounded by the spec's nesting depth; `inline for` over comptime
+// children unrolls one call per spec level, so no call depends on run-time data.
+// tidy: allow(recursion) comptime-bounded: one level per spec nesting level
 fn failedRows(ui: anytype, comptime node: specs.Spec, parent: u32, next: *u32, id: types.Id) void {
     const t = &ui.tables.t;
     const row = t.push(parent, id, &.{ .participation = .collapsed });
@@ -485,6 +488,7 @@ fn RadioWidget(comptime name: []const u8, comptime bind: []const u8, comptime ca
             return radio_native.bindError(State, field);
         }
         pub fn push(ui: anytype, comptime node: specs.Spec, parent: u32, next: *u32, in: *const Input) void {
+            std.debug.assert(parent < ui.tables.t.len); // pushed this frame
             const Ui = @TypeOf(ui.*);
             var labels: [captions.len][]const u8 = undefined;
             var visual: Visual = .{ .focus_visible = B.visible(ui, in) };

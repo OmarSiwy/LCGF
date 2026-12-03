@@ -160,6 +160,7 @@ fn Box(comptime name: ?[:0]const u8, comptime config: Config) type {
         pub const flexes = movesMargin(config.recipe orelse .{});
 
         pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
+            std.debug.assert(parent < ui.tables.t.len); // pushed this frame
             const Ui = @TypeOf(ui.*);
             next.* += 1;
             // `:focus-within`, and :hover and :active on an ancestor: the widget is one of
@@ -286,6 +287,7 @@ fn SearchBox(comptime name: [:0]const u8, comptime bind: []const u8, comptime W:
         }
 
         pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
+            std.debug.assert(parent < ui.tables.t.len); // pushed this frame
             const Ui = @TypeOf(ui.*);
             const row = next.*;
             next.* += 1;
@@ -468,6 +470,7 @@ fn Widget(comptime kind: Kind, comptime name: [:0]const u8, comptime bind: []con
         }
 
         pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
+            std.debug.assert(parent < ui.tables.t.len); // pushed this frame
             _ = n;
             const Ui = @TypeOf(ui.*);
             var response = ui.response(next.*, in);
@@ -662,6 +665,7 @@ fn SelectFace(comptime name: [:0]const u8, comptime field: []const u8, comptime 
         pub const wakeAfter = if (moves(config)) Wake(config).wakeAfter else {};
 
         pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
+            std.debug.assert(parent < ui.tables.t.len); // pushed this frame
             const Ui = @TypeOf(ui.*);
             const st: select_zig.SelectState = @field(ui.signals.state, field);
             var response = ui.response(next.*, in);
@@ -719,6 +723,7 @@ fn Section(comptime th: base.Theme, comptime name: [:0]const u8, comptime expand
         }
 
         pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
+            std.debug.assert(parent < ui.tables.t.len); // pushed this frame
             const Ui = @TypeOf(ui.*);
             const t = &ui.tables.t;
             const open_: bool = @field(ui.signals.state, expanded);
@@ -819,6 +824,7 @@ fn TextArea(comptime name: [:0]const u8, comptime bind: []const u8, comptime row
         }
 
         pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
+            std.debug.assert(parent < ui.tables.t.len); // pushed this frame
             _ = n;
             const Ui = @TypeOf(ui.*);
             var response = ui.response(next.*, in);

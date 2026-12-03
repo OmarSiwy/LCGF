@@ -45,6 +45,9 @@ pub const token_count = 24;
 /// Bridge existing theme tokens to semantic identifiers, with existing accessibility inputs.
 /// The caller owns the returned array. Custom applications may supply any token table instead.
 pub fn tokenRows(source_tokens: theme.Tokens, environment: Environment) [token_count]style.tokens.Entry {
+    // The rows below: six palette roles, muted, selection, danger, then five each of space,
+    // radius and text size.
+    comptime std.debug.assert(token_count == 9 + 3 * 5);
     var tok = source_tokens;
     if ((environment.high_contrast orelse false) or (environment.forced_colors orelse false)) {
         const colors = environment.system_colors orelse style.system_colors.highContrast(environment.dark orelse true);
@@ -86,6 +89,8 @@ pub const Recipe = struct {
     parts: []const Part = &.{},
     rules: []const Rule = &.{},
 
+    /// The base style of `part`: its last row in `parts`, or the default `Computed` when the
+    /// recipe has none.
     pub fn baseFor(recipe: Recipe, part: Id) style.Computed {
         var computed: style.Computed = .{};
         for (recipe.parts) |row| if (row.id == part) {
@@ -94,6 +99,12 @@ pub const Recipe = struct {
         return computed;
     }
 
+    /// The computed style of `part` under `use`: its base, then the matching rules and `use.local`
+    /// (`style.resolve`) over `use.tokens` (the default theme's rows when empty), then, under
+    /// high contrast or forced colours with `color_policy == .automatic`, the system colours.
+    /// `trace`, when given, receives each property's origin. Fails with `error.InvalidValue`
+    /// when forced system colours are not opaque, `error.NoSpace` when `trace` has fewer than
+    /// `style.properties.count` rows, or as `style.resolve` does; `trace` is unspecified then.
     pub fn resolve(recipe: Recipe, part: Id, use: Use, trace: ?[]style.Origin) style.Error!style.Computed {
         if (use.color_policy == .automatic and ((use.environment.high_contrast orelse false) or (use.environment.forced_colors orelse false))) {
             if (use.environment.system_colors) |colors| if (!colors.isOpaque()) return error.InvalidValue;
@@ -136,6 +147,8 @@ fn systemWrite(computed: *style.Computed, comptime property: style.Property, val
 /// A final semantic paint policy, after authored declarations. The explicit preserve
 /// exception is per component; layout, spacing, typography and input state are untouched.
 fn applySystem(computed: *style.Computed, part: Id, use: Use, colors: style.system_colors.Colors, trace: ?[]style.Origin) void {
+    // Runs after `style.resolve` accepted `trace`, which checks its length.
+    if (trace) |rows| std.debug.assert(rows.len >= style.properties.count);
     const states = use.states;
     const inherited = if (use.parent) |parent| parent.text.color else colors.get(.canvas_text);
     if (part == Parts.root) {

@@ -338,10 +338,12 @@ pub fn inheriting(th: base.Theme) base.Theme {
     return out;
 }
 
-/// `Frame.end` with `in.resolve` before text is measured.
+/// `Frame.end` with `in.resolve` before text is measured. Asserts that the frame has its root
+/// row (`Context.begin` pushes it).
 pub fn endInherited(f: *runtime_frame.Frame, font: Mono, in: Inherited) Output {
     const t = f.tree();
     const tx = f.texts();
+    std.debug.assert(t.len > 0);
     t.seal(0);
     in.resolve(t, tx);
     const mono = f.withStrings(font);

@@ -515,6 +515,7 @@ fn ringPart(t: *const @import("../core/tree.zig").Tree, target: Id, focus: style
     const options = controls.outlineOptions(focus, offset);
     const radii = options.radii orelse @import("../core/tree.zig").radiiOf(t.x.row[t.c.extra[row]].radii, t.c.look[row].radius);
     const growth = options.width + options.offset;
+    // tidy: allow(fixed-vector-width) four corner radii: the width is the `[4]f32` radii format
     const expanded: [4]f32 = @max(@as(@Vector(4, f32), radii) + @as(@Vector(4, f32), @splat(growth)), @as(@Vector(4, f32), @splat(0)));
     return .{ .style = .{ .float = true, .size = .{ .px(0), .px(0) }, .border = options.width, .border_color = options.color, .radii = expanded, .paint_reference = row, .paint_outset = @splat(growth) } };
 }
@@ -1199,6 +1200,7 @@ fn Breadcrumb(comptime activated: @EnumLiteral(), comptime links: anytype, compt
             t.seal(node);
         }
         pub fn push(ui: anytype, comptime n: specs.Spec, parent: u32, next: *u32, in: *const Input) void {
+            std.debug.assert(parent < ui.tables.t.len); // pushed this frame
             const t = &ui.tables.t;
             const bundle = prepare(ui, in) catch |err| {
                 ui.fail(err);
