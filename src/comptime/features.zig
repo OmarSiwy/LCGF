@@ -12,6 +12,7 @@ pub fn usage(comptime spec: spec_zig.Spec) features.Usage {
     };
 }
 
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn collect(comptime spec: spec_zig.Spec, out: *features.Usage) void {
     const style = spec.style;
     // A user widget can push arbitrary styles and text, a user shader can read every input.
@@ -23,6 +24,7 @@ fn collect(comptime spec: spec_zig.Spec, out: *features.Usage) void {
     out.image = out.image or style.texture != .white;
     out.border = out.border or style.border >= 0.001;
     out.radius = out.radius or style.radius > 0 or
+        // tidy: allow(fixed-vector-width) the four corner radii, not lanes
         @reduce(.Or, @as(@Vector(4, f32), style.radii) > @as(@Vector(4, f32), @splat(0)));
     out.kinds.insert(std.enums.fromInt(features.Kind, @as(u32, @bitCast(style.params[0]))) orelse .solid);
     for (spec.children) |child| collect(child, out);

@@ -14,7 +14,7 @@ const fade = @import("../draw/paint.zig").fade;
 const shadow = @backingInt(@import("../draw/features.zig").Kind.shadow);
 
 pub const none = types.none;
-const V4 = @Vector(4, f32);
+const V4 = @Vector(4, f32); // tidy: allow(fixed-vector-width) a rect's four edges, not lanes
 const identity: [6]f32 = .{ 1, 0, 0, 1, 0, 0 };
 
 /// `prepare`'s gap totals: the gap times the in-flow child count less one.

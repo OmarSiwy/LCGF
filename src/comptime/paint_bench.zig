@@ -18,6 +18,7 @@ fn tiles(comptime count: usize, comptime mixed: bool) Spec {
     return ui.spec.row(.{ .clip = true, .gap = 3 }, kids);
 }
 
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn push(t: *ui.tree.Tree, comptime spec: Spec, parent: u32) void {
     const i = t.push(parent, .none, &spec.style);
     inline for (spec.children) |c| push(t, c, i);

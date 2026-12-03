@@ -18,6 +18,7 @@ const W = simd.lanes;
 pub const Availability = struct { enabled: bool = true, activates: bool = true };
 
 /// The interactive widgets of `spec` and how input reaches them.
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn anyLayer(comptime n: Spec) bool {
     if (n.layer != 0) return true;
     for (n.children) |c| if (anyLayer(c)) return true;
@@ -47,6 +48,7 @@ pub fn Events(comptime spec: Spec) type {
             break :blk out;
         };
 
+        // tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
         fn idsWalk(comptime node: Spec, comptime row: *usize, comptime k: *usize, comptime out: *Ids) void {
             if (node.id) |name| {
                 out.names[k.*] = name;
@@ -83,6 +85,7 @@ pub fn Events(comptime spec: Spec) type {
             break :blk out;
         };
 
+        // tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
         fn payloadWalk(comptime node: Spec, comptime row: *usize, comptime k: *usize, comptime out: *[count]type) void {
             if (node.id != null) {
                 out[k.*] = if (node.widget) |W_| (if (@hasDecl(W_, "Payload")) W_.Payload else void) else void;
@@ -358,7 +361,10 @@ pub fn Events(comptime spec: Spec) type {
                         if (chord(a.code, a.mods) == chord(b.code, b.mods))
                             @compileError(std.fmt.comptimePrint("two shortcuts on key {d} with the same modifiers", .{a.code}));
                     };
+                    // tidy: allow(swallowed-error) comptime; overflow would take 2^62 shortcuts
                     var m: usize = @max(2, std.math.ceilPowerOfTwo(usize, @max(1, 2 * shortcuts.len)) catch unreachable);
+                    // Bound: the chords are distinct (checked above), so some table size has a
+                    // collision-free seed; runs until it, and the branch quota stops a runaway.
                     while (true) : (m *= 2) {
                         var s_: u32 = 0x9e37_79b1;
                         for (0..64) |_| {
@@ -562,6 +568,7 @@ fn slotOfChord(c: u16, seed: u32, comptime bits: comptime_int) usize {
 }
 
 /// Spec nodes in `node`'s subtree with an id.
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn widgetCount(comptime node: Spec) comptime_int {
     var k: comptime_int = @intFromBool(node.id != null);
     for (node.children) |c| k += widgetCount(c);
@@ -661,6 +668,7 @@ fn laidOut(comptime sp: Spec, raw: []align(mem.column_align) u8, viewport: [2]f3
     layout.run(&t, &tx, viewport);
     return t;
 }
+// tidy: allow-fn(recursion) one stack frame per level of a Spec, whose nesting is fixed in source
 fn push(t: *Tree, n: *const Spec, parent: u32) void {
     const i = t.push(parent, if (n.id) |name| .hash(name) else .none, &n.style);
     for (n.children) |*c| push(t, c, i);

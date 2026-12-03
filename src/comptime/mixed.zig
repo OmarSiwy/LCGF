@@ -89,6 +89,7 @@ const PageA = struct {
     picked: ?u32 = null,
 
     fn init(p: *PageA) void {
+        // tidy: allow(swallowed-error) the buffer is `requiredBytes(list_limits)`, never too small
         p.ctx = Context.init(&p.buffer, list_limits) catch unreachable;
         p.out.init();
     }
@@ -137,6 +138,7 @@ const PageB = struct {
     out: Out = .{},
 
     fn init(p: *PageB) void {
+        // tidy: allow(swallowed-error) the buffer is `requiredBytes(list_limits)`, never too small
         p.ctx = Context.init(&p.buffer, list_limits) catch unreachable;
         p.out.init();
     }

@@ -71,6 +71,7 @@ pub fn selectWindow(count: u32, visible: u32, height: f32, scroll: f32) Select {
     return .{ .first = first, .offset = offset, .n = @min(count - first, visible + @intFromBool(offset > 0)) };
 }
 
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn collect(comptime s: Spec, comptime next: *comptime_int, comptime out: *[]const Info) void {
     const i = next.*;
     next.* += 1;
@@ -88,6 +89,7 @@ fn collect(comptime s: Spec, comptime next: *comptime_int, comptime out: *[]cons
 
 /// Assign each descriptor a retained row. Alternatives start at the same row and the
 /// next sibling follows the largest alternative (including any nested choices).
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn assignSlots(comptime s: Spec, base: u32, next: *usize, slots: []u32) u32 {
     slots[next.*] = base;
     next.* += 1;
@@ -252,6 +254,7 @@ const Texts = @import("../core/texts.zig").Texts;
 const Id = @import("../core/types.zig").Id;
 
 /// Regions in `s`'s subtree, itself included.
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn regionsIn(comptime s: Spec) comptime_int {
     var k: comptime_int = @intFromBool(s.region != null);
     for (s.children) |c| k += regionsIn(c);
@@ -261,6 +264,7 @@ fn regionsIn(comptime s: Spec) comptime_int {
 /// Pushes only the live rows of `s` under `sel`, as an application would build the same UI
 /// with the runtime front end. `next` counts regions in depth-first order, dead ones included,
 /// as `Regions` numbers them.
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn pushLive(t: anytype, comptime s: Spec, parent: u32, sel: []const Select, next: *u32) void {
     const id: Id = s.id_value orelse (if (s.id) |name| Id.hash(name) else .none);
     const i = t.push(parent, id, &s.style);

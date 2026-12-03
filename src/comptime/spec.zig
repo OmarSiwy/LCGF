@@ -216,6 +216,7 @@ pub fn stringCapacity(comptime tree: Spec, comptime dynamic_bytes: u32) u32 {
     return bytes + if (dynamic) dynamic_bytes else 0;
 }
 
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn countStrings(comptime n: Spec, bytes: *u32, dynamic: *bool) void {
     if (n.text) |str| bytes.* += @intCast(str.len);
     // An accessible name is added to the frame's strings too (`ComptimeUi.semantics`).
@@ -464,6 +465,7 @@ fn bindMask(comptime s: Spec, comptime field: []const u8) u64 {
     }
 }
 
+// tidy: allow-fn(recursion) one level per Spec level, under the 64 nodes `next` counts
 fn bindWalk(comptime s: Spec, comptime field: []const u8, comptime path: u64, comptime next: *u6) u64 {
     const here = path | (@as(u64, 1) << next.*);
     next.* += 1;
@@ -480,6 +482,7 @@ fn nodeOf(comptime s: Spec, comptime id: []const u8) comptime_int {
     }
 }
 
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn nodeWalk(comptime s: Spec, comptime id: []const u8, comptime next: *comptime_int) ?comptime_int {
     const i = next.*;
     next.* += 1;
@@ -578,8 +581,10 @@ test "textStyled: sets the label's text style and nothing else" {
     comptime {
         const plain = heading(1, "Mixer");
         const big = textStyled(plain, .{ .px = 28 });
-        std.debug.assert(big.text_style.?.px == 28 and plain.text_style == null);
-        std.debug.assert(big.style.role == .heading and std.mem.eql(u8, big.text.?, "Mixer"));
+        std.debug.assert(big.text_style.?.px == 28);
+        std.debug.assert(plain.text_style == null);
+        std.debug.assert(big.style.role == .heading);
+        std.debug.assert(std.mem.eql(u8, big.text.?, "Mixer"));
     }
 }
 
@@ -587,18 +592,25 @@ test "flexed: sets the flex rules and nothing else" {
     comptime {
         const plain = label("A");
         const m = flexed(plain, .{ .margin = .{ 6, 2, 6, 2 }, .wrap = true });
-        std.debug.assert(plain.flex == null and m.flex.?.margin[0] == 6 and m.flex.?.wrap);
-        std.debug.assert(std.mem.eql(u8, m.text.?, "A") and std.meta.eql(m.style, plain.style));
+        std.debug.assert(plain.flex == null);
+        std.debug.assert(m.flex.?.margin[0] == 6);
+        std.debug.assert(m.flex.?.wrap);
+        std.debug.assert(std.mem.eql(u8, m.text.?, "A"));
+        std.debug.assert(std.meta.eql(m.style, plain.style));
     }
 }
 
 test "grid, cell: children float in a grid container; cell places one" {
     comptime {
         const g = grid(.{ .pad = @splat(4) }, .{ .columns = &.{ .px(10), .fr(1) } }, .{ label("A"), cell(label("B"), .{ .cell = .{ 1, 0 } }) });
-        std.debug.assert(g.grid.?.columns.len == 2 and g.style.pad[0] == 4);
-        std.debug.assert(g.children[0].style.float and g.children[1].style.float);
-        std.debug.assert(g.children[0].cell == null and g.children[1].cell.?.cell.?[0] == 1);
-        std.debug.assert(gridItems(g).len == 2 and gridItems(g)[1].cell.?[0] == 1);
+        std.debug.assert(g.grid.?.columns.len == 2);
+        std.debug.assert(g.style.pad[0] == 4);
+        std.debug.assert(g.children[0].style.float);
+        std.debug.assert(g.children[1].style.float);
+        std.debug.assert(g.children[0].cell == null);
+        std.debug.assert(g.children[1].cell.?.cell.?[0] == 1);
+        std.debug.assert(gridItems(g).len == 2);
+        std.debug.assert(gridItems(g)[1].cell.?[0] == 1);
     }
 }
 
@@ -606,8 +618,12 @@ test "anchored, sticky, layer: set their field and nothing else" {
     comptime {
         const plain = label("A");
         const a = layer(sticky(anchored(plain, .{ .at = .bottom, .pivot = .top }), 8), 3);
-        std.debug.assert(a.anchor.?.at == .bottom and a.sticky.? == 8 and a.layer == 3);
-        std.debug.assert(plain.anchor == null and plain.sticky == null and plain.layer == 0);
+        std.debug.assert(a.anchor.?.at == .bottom);
+        std.debug.assert(a.sticky.? == 8);
+        std.debug.assert(a.layer == 3);
+        std.debug.assert(plain.anchor == null);
+        std.debug.assert(plain.sticky == null);
+        std.debug.assert(plain.layer == 0);
         std.debug.assert(std.meta.eql(a.style, plain.style));
     }
 }
@@ -615,9 +631,11 @@ test "anchored, sticky, layer: set their field and nothing else" {
 test "styled: lays a node out by a style; a container keeps its axis" {
     comptime {
         const v = styled(leaf(.volume, .volume), .{ .size = .{ .px(80), .px(10) } });
-        std.debug.assert(std.mem.eql(u8, v.bind.?, "volume") and v.style.size[0].v == 80);
+        std.debug.assert(std.mem.eql(u8, v.bind.?, "volume"));
+        std.debug.assert(v.style.size[0].v == 80);
         const r = styled(row(.{}, .{}), .{ .gap = 3 });
-        std.debug.assert(r.style.dir == .x and r.style.gap == 3);
+        std.debug.assert(r.style.dir == .x);
+        std.debug.assert(r.style.gap == 3);
     }
 }
 

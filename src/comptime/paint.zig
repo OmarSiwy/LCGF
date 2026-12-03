@@ -26,7 +26,7 @@ const Span = @import("../core/strings.zig").Span;
 const none = @import("../core/types.zig").none;
 const DrawList = draw_list.DrawList;
 
-const V4 = @Vector(4, f32);
+const V4 = @Vector(4, f32); // tidy: allow(fixed-vector-width) a rect's four edges, not lanes
 const sign: V4 = .{ 1, 1, -1, -1 };
 const identity: [6]f32 = .{ 1, 0, 0, 1, 0, 0 };
 
@@ -276,6 +276,7 @@ pub fn Paint(comptime spec: Spec, comptime options: Options) type {
             if (comptime !transformed) return identity;
             var result = identity;
             var i = node_id;
+            // Bound: each step goes to the parent, an earlier row, until row 0.
             while (true) {
                 const x = p.x.row[p.c.extra[i]];
                 result = geometry.compose(geometry.about(x.transform, rectOf(ram, i), x.transform_origin), result);
@@ -363,9 +364,11 @@ pub inline fn quadVisibleOver(t: anytype, g: anytype, i: u32) u32 {
 }
 
 /// Templates [first, end) with their rects and clips, a quad and op each when visible.
+/// Advances `cursor` past what it kept. Asserts that `first` is at most `end`.
 pub inline fn emitQuadsOver(t: anytype, g: anytype, d: *DrawList, first: usize, end: usize, cursor: *Cursor) void {
     // A UI that paints no quad (only text) has no templates to index.
     if (t.quad_count == 0) return;
+    std.debug.assert(first <= end);
     for (first..end) |k| {
         const i = t.node[k];
         var quad = t.templates[k];
@@ -378,7 +381,9 @@ pub inline fn emitQuadsOver(t: anytype, g: anytype, d: *DrawList, first: usize, 
         d.op.key[cursor.op] = t.keys[k];
         d.op.ref[cursor.op] = cursor.quad;
         const visible = quadVisibleOver(t, g, i);
+        // tidy: allow(member-accumulator) the inlined caller's local; a copy measured no change
         cursor.quad += visible;
+        // tidy: allow(member-accumulator) as `cursor.quad`
         cursor.op += visible;
     }
 }
@@ -538,6 +543,7 @@ fn tile(comptime st: types.Style) Spec {
 
 const paint_examples = examples.all ++ [_]examples.Example{.{ .name = "tiles", .State = struct {}, .spec = tiles }};
 
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn pushAll(t: anytype, comptime s: Spec, parent: u32) void {
     const id: Id = if (s.id) |name| .hash(name) else .none;
     const i = t.push(parent, id, &s.style);
@@ -869,6 +875,7 @@ test "unshared inactive choice targets stay absent while ordinary offscreen targ
     }
 }
 
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn pushMeasured(t: *tree.Tree, tx: *Texts, comptime s: Spec, parent: u32, spans: []const Span) void {
     const row = t.push(parent, if (s.id) |name| .hash(name) else .none, &s.style);
     if (s.kind == .label) t.c.text[row] = tx.push(row, spans[tx.len], &.{});

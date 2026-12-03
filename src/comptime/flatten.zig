@@ -16,6 +16,7 @@ pub fn count(comptime s: Spec) comptime_int {
     return n;
 }
 
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn countFrom(comptime s: Spec, comptime n: *comptime_int) void {
     n.* += 1;
     @setEvalBranchQuota(quota(n.*));
@@ -67,6 +68,7 @@ pub fn Flat(comptime spec: Spec) type {
         };
 
         /// Numbers `s` and its subtree depth-first from `next`, as `Tree.push` numbers rows.
+        // tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
         fn walk(comptime s: Spec, comptime parent_ix: comptime_int, comptime d: comptime_int, comptime next: *comptime_int, comptime t: *Tables) void {
             const i = next.*;
             next.* += 1;
@@ -163,6 +165,7 @@ fn Runtime(comptime s: Spec) type {
 /// Pushes `n` and its subtree under `parent` into any `TreeOf` tree, depth-first as `open` /
 /// `leaf` / `close` would, sealing every node. A run-time walk over the spec's nodes (a `Spec`
 /// is plain data), so large specs do not unroll into code.
+// tidy: allow-fn(recursion) one stack frame per level of a Spec, whose nesting is fixed in source
 fn pushSpec(t: anytype, n: *const Spec, parent: anytype) void {
     const id: Id = n.id_value orelse (if (n.id) |name| Id.hash(name) else .none);
     const i = t.push(parent, id, &n.style);
@@ -178,6 +181,7 @@ const mixer = col(.{ .pad = @splat(8), .gap = 4 }, .{
 });
 
 /// A chain: each node the only child of the one before.
+// tidy: allow-fn(recursion) depth is the `depth` argument, one less per call
 fn chain(comptime depth: comptime_int) Spec {
     return if (depth == 1) label(.x) else col(.{}, .{chain(depth - 1)});
 }
@@ -279,6 +283,7 @@ fn expectSameTree(comptime s: Spec) !void {
 
 /// A spec of `n` nodes whose shape follows `seed`: each node splits what is left of its subtree
 /// into children of pseudo-random sizes, alternating rows and columns, ids and bindings.
+// tidy: allow-fn(recursion) depth is at most `n`, which every call lowers
 fn randomSpec(comptime seed: u64, comptime n: comptime_int) Spec {
     @setEvalBranchQuota(1000 + 100 * n);
     if (n == 1) return if (seed & 1 == 0) label(.x) else leaf(.s, .s);

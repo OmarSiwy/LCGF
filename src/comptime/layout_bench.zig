@@ -18,6 +18,7 @@ const label_bytes = 12;
 const font: lcgf.protocol.Mono = .{};
 
 /// `Tree.push` per node and `Texts.push` per label, as `Frame.text` does.
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn pushAll(t: anytype, tx: *lcgf.texts.Texts, comptime s: lcgf.spec.Spec, parent: u32) void {
     const id: lcgf.types.Id = if (s.id) |name| .hash(name) else .none;
     const i = t.push(parent, id, &s.style);

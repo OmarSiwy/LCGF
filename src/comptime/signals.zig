@@ -38,6 +38,7 @@ pub fn Signals(comptime State: type, comptime spec: Spec) type {
         pub const Field = std.meta.FieldEnum(State);
 
         /// The type a setter of `field` takes.
+        // tidy: allow-fn(recursion) `@FieldType` is the builtin, not a call to this function
         pub fn FieldType(comptime field: Field) type {
             return @FieldType(State, @tagName(field));
         }
@@ -121,6 +122,7 @@ pub fn Signals(comptime State: type, comptime spec: Spec) type {
 
         fn addAncestors(comptime m: *Mask, comptime node: usize) void {
             var a = node;
+            // Bound: each parent is an earlier row, until row 0.
             while (true) : (a = F.parent[a]) {
                 m.* = withBit(m.*, a);
                 if (a == 0) break;
@@ -147,6 +149,7 @@ pub fn Signals(comptime State: type, comptime spec: Spec) type {
 
         /// Visits `node` and its subtree depth-first from row `next.*`, as `Flat` numbers rows,
         /// and ORs the nodes `reach` takes of each binding into its field's mask.
+        // tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
         fn bindWalk(comptime node: Spec, comptime reach: Reach, comptime next: *usize, comptime masks: *[field_count]Mask) void {
             const i = next.*;
             next.* += 1;
@@ -466,6 +469,7 @@ fn bindsOf(comptime sp: Spec) [flatten.count(sp)]?[]const u8 {
     bindsWalk(sp, &next, &out);
     return out;
 }
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn bindsWalk(comptime sp: Spec, comptime next: *usize, comptime out: anytype) void {
     out[next.*] = sp.bind;
     next.* += 1;

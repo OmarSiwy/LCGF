@@ -105,6 +105,7 @@ fn labelShows(comptime s: Spec, comptime row: u32, comptime field: []const u8) b
     return nodeAtRow(s, row, &next).?.shows(field);
 }
 
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn nodeAtRow(comptime s: Spec, comptime row: u32, comptime next: *u32) ?Spec {
     if (next.* == row) return s;
     next.* += 1;
@@ -112,6 +113,7 @@ fn nodeAtRow(comptime s: Spec, comptime row: u32, comptime next: *u32) ?Spec {
     return null;
 }
 
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn labelWalk(comptime s: Spec, comptime next: *u32, comptime out: *[]const u32) void {
     if (s.kind == .label) out.* = out.* ++ [_]u32{next.*};
     next.* += 1;
@@ -137,6 +139,7 @@ fn masked(comptime name: []const u8) bool {
 
 /// A read-only array of `rows` copies of `v`. Generic instantiation memoizes it, so every dropped
 /// column with the same type and value shares one table.
+// tidy: allow-fn(recursion) `@splat` is the builtin, not a call to this function
 fn splat(comptime T: type, comptime rows: usize, comptime v: T) *const [rows]T {
     return &struct {
         const table: [rows]T = @splat(v);
@@ -364,7 +367,8 @@ pub fn PlainOf(comptime spec: Spec, comptime options: Options, comptime unroll: 
             if (D.count != 0 and !@hasField(W, "live")) @compileError(select_live);
             const done = runAll(scratch, ram, viewport, with);
             if (comptime @hasField(W, "rounding")) return done;
-            return done catch unreachable; // the default grid always validates
+            // tidy: allow(swallowed-error) the default grid always validates
+            return done catch unreachable;
         }
 
         fn runAll(
@@ -682,6 +686,7 @@ pub fn FoldPlan(comptime C: type) type {
 
 /// `s` with every fold root (`plan.root`) replaced by a leaf of its laid-out size: the skeleton
 /// the passes run over.
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn skeleton(comptime s: Spec, comptime plan: type, comptime size: anytype, comptime next: *usize) Spec {
     const i = next.*;
     next.* += 1;
@@ -789,7 +794,8 @@ pub fn Layout(comptime spec: Spec, comptime options: Options) type {
             if (D.count != 0 and !@hasField(W, "live")) @compileError(select_live);
             const done = runAll(scratch, ram, viewport, with);
             if (comptime @hasField(W, "rounding")) return done;
-            return done catch unreachable; // the default grid always validates
+            // tidy: allow(swallowed-error) the default grid always validates
+            return done catch unreachable;
         }
 
         fn runAll(
@@ -839,6 +845,7 @@ const examples = @import("examples.zig");
 const mem = @import("../core/mem.zig");
 const Id = @import("../core/types.zig").Id;
 
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn pushAll(t: anytype, comptime s: Spec, parent: u32) void {
     const id: Id = if (s.id) |name| .hash(name) else .none;
     const i = t.push(parent, id, &s.style);
@@ -860,6 +867,7 @@ fn labelSpans(comptime count: usize) [count]Span {
 }
 
 /// Pushes `s` like `pushAll`, and a text run for every label (`Frame.text`'s run).
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn pushWithText(t: anytype, tx: *Texts, comptime s: Spec, parent: u32, next_label: *usize) void {
     const id: Id = if (s.id) |name| .hash(name) else .none;
     const i = t.push(parent, id, &s.style);
@@ -1031,6 +1039,7 @@ const Input = @import("../core/input.zig").Input;
 const spec_zig = @import("spec.zig");
 
 /// Builds `s` with the runtime front end's open / close, as an application would write it.
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn build(f: *Frame, comptime s: Spec, next_label: *usize) void {
     if (s.kind == .label) {
         // Frame.text's run on the spec node's own style.
@@ -1103,6 +1112,7 @@ test "rounded runtime, plain and folded layouts retain shared fractional geometr
     const L = Layout(spec, options);
     try testing.expect(L.folded_rows > 0);
     const Build = struct {
+        // tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
         fn add(f: *@import("../runtime/frame.zig").Frame, comptime node: Spec) void {
             _ = f.open(.none, node.style);
             inline for (node.children) |child| add(f, child);

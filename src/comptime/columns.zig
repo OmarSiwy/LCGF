@@ -34,6 +34,7 @@ fn contains(comptime list: []const []const u8, comptime name: []const u8) bool {
 }
 
 /// Whether some node of `s` satisfies `pred`.
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn any(comptime s: Spec, comptime pred: fn (Spec) bool) bool {
     if (pred(s)) return true;
     for (s.children) |c| if (any(c, pred)) return true;
@@ -66,6 +67,7 @@ pub const PalettedLook = extern struct {
     border_color: u8,
 };
 
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn collectStrings(comptime s: Spec, comptime all: *[]const []const u8) void {
     if (s.name) |x| all.* = all.* ++ [_][]const u8{x};
     if (s.id) |x| all.* = all.* ++ [_][]const u8{x};
@@ -96,6 +98,7 @@ fn Element(comptime FT: type) type {
 
 /// Pushes `s` and its subtree under `parent` depth-first, as the front end's `open` / `leaf` /
 /// `close` would; `flatten.Flat` numbers rows the same way.
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn pushAll(t: anytype, comptime s: Spec, parent: u32) void {
     const id: Id = s.id_value orelse (if (s.id) |name| Id.hash(name) else .none);
     const i = t.push(parent, id, &s.style);
@@ -316,6 +319,7 @@ pub fn Columns(comptime spec: Spec, comptime options: Options) type {
             return out;
         }
 
+        // tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
         fn spanWalk(comptime s: Spec, comptime names_: bool, comptime next: *usize, comptime out: *[n]Span) void {
             const str: ?[]const u8 = if (names_) s.name else s.id;
             out[next.*] = if (str) |x| .{ .start = std.mem.indexOf(u8, strings, x).?, .bytes = x.len } else .{};

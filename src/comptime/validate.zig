@@ -88,6 +88,7 @@ fn showsText(comptime s: Spec) bool {
     return false;
 }
 
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn walk(comptime State: type, comptime s: Spec, comptime options: Options, comptime path: []const u8, comptime ids: *[]const Named, comptime widget_owned: bool) void {
     const at = path ++ ": ";
     if (s.id) |name| {
@@ -118,6 +119,7 @@ fn walk(comptime State: type, comptime s: Spec, comptime options: Options, compt
 ///
 /// ponytail: text is measured at run time, so labels count as 0 px and the check only catches
 /// overflow from fixed sizes; borders are ignored (layout draws them inside the padding).
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn minSize(comptime s: Spec, comptime path: []const u8) [2]f32 {
     var content: [2]f32 = .{ 0, 0 };
     const main = @backingInt(s.style.dir);

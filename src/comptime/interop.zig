@@ -119,6 +119,7 @@ fn coordinates(ram: anytype, row: usize, comptime col: []const u8) [4]f32 {
     var box: [4]f32 = undefined;
     inline for (&box, 0..) |*x, k| x.* = toF32(@field(ram, col)[k][slot]);
     if (!shared) return box;
+    // tidy: allow(fixed-vector-width) a rect's four edges, not lanes
     return @select(f32, @as(@Vector(4, bool), @splat(ram.visible[row] != 0)), @as(@Vector(4, f32), box), @as(@Vector(4, f32), @splat(0)));
 }
 
@@ -140,6 +141,7 @@ pub fn regionInput(outer: *const Input, rect: [4]f32) Input {
 
 /// `clip` moved by `off` and cut to `w`, all x0, y0, x1, y1: the larger lows, the smaller highs.
 /// A select, not a blend: clips may be infinite.
+// tidy: allow-fn(fixed-vector-width) a clip's four edges, not lanes
 fn cut(clip: [4]f32, off: @Vector(4, f32), w: [4]f32) [4]f32 {
     const moved = @as(@Vector(4, f32), clip) + off;
     const within: @Vector(4, f32) = w;
@@ -184,7 +186,7 @@ pub fn compose(out: *DrawList, host: *const DrawList, guest: *const DrawList, re
         (canvases and host.custom_len + guest.custom_len > out.canvases.len))
         return error.NoRoom;
 
-    const V4 = @Vector(4, f32);
+    const V4 = @Vector(4, f32); // tidy: allow(fixed-vector-width) a rect's four edges, not lanes
     const o = V4{ slot.rect[0], slot.rect[1], slot.rect[0], slot.rect[1] };
     // The guest is seen through its region: inside the region's rect and the clip it has.
     const window = cut(slot.rect, @splat(0), slot.clip);
@@ -428,6 +430,7 @@ const Texts = @import("../core/texts.zig").Texts;
 const Customs = @import("../core/customs.zig").Customs;
 
 /// Pushes `sp` into `t` row for row, as `Tree.push` numbers a spec (flatten.zig).
+// tidy: allow-fn(recursion) depth is the Spec's nesting, fixed in source
 fn pushAll(t: *tree.Tree, comptime sp: Spec, parent: u32) void {
     const i = t.push(parent, if (sp.id) |name| .hash(name) else .none, &sp.style);
     inline for (sp.children) |c| pushAll(t, c, i);
