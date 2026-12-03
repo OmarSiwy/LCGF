@@ -49,7 +49,9 @@ pub fn labelStyle(th: *const Theme) Style {
 
 /// A text leaf showing `str`. The bytes are copied, so `str` may be a temporary. Its row is
 /// `labelStyle(th)`, which `Frame.text` pushes from a prebuilt template: no `Style` is
-/// converted per label (about twice as cheap as `textStyled` with the same style).
+/// converted per label (about twice as cheap as `textStyled` with the same style). Returns the
+/// leaf's node, a row of this frame's tree only. Bytes past the frame's string capacity are
+/// cut and set `Output.status.strings`; it never fails.
 pub fn label(f: *Frame, th: *const Theme, str: []const u8) Node {
     return f.text(str, labelText(th));
 }

@@ -84,18 +84,20 @@ pub fn Text(comptime cap: u32) type {
             return s;
         }
 
-        /// The editor over this value's own bytes.
+        /// The editor over this value's own bytes. It points into `s` and is valid until `s`
+        /// moves; a copy of `s` gets its own editor from its own `editor` call.
         pub fn editor(s: *Self) *edit.Editor {
             s.ed.b.buf = &s.bytes;
             return &s.ed;
         }
 
-        /// The text, valid until the next edit.
+        /// The text, a slice of `s.bytes`: valid until the next edit, and until `s` moves.
         pub fn text(s: *Self) []const u8 {
             return s.editor().text();
         }
 
-        /// Replaces the whole text (not recorded for undo), caret at its end.
+        /// Replaces the whole text (not recorded for undo), caret at its end; `str` is cut at
+        /// `cap` bytes, at a code point, and copied. Invalidates slices from `text`.
         pub fn set(s: *Self, str: []const u8) void {
             var n: usize = @min(str.len, cap);
             while (n < str.len and n > 0 and str[n] & 0xc0 == 0x80) n -= 1;
@@ -235,7 +237,8 @@ pub const bands = 4;
 /// What a single-line field shows this frame: its text or placeholder, and where the caret and
 /// the selection are, px from the text's left edge. `sel` is the selection as one band in
 /// `Mono` (the number and search fields draw it); `band` the text field's bands, from `view`
-/// when it is fresh, else `sel` and empty bands.
+/// when it is fresh, else `sel` and empty bands. `str` borrows the field's bytes, the mask
+/// buffer or the placeholder: valid until the field's next edit.
 pub const Shown = struct {
     str: []const u8,
     hint: bool,
@@ -244,13 +247,15 @@ pub const Shown = struct {
     band: [bands][2]f32,
 };
 
+/// What field `s` (a `*Text(cap)`) shows this frame, placeholder `hint` while it is empty
+/// (`Shown`); the text as it is, for a field that is not a password.
 pub fn shown(s: anytype, th: *const Theme, hint: []const u8) Shown {
     return shownAs(false, s, th, hint, &.{});
 }
 
 /// `shown`, and for a password field (`secure`) its text as one `mask` per grapheme
 /// (`Editor.display`, written to `buf`, at least the field's capacity), with the caret and
-/// the selection over the mask.
+/// the selection over the mask. Sets the editor's password mode when `secure` (it stays set).
 pub fn shownAs(comptime secure: bool, s: anytype, th: *const Theme, hint: []const u8, buf: []u8) Shown {
     const ed = editorAs(secure, s);
     const t = ed.text();
@@ -357,7 +362,8 @@ pub fn behaveAs(comptime secure: bool, s: anytype, th: *const Theme, id: Id, r: 
 }
 
 /// The first part of `behave`: resets what the field asks of the host, and places the caret
-/// where the pointer holds the field. Returns the single-line editor, for the keys.
+/// where the pointer holds the field. Returns the single-line editor, for the keys: it points
+/// into `s` and is valid until `s` moves. Asserts that a click lands inside the text.
 pub fn point(s: anytype, th: *const Theme, r: Response, last: Rect, in: *const Input) *edit.Editor {
     return pointAs(false, s, th, r, last, in);
 }
@@ -414,7 +420,7 @@ pub fn keyboardOf(in: *const Input, id: Id, focused: bool) keyboard.Keyboard {
 
 /// `Editor.update` for focused field `id` with only event `only` of `in` delivered (none for
 /// null), for a widget that handles some keys itself and passes the rest on in order. Only
-/// the first 64 events are seen (`Keyboard.taken` is 64 bits).
+/// the first 64 events are seen (`Keyboard.taken` is 64 bits), so `only` must be below 64.
 pub fn feed(ed: *edit.Editor, in: *const Input, id: Id, only: ?usize, cx: edit.Context) edit.Result {
     var first = in.*;
     first.events = in.events[0..@min(in.events.len, 64)];
@@ -436,7 +442,7 @@ pub fn orResult(into: *edit.Result, r: edit.Result) void {
 /// The semantics the tree columns cannot carry, for field `name` in either front end's tree:
 /// its name is the row `label` (its caption, `aria-labelledby`; `none` for none). The role is
 /// in the tree (text input, ARIA textbox); its text and placeholder are `textValue`'s, as the
-/// text leaf drawing them is presentational.
+/// text leaf drawing them is presentational. Scans `t`'s id column: O(rows).
 pub fn semantics(t: *const Tree, s: *a11y.Semantics, name: Id, label: u32) void {
     const f = t.find(name);
     if (f == types.none or label == types.none) return;
@@ -457,7 +463,11 @@ pub fn textValue(t: *const Tree, s: *a11y.Semantics, str: *Strings, name: Id, fi
 // ---- runtime front end ----------------------------------------------------------------------
 
 /// A text field named `id` over `s` (a `*Text(cap)`), showing `hint` while empty. Returns its
-/// response; what the input did to the text is `s.result`.
+/// response; what the input did to the text is `s.result`. Every call rewrites what `s` holds
+/// for this frame (`result`, `scroll`, `held`, `input`, `clipboard`) and copies its requests to
+/// the frame's `Platform` (`platform`), whose text and clipboard borrow `s`: keep `s` in place
+/// until the host has read them after `Frame.end`. The text and `hint` are copied into the
+/// frame's strings. Asserts that a click lands inside the text.
 pub fn textfield(f: *Frame, th: *const Theme, id: Id, s: anytype, hint: []const u8) Response {
     return fieldAs(false, f, th, id, s, hint, fieldStyle(th, false, 0));
 }
@@ -499,6 +509,8 @@ fn fieldAs(comptime secure: bool, f: *Frame, th: *const Theme, id: Id, s: anytyp
 /// Copies what field `s` asks of the host this frame to the runtime front end's `Platform`:
 /// text input with its purpose and, but for a password, the text and selection around the
 /// caret for the IME and autocorrect; the clipboard text it copied, and a paste.
+/// `Platform.surrounding` and `Platform.clipboard` borrow `s`'s bytes: valid until `s` is edited
+/// or moved.
 pub fn platform(f: *Frame, s: anytype) void {
     const p = &f.ctx.platform;
     if (s.input.wants_text) {
@@ -548,6 +560,8 @@ pub fn Comptime(comptime name: [:0]const u8, comptime bind: []const u8, comptime
             return textError(State, "textfield", field) orelse hintError(State, "textfield", hint);
         }
 
+        /// Pushes the box, its selection bands, the text and the caret under `parent` from the
+        /// bound field, advancing `next` by its `bands + 3` spec rows.
         pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
             _ = in;
             const Ui = @TypeOf(ui.*);
@@ -565,6 +579,8 @@ pub fn Comptime(comptime name: [:0]const u8, comptime bind: []const u8, comptime
             t.seal(i);
         }
 
+        /// Applies this frame's input to the bound field (`behaveAs`), and returns the field's
+        /// event carrying its `edit.Result` when the text changed or was submitted, else null.
         pub fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) @TypeOf(event) {
             const Ui = @TypeOf(ui.*);
             const r = base.ctResponse(ui, row, event, in);
@@ -580,7 +596,8 @@ pub fn Comptime(comptime name: [:0]const u8, comptime bind: []const u8, comptime
 const textfield_zig = @This();
 
 /// Pushes a text leaf showing `str` under row `parent` of comptime front end `ui`, as
-/// `Frame.textStyled(str, ts, .{})` does in the runtime front end.
+/// `Frame.textStyled(str, ts, .{})` does in the runtime front end. `str` is copied into the
+/// frame's strings; bytes past their capacity are cut and set `strings.overflow`.
 pub fn pushText(ui: anytype, parent: u32, str: []const u8, ts: TextStyle) void {
     const tb = &ui.tables;
     const k = tb.t.push(parent, .none, &.{});

@@ -102,7 +102,10 @@ pub fn checkboxDash(th: *const Theme, value: Check) Style {
 // ---- runtime front end ----------------------------------------------------------------------
 
 /// A checkbox named `id` over `value` (a `*bool` or a `*Check`), captioned by `str`. A click,
-/// or Space while it has focus, toggles it (`toggled`, `flip`) and sets `clicked`.
+/// or Space while it has focus, toggles it (`toggled`, `flip`) and sets `clicked`. Writes
+/// `value.*` on every call (unchanged unless toggled). Hover, held and focus are judged against
+/// last frame's layout. `str` is copied into the frame's strings, so it may be a temporary.
+/// Never fails: rows or bytes past the context's limits set the `Output.status` flags.
 pub fn checkbox(f: *Frame, th: *const Theme, id: Id, value: anytype, str: []const u8) Response {
     return checkboxFace(f, th, id, value, str, checkboxStyle(th));
 }
@@ -152,6 +155,8 @@ pub fn Comptime(comptime name: [:0]const u8, comptime bind: []const u8) type {
             return bindCheck(State, field);
         }
 
+        /// Pushes the row, its box and dash under `parent` from the bound field's value, then
+        /// its caption, advancing `next` by the four spec rows.
         pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
             const th = &@TypeOf(ui.*).theme;
             const t = &ui.tables.t;
@@ -167,6 +172,9 @@ pub fn Comptime(comptime name: [:0]const u8, comptime bind: []const u8) type {
             t.seal(i);
         }
 
+        /// Writes the toggled value to the bound field when the box toggles this frame, and
+        /// returns the checkbox's event when Space toggled it (a click is already the frame's
+        /// pointer event), else null.
         pub fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) @TypeOf(event) {
             const Ui = @TypeOf(ui.*);
             const r = base.ctResponse(ui, row, event, in);

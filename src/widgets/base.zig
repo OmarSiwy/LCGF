@@ -166,7 +166,8 @@ pub inline fn stateIndex(r: Response) u2 {
 /// and are disabled to assistive technology (`disabledState`, which `a11y.states` passes down
 /// to descendants). Build the widgets inside, then `f.close()`. A group that is not `off` lays
 /// out, paints and reacts as if it were not there. Its children lay out in a column, the
-/// default `Style.dir`, with no padding, gap or fill of their own.
+/// default `Style.dir`, with no padding, gap or fill of their own. Returns the group's node,
+/// a row of this frame's tree only; pass it to `disabledState`.
 pub fn disabled(f: *Frame, th: *const Theme, off: bool) Node {
     return f.open(.none, .{ .participation = .{ .hit = !off }, .opacity = simd.selF(off, th.disabled_opacity, 1) });
 }
@@ -174,7 +175,8 @@ pub fn disabled(f: *Frame, th: *const Theme, off: bool) Node {
 /// Marks the group `disabled` opened, at `group`, `a11y.State.disabled` when `off` (as
 /// `disabled` was given), in the caller's semantic columns; run it before `a11y.states`.
 /// `Frame` holds no semantic columns, so the application calls it with the node `disabled`
-/// returned. Nothing changes when not `off`.
+/// returned. Nothing changes when not `off`. `group` must come from the frame `s` describes:
+/// a node of another frame marks whatever row has its index now.
 pub fn disabledState(s: *a11y.Semantics, group: Node, off: bool) void {
     s.c.state[group.ix()] |= a11y.State.bitsOf(.{ .disabled = off });
 }
@@ -218,7 +220,8 @@ fn checkBindings(comptime State: type, comptime n: Spec) void {
 /// What a custom widget at spec row `row` of comptime front end `ui` got this frame, as the
 /// runtime front end's `Frame.interact` reports it: hover and held (`response`), clicked
 /// (this frame's pointer `event` is on it) and focused (`ui.focus`). For `W.step` and
-/// `W.push`, which feed it to the same behaviour functions the runtime widget calls.
+/// `W.push`, which feed it to the same behaviour functions the runtime widget calls. `row`
+/// must be the spec row of a node with an id (an `Events.Widget`).
 pub fn ctResponse(ui: anytype, comptime row: u32, event: anytype, in: *const Input) Response {
     const E = @TypeOf(ui.*).Events;
     const w: E.Widget = @fromBackingInt(@as(E.Index, @intCast(row)));
@@ -234,6 +237,7 @@ pub fn ctResponse(ui: anytype, comptime row: u32, event: anytype, in: *const Inp
 pub const FocusStop = struct {
     pub const focusable = true;
 
+    /// Never called: the owning widget pushes the stop's row. Reaching it is `unreachable`.
     pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
         _ = .{ ui, n, parent, next, in };
         unreachable; // pushed by the widget that owns it
@@ -276,6 +280,11 @@ pub fn fraction(value: f32, lo: f32, hi: f32) f32 {
 /// The comptime front end running the reference widgets of `spec`: state in `Signals`, input
 /// through `Events`, look and behaviour through the functions above. The caller owns the value
 /// and calls `frame` once per frame, as with `Context`. Labels are measured with `Mono`.
+///
+/// The value holds its own tables (`buf`, sized from `spec` at compile time, no allocator), and
+/// after the first `frame` its `tables` point into that buffer: do not move or copy the value
+/// once it has built a frame, or `step` and `lastRect` read a stale tree. Declare it at
+/// container level when the page is large.
 pub fn ComptimeUi(comptime State: type, comptime spec: Spec, comptime th: Theme) type {
     return ComptimeUiTokens(State, spec, th, void);
 }
@@ -434,12 +443,14 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
 
         pub const Output = struct { draw: *const DrawList, tree: *const Tree, event: ?E.Event, wake: f32 = types.inf, failure: ?anyerror = null, cursor: types.Cursor = .arrow };
 
-        /// True while a declared spring moves or its target has changed since the last frame.
+        /// Whether a declared spring moves or its target has changed since the last frame: the
+        /// host keeps drawing frames while it holds.
         pub fn needsAnimationFrame(ui: *const Self) bool {
             return ui.springs.pending(&ui.signals.state);
         }
 
-        /// The displayed value of a bool/f32 field, interpolated if State declares a spring for it.
+        /// The displayed value of a bool or f32 field: interpolated when `State` declares a
+        /// spring for it, else the field's own value.
         pub fn animated(ui: *const Self, comptime target: S.Field) f32 {
             return ui.springs.value(&ui.signals.state, @tagName(target));
         }
@@ -461,6 +472,12 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
         /// Naming `directions` or `rounding` makes the result an error union, as in `Frame.end`;
         /// an unknown option is a compile error. Tree, keyboard and semantic order are never
         /// reversed.
+        ///
+        /// `Output.draw` and `Output.tree` borrow `ui`'s buffer: the next `frame` or `rebuild`
+        /// builds them again in place, which invalidates every earlier `Output`. A custom
+        /// widget's failure comes back as `Output.failure`, not as an error. Asserts that every
+        /// spec row was pushed or skipped once (a custom widget's `push` advances `next` past
+        /// its whole subtree).
         pub fn frame(ui: *Self, in: *const Input, with: anytype) FrameResult(@TypeOf(with)) {
             return ui.frameAs(false, in, with);
         }
@@ -469,7 +486,7 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
         /// input: for a caller that changed what the layout reads after `frame` (a fit region's
         /// kept size, `ct_interop.setFit`), so the frame shows it without waiting for the next.
         /// Takes the options of `frame`; the event of the frame stays `frame`'s, this one
-        /// reports none.
+        /// reports none. Invalidates the previous `Output`, as `frame` does.
         pub fn rebuild(ui: *Self, in: *const Input, with: anytype) FrameResult(@TypeOf(with)) {
             return ui.frameAs(true, in, with);
         }
@@ -482,6 +499,7 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
         /// `Context.trackDamageWhole` does: the frame's `draw.damage` becomes that region and
         /// its list stays whole, for `ct_interop.compose` to join with a region's. The first
         /// recorded frame is whole. A frame not recorded keeps the region last written.
+        /// Asserts that `dm` holds at least `nodes` rows and that a frame was built.
         pub fn recordDamage(ui: *Self, dm: *damage.Damage) void {
             std.debug.assert(dm.cap >= rows);
             std.debug.assert(ui.built);
@@ -782,7 +800,8 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
 
         /// Pushes `n` (spec row `next.*`) and its subtree under tree row `parent`. A custom
         /// widget pushes its own rows, one per node of its subtree in row order, and advances
-        /// `next` past them.
+        /// `next` past them. Asserts that `parent` is a row already pushed this frame. A full
+        /// tree rewrites its last row and sets its `overflow` flag; the push never fails.
         pub fn push(ui: *Self, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
             std.debug.assert(parent < ui.tables.t.len); // pushed this frame
             if (dynamic and ui.tree_rows[next.*] == types.none) {
@@ -865,7 +884,8 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
         /// with `spec.named`) in `s` (`Semantics.label`), its bytes added to this frame's
         /// strings. A host with an accessibility bridge calls it after `frame`, between
         /// `Semantics.clear` and `a11y.names`, as an app's `semantics` writes what its runtime
-        /// tree does not say. A spec without names writes nothing.
+        /// tree does not say. A spec without names writes nothing. Names that do not fit the
+        /// frame's strings are cut and set its `overflow` flag.
         pub fn semantics(ui: *Self, s: *a11y.Semantics) void {
             const named = comptime namedRows(spec);
             inline for (named, comptime nodesAt(spec, named)) |row, n| {
@@ -874,9 +894,8 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
             }
         }
 
-        /// Hover and held for the widget at spec row `row`, as `Interaction.response` reports
-        /// them: while a widget is held, only it shows hover.
-        /// The floats the custom widget `W` (its `Spec.widget`) keeps (`kept`).
+        /// The floats the custom widget `W` (its `Spec.widget`) keeps (`kept`), valid while `ui`
+        /// is. A `W` not in the spec is a compile error.
         pub fn keep(ui: *Self, comptime W: type) *[4]f32 {
             const k = comptime blk: {
                 for (customNodes(spec), 0..) |cn, k| if (cn.widget == W) break :blk k;
@@ -885,12 +904,15 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
             return &ui.kept[k];
         }
 
-        /// Current tree row of a spec descriptor, or types.none when its subtree is inactive.
+        /// The tree row of spec row `row` in the frame built last, or `types.none` when its
+        /// subtree is inactive on a dynamic page, where the row moves from frame to frame: do
+        /// not keep it across `frame`.
         pub inline fn treeRow(ui: *const Self, row: u32) u32 {
             return if (dynamic) ui.tree_rows[row] else row + 1;
         }
 
-        /// During a widget step, geometry of a descriptor in the last completed frame.
+        /// The rect spec row `row` was laid out at in the frame built last, for a widget's
+        /// `step`; a zero rect before the first frame and for a row inactive on a dynamic page.
         pub fn lastRect(ui: *const Self, row: u32) types.Rect {
             if (!ui.built) return .{};
             const tree_row = ui.treeRow(row);
@@ -898,14 +920,16 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
             return ui.tables.t.rect(tree_row);
         }
 
-        /// Custom widgets keep the existing non-error-returning frame API and report failure
-        /// as output data. The caller decides whether to display, retry or reject that frame.
+        /// Records `err` as this frame's `Output.failure` unless one is already recorded: the
+        /// first failure wins. Custom widgets keep the non-error-returning frame API and report
+        /// failure as output data; the caller decides whether to display, retry or reject the
+        /// frame.
         pub fn fail(ui: *Self, err: anyerror) void {
             ui.failure = ui.failure orelse err;
         }
 
-        /// Explicit override as on Frame. A caller can pass its actual hover response; the
-        /// default at frame end otherwise comes from the hovered node's inherited style.
+        /// Requests `cursor` if `when` holds, as `Frame.setCursor`: the last request in a frame
+        /// wins. Without one, the cursor comes from the hovered node's inherited style.
         pub fn setCursor(ui: *Self, cursor: types.Cursor, when: bool) void {
             if (when) {
                 ui.platform_cursor = cursor;
@@ -945,6 +969,9 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
             return flatten.count(nodeAt(spec, row));
         }
 
+        /// Hover and held for the widget at spec row `row`, as `Interaction.response` reports
+        /// them: while a widget is held, only it shows hover; a widget whose input is
+        /// unavailable reports nothing. `row` must be a widget's spec row (a node with an id).
         pub fn response(ui: *const Self, row: u32, in: *const Input) Response {
             const w: E.Widget = @fromBackingInt(@as(E.Index, @intCast(row)));
             if (comptime has_input_availability) if (!ui.input_mask.allows(w)) return .{};
@@ -961,6 +988,8 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
                 E.at(&ui.rects, in.pointer[0], in.pointer[1]);
         }
 
+        /// The state field named `name`, for `signals.set`; a name `State` lacks is a compile
+        /// error.
         pub fn field(comptime name: []const u8) S.Field {
             return comptime std.meta.stringToEnum(S.Field, name).?;
         }
@@ -1742,6 +1771,20 @@ test "unit, stateIndex: the shared helpers" {
     try testing.expectEqual(@as(f32, 1), slide(1, false, 0.5, 0, 4));
     try testing.expectEqual(@as(f32, 0), fraction(-2, 0, 4));
     try testing.expectEqual(@as(f32, 0.75), fraction(3, 0, 4));
+}
+
+test toggle {
+    // A click flips the value; no click keeps it.
+    try testing.expect(toggle(false, true));
+    try testing.expect(!toggle(true, true));
+    try testing.expect(toggle(true, false));
+}
+
+test slide {
+    // Held, the value follows the pointer across the track (clamped); released, it stays.
+    try testing.expectEqual(@as(f32, 50), slide(10, true, 0.5, 0, 100));
+    try testing.expectEqual(@as(f32, 100), slide(10, true, 2, 0, 100));
+    try testing.expectEqual(@as(f32, 10), slide(10, false, 0.5, 0, 100));
 }
 
 test "StateColors, OnOff: the theme's tables, indexed by state and value" {

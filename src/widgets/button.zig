@@ -51,6 +51,9 @@ pub fn activated(clicked: bool, focused: bool, in: *const Input) bool {
 
 /// A button named `id` showing `str`; `clicked` is set the frame it fires (`activated`): the
 /// left button goes up over it after going down on it, or, while it has focus, Enter or Space.
+/// Hover, held and focus are judged against last frame's layout. `str` is copied into the
+/// frame's strings, so it may be a temporary. Never fails: rows or bytes past the context's
+/// limits set the `Output.status` flags.
 pub fn button(f: *Frame, th: *const Theme, id: Id, str: []const u8) Response {
     return buttonFace(f, th, id, str, buttonStyle(th), label_zig.labelText(th));
 }
@@ -102,6 +105,8 @@ pub fn Comptime(comptime name: [:0]const u8) type {
     return struct {
         pub const focusable = true;
 
+        /// Pushes the face under `parent` and its caption under the face, advancing `next` by
+        /// the two spec rows.
         pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
             const row = next.*;
             next.* += 1;
@@ -112,6 +117,8 @@ pub fn Comptime(comptime name: [:0]const u8) type {
             ui.tables.t.seal(i);
         }
 
+        /// The button's event when Enter or Space activated it while focused, else null: a click
+        /// is already the frame's pointer event, so it is not reported twice.
         pub fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) @TypeOf(event) {
             const r = base.ctResponse(ui, row, event, in);
             if (!r.clicked and activated(false, r.focused, in)) return @unionInit(@TypeOf(ui.*).Events.Event, name, {});

@@ -103,13 +103,15 @@ pub fn sliderThumb(th: *const Theme, frac: f32) Style {
 
 /// A slider named `id` over `value`, from `lo` at the left end to `hi` at the right. While
 /// held, the value follows the pointer across the track; while focused, keys move it
-/// (`keyed`).
+/// (`keyed`). Writes `value.*` on every call; a value outside `lo`..`hi` stays where it is
+/// until input moves it. Hover, held and focus are judged against last frame's layout.
+/// Asserts that neither `lo` nor `hi` is NaN.
 pub fn slider(f: *Frame, th: *const Theme, id: Id, value: *f32, lo: f32, hi: f32) Response {
     return sliderFace(f, th, id, value, lo, hi, sliderTrack(th));
 }
 
 /// `slider` with its track laid out by `face` instead of `sliderTrack(th)`, as `spec.styled`
-/// restyles `ct.slider`; the thumb is the theme's.
+/// restyles `ct.slider`; the thumb is the theme's. Asserts that neither `lo` nor `hi` is NaN.
 pub fn sliderFace(f: *Frame, th: *const Theme, id: Id, value: *f32, lo: f32, hi: f32, face: Style) Response {
     std.debug.assert(!std.math.isNan(lo));
     std.debug.assert(!std.math.isNan(hi));
@@ -128,6 +130,7 @@ pub fn sliderFace(f: *Frame, th: *const Theme, id: Id, value: *f32, lo: f32, hi:
 /// The range of the slider named `id` in `t`, for assistive technology: `lo` to `hi`, stepped
 /// by a hundredth of it as its arrow keys are (`keyed`). The application calls it after
 /// building either front end's tree, with the slider's ends; a slider not in `t` is skipped.
+/// Scans `t`'s id column: O(rows). `s` must have a row for every row of `t`.
 pub fn semantics(t: *const Tree, s: *a11y.Semantics, id: Id, lo: f32, hi: f32) void {
     const r = t.find(id);
     if (r == types.none) return;
@@ -164,6 +167,8 @@ pub fn Comptime(comptime name: [:0]const u8, comptime bind: []const u8, comptime
             return base.fieldError(State, "slider", field, Bind);
         }
 
+        /// Pushes the track and its filled part under `parent` from the bound field's displayed
+        /// value (its spring's, when it has one), advancing `next` by the two spec rows.
         pub fn push(ui: anytype, comptime n: Spec, parent: u32, next: *u32, in: *const Input) void {
             _ = in;
             const t = &ui.tables.t;
@@ -181,6 +186,9 @@ pub fn Comptime(comptime name: [:0]const u8, comptime bind: []const u8, comptime
         /// slider's is.
         pub const Payload = f32;
 
+        /// Moves the bound field with the pointer while held (once a frame was built) and with
+        /// the keys while focused, writing it only when it changed; returns the slider's event
+        /// with the new value when either moved it, else null.
         pub fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) @TypeOf(event) {
             const Ui = @TypeOf(ui.*);
             const r = base.ctResponse(ui, row, event, in);
