@@ -26,15 +26,26 @@ pub const Pool = struct {
     count: u32,
     workers: [max_threads - 1]std.Thread = undefined,
     /// Bumped to start a frame; workers sleep on it.
-    generation: std.atomic.Value(u32) = .init(0),
+    generation: Line = .{},
     /// Workers still on the current frame; the caller sleeps on it.
-    pending: std.atomic.Value(u32) = .init(0),
+    pending: Line = .{},
     /// The next band to draw.
-    next: std.atomic.Value(u32) = .init(0),
+    next: Line = .{},
     bands: u32 = 0,
     context: *anyopaque = undefined,
     band: *const fn (context: *anyopaque, k: u32, n: u32) void = undefined,
     quit: bool = false,
+
+    /// An atomic alone on its cache line (P4): every thread's `fetchAdd` on `next` would otherwise
+    /// take, band after band, the line the caller spins on (`pending`) and the workers sleep on
+    /// (`generation`).
+    const Line = struct {
+        value: std.atomic.Value(u32) align(std.atomic.cache_line) = .init(0),
+
+        comptime {
+            std.debug.assert(@sizeOf(Line) == std.atomic.cache_line);
+        }
+    };
 
     /// Spins before sleeping: a frame is a few hundred microseconds, a futex wake about ten.
     const spins = 1 << 12;
@@ -57,8 +68,8 @@ pub const Pool = struct {
     pub fn deinit(pool: *Pool) void {
         if (builtin.single_threaded) return;
         pool.quit = true;
-        _ = pool.generation.fetchAdd(1, .release);
-        pool.io.futexWake(u32, &pool.generation.raw, max_threads);
+        _ = pool.generation.value.fetchAdd(1, .release);
+        pool.io.futexWake(u32, &pool.generation.value.raw, max_threads);
         for (pool.workers[0 .. pool.count - 1]) |w| w.join();
         pool.count = 1;
     }
@@ -85,27 +96,27 @@ pub const Pool = struct {
         pool.context = context;
         pool.band = band;
         pool.bands = n;
-        pool.next.store(0, .monotonic);
-        pool.pending.store(pool.count - 1, .monotonic);
-        _ = pool.generation.fetchAdd(1, .release);
-        pool.io.futexWake(u32, &pool.generation.raw, max_threads);
+        pool.next.value.store(0, .monotonic);
+        pool.pending.value.store(pool.count - 1, .monotonic);
+        _ = pool.generation.value.fetchAdd(1, .release);
+        pool.io.futexWake(u32, &pool.generation.value.raw, max_threads);
         pool.work();
-        var left = pool.pending.load(.acquire);
+        var left = pool.pending.value.load(.acquire);
         var i: u32 = 0;
-        while (left != 0) : (left = pool.pending.load(.acquire)) {
+        while (left != 0) : (left = pool.pending.value.load(.acquire)) {
             if (i < spins) {
                 std.atomic.spinLoopHint();
                 i += 1;
-            } else pool.io.futexWaitUncancelable(u32, &pool.pending.raw, left);
+            } else pool.io.futexWaitUncancelable(u32, &pool.pending.value.raw, left);
         }
         // Every band was claimed: the caller's `work` returned only past the last one.
-        std.debug.assert(pool.next.load(.monotonic) >= n);
+        std.debug.assert(pool.next.value.load(.monotonic) >= n);
     }
 
     fn work(pool: *Pool) void {
         // Bound: `pool.bands` claims; `next` only grows, so the loop ends past the last band.
         while (true) {
-            const k = pool.next.fetchAdd(1, .monotonic);
+            const k = pool.next.value.fetchAdd(1, .monotonic);
             if (k >= pool.bands) return;
             pool.band(pool.context, k, pool.bands);
         }
@@ -115,18 +126,18 @@ pub const Pool = struct {
         var seen: u32 = 0;
         // Runs until `quit`: a worker thread's event loop, one pass per generation.
         while (true) {
-            var now = pool.generation.load(.acquire);
+            var now = pool.generation.value.load(.acquire);
             var i: u32 = 0;
-            while (now == seen) : (now = pool.generation.load(.acquire)) {
+            while (now == seen) : (now = pool.generation.value.load(.acquire)) {
                 if (i < spins) {
                     std.atomic.spinLoopHint();
                     i += 1;
-                } else pool.io.futexWaitUncancelable(u32, &pool.generation.raw, seen);
+                } else pool.io.futexWaitUncancelable(u32, &pool.generation.value.raw, seen);
             }
             seen = now;
             if (pool.quit) return;
             pool.work();
-            if (pool.pending.fetchSub(1, .acq_rel) == 1) pool.io.futexWake(u32, &pool.pending.raw, 1);
+            if (pool.pending.value.fetchSub(1, .acq_rel) == 1) pool.io.futexWake(u32, &pool.pending.value.raw, 1);
         }
     }
 };
@@ -135,14 +146,15 @@ test "every band drawn once" {
     var pool: Pool = undefined;
     try pool.init(std.testing.io, 3);
     defer pool.deinit();
-    var hits: [37]std.atomic.Value(u32) = @splat(.init(0));
+    // A line a band, as `Pool` keeps its own counters.
+    var hits: [37]Pool.Line = @splat(.{});
     for (0..50) |_| {
         pool.run(37, &hits, struct {
-            fn band(h: *[37]std.atomic.Value(u32), k: u32, n: u32) void {
+            fn band(h: *[37]Pool.Line, k: u32, n: u32) void {
                 std.debug.assert(n == 37);
-                _ = h[k].fetchAdd(1, .monotonic);
+                _ = h[k].value.fetchAdd(1, .monotonic);
             }
         }.band);
     }
-    for (&hits) |*h| try std.testing.expectEqual(50, h.load(.monotonic));
+    for (&hits) |*h| try std.testing.expectEqual(50, h.value.load(.monotonic));
 }
