@@ -63,9 +63,16 @@ pub fn numberStyle(th: *const Theme, focused: bool, scroll: f32) Style {
     return tf.fieldStyle(th, focused, scroll);
 }
 
-/// `value` written as the field shows it: the shortest text that reads back as it.
+/// `value` written as the field shows it: the shortest text that reads back as it, in
+/// scientific notation when the decimal one does not fit `buf` (at 1e24 and above, and below
+/// about 1e-14). The result is a slice of `buf`.
 pub fn format(value: f32, buf: *[24]u8) []const u8 {
-    return std.fmt.bufPrint(buf, "{d}", .{value}) catch unreachable;
+    // `{d}` of an f32 is up to 48 bytes (3.4e38 is 39 digits; the smallest normal 48). `{e}`
+    // of any f32, NaN and infinities included, is at most 14, so the fallback always fits.
+    return std.fmt.bufPrint(buf, "{d}", .{value}) catch |err| switch (err) {
+        // tidy: allow(swallowed-error) at most 14 bytes into 24, as said above
+        error.NoSpaceLeft => std.fmt.bufPrint(buf, "{e}", .{value}) catch unreachable,
+    };
 }
 
 /// Writes the value as the text, caret at its end.
@@ -315,6 +322,17 @@ test "bindError, rangeError: a number field binds a Number over an ordered range
     try testing.expectEqual(null, comptime rangeError("n", .{}));
     try testing.expectEqualStrings("number 'n': lo (5) must be below hi (5)", comptime rangeError("n", .{ .lo = 5, .hi = 5 }).?);
     try testing.expectEqualStrings("number 'n': step (0) must be above 0", comptime rangeError("n", .{ .step = 0 }).?);
+}
+
+test "format: a value whose decimal text is longer than the buffer is written in e notation" {
+    var buf: [24]u8 = undefined;
+    try std.testing.expectEqualStrings("1e24", format(1e24, &buf));
+    try std.testing.expectEqualStrings("3.4028235e38", format(std.math.floatMax(f32), &buf));
+    try std.testing.expectEqualStrings("-1.1754944e-38", format(-std.math.floatMin(f32), &buf));
+    try std.testing.expectEqualStrings("100000000000000000000000", format(1e23, &buf));
+    for ([_]f32{ 1e24, 1e30, 1e-20, std.math.floatTrueMin(f32) }) |v| {
+        try std.testing.expectEqual(v, try std.fmt.parseFloat(f32, format(v, &buf)));
+    }
 }
 
 test "format: the shortest text of a value" {
