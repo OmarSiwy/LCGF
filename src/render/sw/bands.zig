@@ -53,6 +53,7 @@ pub const Pool = struct {
         }
     }
 
+    /// Stops and joins every worker thread; the pool is then the caller's thread alone.
     pub fn deinit(pool: *Pool) void {
         if (builtin.single_threaded) return;
         pool.quit = true;
@@ -63,19 +64,26 @@ pub const Pool = struct {
     }
 
     /// Calls `band(context, k, n)` once for each k < n, `count` at a time, and returns when all
-    /// have. `context` must outlive the call.
+    /// have. `context` must outlive the call. Asserts that the pool was initialized (`init`).
     pub fn run(pool: *Pool, n: u32, context: anytype, comptime band: fn (@TypeOf(context), u32, u32) void) void {
         const erased = struct {
             fn call(c: *anyopaque, k: u32, total: u32) void {
                 band(@ptrCast(@alignCast(c)), k, total);
             }
         };
+        std.debug.assert(pool.count >= 1);
+        std.debug.assert(pool.count <= max_threads);
         if (pool.count == 1 or n <= 1) {
             for (0..n) |k| band(context, @intCast(k), n);
             return;
         }
-        pool.context = @ptrCast(@constCast(context));
-        pool.band = erased.call;
+        pool.share(n, @ptrCast(@constCast(context)), erased.call);
+    }
+
+    /// `run` over the workers, past the generic shell: one copy for every band function.
+    fn share(pool: *Pool, n: u32, context: *anyopaque, band: @FieldType(Pool, "band")) void {
+        pool.context = context;
+        pool.band = band;
         pool.bands = n;
         pool.next.store(0, .monotonic);
         pool.pending.store(pool.count - 1, .monotonic);
@@ -90,6 +98,8 @@ pub const Pool = struct {
                 i += 1;
             } else pool.io.futexWaitUncancelable(u32, &pool.pending.raw, left);
         }
+        // Every band was claimed: the caller's `work` returned only past the last one.
+        std.debug.assert(pool.next.load(.monotonic) >= n);
     }
 
     fn work(pool: *Pool) void {

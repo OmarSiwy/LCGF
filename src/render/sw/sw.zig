@@ -68,6 +68,8 @@ pub const Framebuffer = struct {
         return simd.padded(width) * height;
     }
 
+    /// A framebuffer over the caller's `pixels`, rows padded to whole vectors (`len`).
+    /// Asserts that `pixels` holds at least `len(width, height)` pixels.
     pub fn init(pixels: []u32, width: u32, height: u32, format: Format) Framebuffer {
         std.debug.assert(pixels.len >= len(width, height));
         return .{ .pixels = pixels, .width = width, .height = height, .stride = @intCast(simd.padded(width)), .format = format };
@@ -155,6 +157,7 @@ pub const Framebuffer = struct {
         return ((bias + ((bias >> @splat(8)) & mask)) >> @splat(8)) & mask;
     }
 
+    /// Sets every pixel of the framebuffer, padding excluded, to `c`.
     pub fn clear(fb: *Framebuffer, c: Color) void {
         fb.fill(fb.all(), c);
     }
@@ -252,6 +255,8 @@ fn Renderer(comptime use: features.Usage, comptime fixed_point: bool, comptime w
             s.scale = scale;
         }
 
+        /// Draws quads `batch.first` to `batch.first + batch.count` of the prepared list into
+        /// `t`, sampling `images[batch.texture]` (in a build with images).
         pub fn drawBatch(s: *const Self, t: Target, batch: draw_list.Batch) void {
             const img = if (use.image) s.images[@backingInt(batch.texture)] else Image.white;
             s.drawQuads(t, s.quads[batch.first..][0..batch.count], img);
@@ -271,6 +276,7 @@ fn Renderer(comptime use: features.Usage, comptime fixed_point: bool, comptime w
             canvas.draw(t, list, k, s.scale, atlas);
         }
 
+        /// Draws text run `run`'s glyph quads into `t`; nothing in a build without text.
         pub fn drawText(s: *const Self, t: Target, run: u32) void {
             if (use.text) s.drawGlyphSpan(t, s.glyphs.span(run));
         }
