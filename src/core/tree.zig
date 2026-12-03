@@ -188,6 +188,7 @@ pub const Template = struct {
     }
 
     pub fn from(s: *const Style) Template {
+        comptime std.debug.assert(@typeInfo(types.Axis).@"enum".tag_type == u1);
         var r: Template = undefined;
         inline for (0..2) |a| {
             const k = @backingInt(s.size[a].kind);
@@ -243,6 +244,9 @@ pub const Template = struct {
         r.paint_revision = 0;
         r.participation = s.participation;
         r.cursor = if (s.cursor) |cursor| @backingInt(cursor) else 255;
+        // `dir` is one bit, so exactly one axis is the main one.
+        std.debug.assert(r.main[0] + r.main[1] == 1);
+        std.debug.assert(r.own <= 2);
         return r;
     }
 };
@@ -314,8 +318,8 @@ inline fn rowField(row: anytype, comptime name: []const u8) @FieldType(Template,
 /// Corner radii as paint reads them: a stored row's own, or, for the shared defaults row's
 /// negative corners, the node's `Look.radius` on all four.
 pub inline fn radiiOf(stored: [4]f32, radius: f32) [4]f32 {
-    const v: @Vector(4, f32) = stored;
-    return @select(f32, v < @as(@Vector(4, f32), @splat(0)), @as(@Vector(4, f32), @splat(radius)), v);
+    const v: V4 = stored;
+    return @select(f32, v < @as(V4, @splat(0)), @as(V4, @splat(radius)), v);
 }
 
 /// Where the columns live: slices carved from a caller's buffer (`init`), or arrays inside the
@@ -334,7 +338,10 @@ pub const Tree = TreeOf(u32, .slice);
 /// side-list links stay u32: ids are hashes and side lists have their own capacity.
 pub fn TreeOf(comptime Index: type, comptime storage: Storage) type {
     comptime std.debug.assert(@typeInfo(Index).int.signedness == .unsigned);
-    if (storage == .array) comptime std.debug.assert(storage.array > 0 and storage.array <= std.math.maxInt(Index));
+    if (storage == .array) {
+        comptime std.debug.assert(storage.array > 0);
+        comptime std.debug.assert(storage.array <= std.math.maxInt(Index));
+    }
     return struct {
         const Self = @This();
         /// A column of `T`: one row per node, `simd.rows(cap)` rows.
@@ -462,10 +469,13 @@ pub fn TreeOf(comptime Index: type, comptime storage: Storage) type {
             return simd.rows(cap);
         }
         /// Carves every column from `carver`. With a counting carver this sizes the buffer instead.
-        /// Slice storage only.
+        /// Slice storage only. The columns borrow the carver's buffer, which must outlive the
+        /// tree.
+        /// Asserts that `cap` is greater than 0 and at most the largest `Index`.
         pub fn init(carver: *mem.Carver, cap: u32) Self {
             comptime std.debug.assert(storage == .slice);
-            std.debug.assert(cap > 0 and cap <= std.math.maxInt(Index));
+            std.debug.assert(cap > 0);
+            std.debug.assert(cap <= std.math.maxInt(Index));
             var t: Self = .{ .cap = cap, .c = carver.columns(Columns, rows(cap)), .x = carver.columns(Extras, rows(cap + 1)) };
             if (t.x.node.len > 0) t.reset();
             return t;
@@ -478,10 +488,15 @@ pub fn TreeOf(comptime Index: type, comptime storage: Storage) type {
 
         /// `init`, except the `scratch` columns are `other`'s, not carved: two trees that are
         /// never laid out at the same time (the runtime front end's two generations) share them.
-        /// Saves 48 bytes per node of capacity. Slice storage only.
+        /// Saves 48 bytes per node of capacity. Slice storage only. A layout run of either tree
+        /// overwrites the other's scratch columns.
+        /// Asserts that `cap` is greater than 0, at most the largest `Index` and equal to
+        /// `other.cap`.
         pub fn initSharing(carver: *mem.Carver, cap: u32, other: *const Self) Self {
             comptime std.debug.assert(storage == .slice);
-            std.debug.assert(cap > 0 and cap <= std.math.maxInt(Index) and cap == other.cap);
+            std.debug.assert(cap > 0);
+            std.debug.assert(cap <= std.math.maxInt(Index));
+            std.debug.assert(cap == other.cap);
             var c: Columns = undefined;
             const info = @typeInfo(Columns).@"struct";
             inline for (info.field_names, info.field_types) |name, FT| {
@@ -527,6 +542,7 @@ pub fn TreeOf(comptime Index: type, comptime storage: Storage) type {
         /// their `Template.lean` columns go back to the defaults, which is what `push` expects
         /// of a row it has written before. The side lists and the parent's child count are the
         /// caller's to put back.
+        /// Asserts that `n` is at most `len`.
         pub fn truncate(t: *Self, n: u32) void {
             std.debug.assert(n <= t.len);
             const d = comptime Template.from(&.{});
@@ -581,7 +597,9 @@ pub fn TreeOf(comptime Index: type, comptime storage: Storage) type {
         /// Appends a node as the last child of `parent` and returns its row. One row write
         /// per column, an `Extras` row only for a style that has one; no searching, no
         /// allocation. `s` must not point into the tree (`noalias`: the loads of the extras
-        /// then move inside `pushRow`'s one branch).
+        /// then move inside `pushRow`'s one branch). A full tree overwrites its last row and
+        /// sets `overflow`.
+        /// Asserts that `len` is at most `cap`.
         pub fn push(
             t: *Self,
             parent: Index,
@@ -620,6 +638,7 @@ pub fn TreeOf(comptime Index: type, comptime storage: Storage) type {
         /// takes no layout. Bit masks: a select on the loaded style value compiled to jumps.
         inline fn collapse(comptime k: usize, v: anytype, layout: bool) @TypeOf(v) {
             if (comptime !field_collapses[k]) return v;
+            // tidy: allow(fixed-vector-width) as wide as `v`, a field's 1 or 2 axes, not lanes
             const U = @Vector(@typeInfo(@TypeOf(v)).vector.len, u32);
             const off: U = @splat(@bitCast(field_off[k]));
             const keep: U = @splat(0 -% @as(u32, @intFromBool(layout)));
@@ -629,10 +648,13 @@ pub fn TreeOf(comptime Index: type, comptime storage: Storage) type {
         /// `push` from a style already turned into its row (`Template.from`, once per style
         /// rather than once per node): the row is copied as it is, one store per column, or
         /// in a row pushed before, per column the node sets or that is not lean (`filled`).
-        /// `row` is a `*const Template` or a `*const FlatRow`.
+        /// `row` is a `*const Template` or a `*const FlatRow`. A full tree overwrites its last
+        /// row and sets `overflow`.
+        /// Asserts that `len` is at most `cap`.
         pub fn pushRow(t: *Self, parent_in: Index, id: Id, row: anytype) Index {
             // Inlined into a caller, the column loop below counts against that caller's quota.
             @setEvalBranchQuota(1_000_000);
+            std.debug.assert(t.len <= t.cap);
             const c = &t.c;
             const i: Index = @intCast(@min(t.len, t.cap - 1));
             // A row pushed before and since put back to the defaults takes the lean form
@@ -677,9 +699,11 @@ pub fn TreeOf(comptime Index: type, comptime storage: Storage) type {
                 inline for (Template.node_fields, 0..) |name, k| {
                     const v = rowField(row, name);
                     if (@TypeOf(@field(c, name)) == [2]Col(f32)) {
+                        // tidy: allow(fixed-vector-width) a field's two axes, not lanes
                         const kept = collapse(k, @as(@Vector(2, f32), v), layout);
                         inline for (0..2) |a| @field(c, name)[a][i] = kept[a];
                     } else if (comptime field_collapses[k]) {
+                        // tidy: allow(fixed-vector-width) one scalar field as `collapse` takes it
                         const one: @Vector(1, f32) = @splat(v);
                         @field(c, name)[i] = collapse(k, one, layout)[0];
                     } else @field(c, name)[i] = v;
@@ -697,8 +721,7 @@ pub fn TreeOf(comptime Index: type, comptime storage: Storage) type {
             // the tree has room; past it the last row is overwritten, as `len` is.
             // A row of its own (bit 0), or a square clip under a row (bit 1, `ownsExtras`).
             const scoped = c.scope[parent] != 0;
-            const own_bits: u32 = row.own;
-            const own = ((own_bits & 1) != 0) | (((own_bits & 2) != 0) & scoped);
+            const own = ((row.own & 1) != 0) | (((row.own & 2) != 0) & scoped);
             const r = @min(t.xlen, t.cap);
             t.xlen = r + @as(u32, @intFromBool(own));
             c.extra[i] = simd.selU(own, r, 0);

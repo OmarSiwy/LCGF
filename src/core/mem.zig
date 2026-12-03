@@ -47,8 +47,9 @@ pub const Carver = struct {
     zeroed: bool = false,
 
     /// Next `n` rows of `T`, zeroed. The carved size is rounded up to `column_align`, so the
-    /// next column starts on a fresh cache line. Asserts the buffer is large enough. When counting
-    /// it advances `off` and returns an empty slice.
+    /// next column starts on a fresh cache line. When counting it advances `off` and returns an
+    /// empty slice. The slice borrows `buf`, which must outlive it.
+    /// Asserts that `buf` has room for the column.
     pub fn slice(c: *Carver, comptime T: type, n: usize) []T {
         comptime std.debug.assert(@alignOf(T) <= column_align);
         const p: [*]T = @ptrCast(c.bytes(n * @sizeOf(T)) orelse return &.{});
@@ -87,12 +88,14 @@ pub const Carver = struct {
 };
 
 /// Copies rows [src_at, src_at + n) of every column in `src` to rows starting at `dst_at` in
-/// `dst`. `S` is a column set as taken by `Carver.columns`; the ranges must not overlap.
+/// `dst`. `S` is a column set as taken by `Carver.columns`.
+/// Asserts that both ranges lie inside their columns and do not overlap (`@memcpy`'s checks).
 pub fn copyRows(comptime S: type, dst: *const S, dst_at: usize, src: *const S, src_at: usize, n: usize) void {
     copyRowsExcept(S, dst, dst_at, src, src_at, n, &.{});
 }
 
-/// `copyRows` of every column but those named in `skip`.
+/// `copyRows` of every column but those named in `skip`. Asserts as `copyRows`.
+// tidy: allow(too-many-parameters) `S` and `skip` are comptime, so five reach the call
 pub fn copyRowsExcept(comptime S: type, dst: *const S, dst_at: usize, src: *const S, src_at: usize, n: usize, comptime skip: []const []const u8) void {
     const info = @typeInfo(S).@"struct";
     inline for (info.field_names, info.field_types) |name, FT| {

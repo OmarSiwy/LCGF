@@ -149,6 +149,7 @@ pub const Rect = extern struct {
         return .{ r.x0, r.y0, r.x1, r.y1 };
     }
     /// Stored as (x0, y0, -x1, -y1), the intersection of two rects is one @max.
+    // tidy: allow-fn(fixed-vector-width) a rect's four edges, not lanes
     pub inline fn intersect(a: Rect, b: Rect) Rect {
         const sign: @Vector(4, f32) = .{ 1, 1, -1, -1 };
         const v = @max(@as(@Vector(4, f32), a.array()) * sign, @as(@Vector(4, f32), b.array()) * sign) * sign;
@@ -402,6 +403,9 @@ pub const Participation = bitpack struct(u8) {
     pub const collapsed: Participation = .{ .layout = false, .paint = false, .hit = false, .semantics = false };
 };
 
+/// What one node asks of layout, paint and semantics, as callers write it in a literal. No pass
+/// reads it: `Template.from` turns it into one row of the tree's columns.
+// tidy: allow-fn(bool-heavy-struct) the literal callers write; the bools become f32/u8 columns
 pub const Style = struct {
     participation: Participation = .all,
     /// null inherits the closest ancestor cursor; an explicit arrow resets inheritance.

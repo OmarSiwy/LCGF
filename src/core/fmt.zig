@@ -40,7 +40,8 @@ pub fn maxSegs(text: []const u8) usize {
 }
 
 /// The segments of `text` for arguments of kinds `args`, into `out` (at least `maxSegs`
-/// long); returns how many. Runs while compiling or at run time.
+/// long); returns how many, at most `maxSegs(text)`. Runs while compiling or at run time.
+/// On an error, `out` holds the segments written before the fault.
 pub fn parse(text: []const u8, args: []const Kind, out: []Seg) Error!usize {
     var n: usize = 0;
     var next_arg: u32 = 0;
@@ -88,6 +89,9 @@ pub fn parse(text: []const u8, args: []const Kind, out: []Seg) Error!usize {
         n += 1;
     }
     if (next_arg != args.len) return error.BadArg;
+    // Each brace adds at most two segments and the text runs one more (`maxSegs`). Not
+    // checked while compiling: the scan would count against the caller's branch quota.
+    if (!@inComptime()) std.debug.assert(n <= maxSegs(text));
     return n;
 }
 

@@ -137,6 +137,7 @@ pub const Input = struct {
 
     /// Fingerprint of everything except the clock. Equal stamps mean a frame
     /// built from this input would come out identical to the previous one.
+    // tidy: allow-fn(missing-assertion) a hash of every field: any Input and any u64 are valid
     pub fn stamp(in: *const Input) u64 {
         const words = [_]u64{
             @as(u32, @bitCast(in.viewport[0])), @as(u32, @bitCast(in.viewport[1])),
@@ -385,19 +386,23 @@ pub const Replay = struct {
 
     /// Caller-owned storage for the per-frame slices of the returned Input. Reused every frame.
     pub const Buffers = struct { text: []u8, events: []Input.Event, contacts: []Input.Contact };
-    pub const Error = error{ Syntax, BufferFull };
+    /// On either error `line` is the line at fault and the held state may be partly updated;
+    /// the next call goes on from the line after it.
+    pub const Error = error{
+        /// A line before the first `frame` that is not `frame`, an unknown setting, or a
+        /// setting with a missing, extra or unparsable word.
+        Syntax,
+        /// The frame's text, events or contacts do not fit `Buffers`.
+        BufferFull,
+    };
 
     const Words = std.mem.TokenIterator(u8, .scalar);
     const Setting = enum { time, dt, scale, viewport, pointer, wheel, scroll, buttons, mods, keys, press, release, repeat, text, touch, pen, eraser };
 
-    /// The next frame, or null after the last. Valid until the next call.
+    /// The next frame, or null after the last. Its slices point into `buf`.
+    /// Invalidates the `Input` the previous call returned, and the contents of `buf`.
     pub fn next(r: *Replay, buf: Buffers) Error!?*const Input {
-        while (true) {
-            const l = r.take() orelse return null;
-            if (blank(l)) continue;
-            if (!std.mem.eql(u8, l, "frame")) return error.Syntax;
-            break;
-        }
+        if (!try r.openFrame()) return null;
         if (r.started) r.in.time += r.in.dt;
         r.started = true;
         r.in.wheel = .{ 0, 0 };
@@ -459,10 +464,23 @@ pub const Replay = struct {
                 },
             }
         }
+        std.debug.assert(n_text <= buf.text.len);
+        std.debug.assert(n_events <= buf.events.len);
+        std.debug.assert(n_contacts <= buf.contacts.len);
         r.in.text = buf.text[0..n_text];
         r.in.events = buf.events[0..n_events];
         r.in.contacts = buf.contacts[0..n_contacts];
         return &r.in;
+    }
+
+    /// Takes the lines up to and including the next `frame`; false at the end of `src`.
+    fn openFrame(r: *Replay) Error!bool {
+        while (r.take()) |l| {
+            if (blank(l)) continue;
+            if (!std.mem.eql(u8, l, "frame")) return error.Syntax;
+            return true;
+        }
+        return false;
     }
 
     fn peek(r: *const Replay) ?[]const u8 {

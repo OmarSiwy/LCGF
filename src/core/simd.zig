@@ -95,20 +95,24 @@ pub inline fn b2f(c: bool) f32 {
     return @bitCast(-%@as(u32, @intFromBool(c)) & @as(u32, 0x3f80_0000));
 }
 /// `a and b` as one bitwise AND, with no short-circuit jump.
+// tidy: allow(bool-parameters) a branch-free `and` of two bools is the whole function
 pub inline fn andB(a: bool, b: bool) bool {
     return (@intFromBool(a) & @intFromBool(b)) != 0;
 }
 /// `a or b` as one bitwise OR.
+// tidy: allow(bool-parameters) a branch-free `or` of two bools is the whole function
 pub inline fn orB(a: bool, b: bool) bool {
     return (@intFromBool(a) | @intFromBool(b)) != 0;
 }
 
 /// First index of `needle` in `col[0..len]`, or `none`.
 /// Compares `lanes` values per step and never exits early.
-/// `col` holds at least `padded(len)` rows; rows past `len` are ignored.
+/// Rows past `len` are ignored.
+/// Asserts that `col` holds at least `padded(len)` rows.
 pub fn find(col: []const u32, len: u32, needle: u32) u32 {
     var found: u32 = none;
     const n = padded(len);
+    std.debug.assert(col.len >= n);
     var i: usize = 0;
     while (i < n) : (i += lanes) {
         const base: u32 = @intCast(i);
@@ -121,9 +125,11 @@ pub fn find(col: []const u32, len: u32, needle: u32) u32 {
 }
 
 /// First index of a value below `bound` in `col[0..len]`, or `none`. As `find`.
+/// Asserts that `col` holds at least `padded(len)` rows.
 pub fn firstBelow(col: []const u32, len: u32, bound: u32) u32 {
     var found: u32 = none;
     const n = padded(len);
+    std.debug.assert(col.len >= n);
     var i: usize = 0;
     while (i < n) : (i += lanes) {
         const base: u32 = @intCast(i);
@@ -137,10 +143,12 @@ pub fn firstBelow(col: []const u32, len: u32, bound: u32) u32 {
 
 /// Number of values in `col[0..len]` that are below `bound`.
 /// On a sorted column this is the insertion index.
-/// `col` holds at least `padded(len)` rows; rows past `len` are ignored.
+/// Rows past `len` are ignored.
+/// Asserts that `col` holds at least `padded(len)` rows.
 pub fn rank(col: []const u32, len: u32, bound: u32) u32 {
     var acc: U = @splat(0);
     const n = padded(len);
+    std.debug.assert(col.len >= n);
     var i: usize = 0;
     while (i < n) : (i += lanes) {
         const in_range = (iota + u(@intCast(i))) < u(len);
@@ -160,8 +168,11 @@ pub inline fn emit(comptime T: type, out: []T, w: u32, v: T, keep: bool) u32 {
 /// Stream compaction over a set of columns: keeps, in order, the rows `r` of
 /// every slice field of `cols` for which `key[r] == want`, and returns the
 /// new length. Rows from the new length up to `len` are zeroed so batch
-/// passes over the padding see inert rows. `key` may be one of the columns.
+/// passes over the padding see inert rows. `key` may be one of the columns. O(len) with one
+/// vector scan of `key` first, which returns at once when every row is kept.
+/// Asserts that `key` and every column hold at least `len` rows.
 pub fn compact(cols: anytype, len: u32, key: []const u32, want: u32) u32 {
+    std.debug.assert(key.len >= len);
     // Steady frames keep every row. A mismatch in the first vector skips the
     // rest of the key scan on churn. The last vector overlaps for unpadded slices.
     if (len >= lanes and @reduce(.And, loadU(key, 0) == u(want))) {
@@ -172,6 +183,7 @@ pub fn compact(cols: anytype, len: u32, key: []const u32, want: u32) u32 {
         if (@reduce(.Or, difference) == 0) return len;
     }
     const names = @typeInfo(@TypeOf(cols)).@"struct".field_names;
+    inline for (names) |name| std.debug.assert(@field(cols, name).len >= len);
     var w: u32 = 0;
     for (0..len) |r| {
         const keep = key[r] == want;
