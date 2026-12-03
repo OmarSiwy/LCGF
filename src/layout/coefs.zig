@@ -146,7 +146,10 @@ pub fn coefs(t: *const Tree, k: *Coefs, axis: Axis) void {
 
 /// Top-down: final size of every node on one axis, from the rows of `coefs`. One forward
 /// sweep; the same sizes as `layout.resolve`.
+///
+/// Asserts that the tree fits in `k`'s capacity.
 pub fn resolveK(t: *Tree, k: *const Coefs, axis: Axis, viewport: f32) void {
+    std.debug.assert(t.len <= k.cap);
     const a = @backingInt(axis);
     if (t.len == 0) return;
     const size = t.c.size[a];
@@ -169,7 +172,7 @@ pub fn resolveK(t: *Tree, k: *const Coefs, axis: Axis, viewport: f32) void {
 }
 
 /// SIMD. One Place row per node from resolve's sizes. Call after both `resolveK` (or
-/// `layout.resolve`) axes, before `placeK`.
+/// `layout.resolve`) axes, before `placeK`. Asserts that the tree fits in `k`'s capacity.
 pub fn placeRows(t: *const Tree, k: *Coefs) void {
     std.debug.assert(t.len <= k.cap);
     const c = &t.c;
@@ -206,7 +209,10 @@ pub fn placeRows(t: *const Tree, k: *Coefs) void {
 
 /// Top-down: position of every node on both axes, from the rows of `placeRows`. One forward
 /// sweep; the same positions as `layout.place`.
+///
+/// Asserts that the tree fits in `k`'s capacity.
 pub fn placeK(t: *Tree, k: *const Coefs) void {
+    std.debug.assert(t.len <= k.cap);
     if (t.len == 0) return;
     const parent = t.c.parent;
     const pos = t.c.pos;

@@ -70,6 +70,7 @@ pub fn build(t: *const Tree, lv: *Levels) void {
     if (n >= W and lv.count > 0 and lv.c.start[lv.count] == n) {
         var difference = simd.u(0);
         var k: usize = 0;
+        // Bound: `k` grows by W, clamped to n - W, so the turn at k = n - W is the last.
         while (true) {
             const rows = simd.loadU(lv.c.order, k);
             var parents: U = undefined;

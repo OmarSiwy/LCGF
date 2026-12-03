@@ -34,12 +34,14 @@ const W = simd.lanes;
 const b01 = simd.b2f;
 const inf = types.inf;
 
-/// SIMD. Clears per-frame scratch and derives `gap_total`.
 /// How the frame's passes are called from code that knows its tree at compile time (the comptime
 /// static pipeline): inlined into that instantiation, so its constant columns and axis fold
 /// (about 16-49% fewer instructions per frame).
 pub const pass_call: std.builtin.CallModifier = .always_inline;
 
+/// SIMD. Clears per-frame scratch (`fit`, `grow_sum`, `used`, `cursor`) over the padded rows and
+/// derives `gap_total`. Call first in every frame: the later passes accumulate into what this
+/// clears.
 pub fn prepare(t: anytype) void {
     const c = &t.c;
     const n = simd.padded(t.len);
@@ -109,23 +111,28 @@ pub fn clearFlexSums(t: *const Tree, fx: *const Flex, axis: Axis) void {
 /// value there is final once all its children are folded, and is rewritten again by any later
 /// call whose vectors cover it. The test "fitSpan, resolveSpan: pieces from any cut rows equal
 /// the whole pass" pins this.
+///
+/// Asserts that `first < last` and that `last <= len`.
 pub fn fitSpan(t: anytype, axis: Axis, first: u32, last: u32) void {
     fitOf(t, {}, axis, first, last, .{});
 }
 
 /// `fitSpan` with the extra sizing rules of `fx` (flex.zig), for grids on a flex page. Does not
 /// clear the flex sums: the caller calls `clearFlexSums` once before its first piece. `opts` as
-/// `fitFlexOpts`.
+/// `fitFlexOpts`. Asserts as `fitSpan`.
 pub fn fitSpanFlex(t: *Tree, fx: *const Flex, axis: Axis, first: u32, last: u32, comptime opts: FlexOptions) void {
     fitOf(t, fx, axis, first, last, opts);
 }
 
 /// One body for every form: with `fx` void every flex term is compiled out, so `fit` keeps the
 /// prototype's code; `first`/`last` select a subtree for incremental layout.
+// tidy: allow-fn(inline-always-large) the pass: inlined so a void `fx` folds every flex term
+// tidy: allow-fn(large-generic-function) one copy per tree type, so constant columns fold
 inline fn fitOf(t: anytype, fx: anytype, axis: Axis, first: u32, last: u32, comptime opts: FlexOptions) void {
     const flexed = @TypeOf(fx) != void;
     const a = @backingInt(axis);
-    std.debug.assert(first < last and last <= t.len);
+    std.debug.assert(first < last);
+    std.debug.assert(last <= t.len);
     // Column slices are read into locals once, so the loop indexes them
     // directly instead of reloading each slice from the struct.
     const parent = t.c.parent;
@@ -219,19 +226,26 @@ pub fn resolveFlex(t: *Tree, fx: *const Flex, axis: Axis, viewport: f32) void {
 /// resolved twice in a frame, since each adds to its parent's `used`. Incremental layout
 /// passes a whole subtree, `last = end[first]`; grid.zig resolves consecutive pieces
 /// [from - 1, to) from the top. Same test as `fitSpan`.
+///
+/// Asserts that `first < last` and that `last <= len`.
 pub fn resolveSpan(t: anytype, axis: Axis, first: u32, last: u32) void {
     resolveOf(t, {}, axis, first, last);
 }
 
 /// `resolveSpan` with the extra sizing rules of `fx` (flex.zig), for grids on a flex page.
+/// Asserts as `resolveSpan`.
 pub fn resolveSpanFlex(t: *Tree, fx: *const Flex, axis: Axis, first: u32, last: u32) void {
     resolveOf(t, fx, axis, first, last);
 }
 
+/// One body for every form of `resolve`, as `fitOf` is for `fit`.
+// tidy: allow-fn(inline-always-large) the pass: inlined so a void `fx` folds every flex term
+// tidy: allow-fn(large-generic-function) one copy per tree type, so constant columns fold
 inline fn resolveOf(t: anytype, fx: anytype, axis: Axis, first: u32, last: u32) void {
     const flexed = @TypeOf(fx) != void;
     const a = @backingInt(axis);
-    std.debug.assert(first < last and last <= t.len);
+    std.debug.assert(first < last);
+    std.debug.assert(last <= t.len);
     const parent = t.c.parent;
     const size = t.c.size[a];
     const nat_ = t.c.nat[a];
@@ -334,13 +348,18 @@ pub fn placeFlexOpts(t: *Tree, fx: *const Flex, comptime opts: FlexOptions) void
 /// `place` over the subtree [first, last), `last = end[first]` (incremental layout): every row
 /// after `first` from its parent, with `first`'s own position taken as given. `cursor` of the
 /// rows must be cleared first, as `prepare` does for the whole tree.
+///
+/// Asserts that `first < last` and that `last <= len`.
 pub fn placeSpan(t: anytype, first: u32, last: u32) void {
     @call(.always_inline, placeOf, .{ t, {}, first, last, FlexOptions{} });
 }
 
+/// One body for every form of `place`, as `fitOf` is for `fit`.
+// tidy: allow-fn(large-generic-function) one copy per tree type, so constant columns fold
 fn placeOf(t: anytype, fx: anytype, first: u32, last: u32, comptime opts: FlexOptions) void {
     const flexed = @TypeOf(fx) != void;
-    std.debug.assert(first < last and last <= t.len);
+    std.debug.assert(first < last);
+    std.debug.assert(last <= t.len);
     const parent = t.c.parent;
     const pos = t.c.pos;
     const size = t.c.size;
@@ -391,6 +410,7 @@ fn placeOf(t: anytype, fx: anytype, first: u32, last: u32, comptime opts: FlexOp
 
 /// Legacy whole-pixel finalization. Use finalizeWith for a device grid or fractional layout.
 pub fn finalize(t: anytype) void {
+    // tidy: allow(swallowed-error) the default options (scale 1, origin 0) always validate
     finalizeWith(t, .{}) catch unreachable;
 }
 
@@ -406,7 +426,10 @@ pub fn finalizeWith(t: anytype, options: rounding.Options) error{InvalidScale}!v
 
 /// Legacy finalization over an incremental subtree. Neighbouring SIMD lanes are recomputed
 /// from their original positions, so shared endpoints use the same grid.
+///
+/// Asserts that `first < last` and that `last <= len`.
 pub fn finalizeSpan(t: anytype, first: u32, last: u32) void {
+    // tidy: allow(swallowed-error) the default options (scale 1, origin 0) always validate
     finalizeSpanWith(t, first, last, .{}) catch unreachable;
 }
 
@@ -427,6 +450,11 @@ pub fn snapSubtree(t: anytype, node: u32) void {
     finalizeSpan(t, first, last);
 }
 
+/// `finalizeWith` over rows [first, last): snaps them on the grid of `options`, then
+/// re-derives clips and visibility. Returns `error.InvalidScale`, with every column untouched,
+/// when `options.scale` is not finite and positive or an origin is not finite.
+///
+/// Asserts that `first < last` and that `last <= len`.
 pub fn finalizeSpanWith(t: anytype, first: u32, last: u32, options: rounding.Options) error{InvalidScale}!void {
     try options.validate();
     switch (options.mode) {
@@ -444,6 +472,8 @@ fn finalizeSpanMode(t: anytype, first: u32, last: u32, comptime mode: rounding.M
 
 /// The snapping half of finalize over rows [first, last): each rect from the positions, on the
 /// grid of `options`. The lanes around the span are written too, from their own positions.
+///
+/// Asserts that `first < last` and that `last <= len`.
 pub fn snapSpan(
     t: anytype,
     first: u32,
@@ -451,7 +481,8 @@ pub fn snapSpan(
     comptime mode: rounding.Mode,
     options: rounding.Options,
 ) void {
-    std.debug.assert(first < last and last <= t.len);
+    std.debug.assert(first < last);
+    std.debug.assert(last <= t.len);
     const c = &t.c;
     const n = simd.padded(last);
     var j: usize = std.mem.alignBackward(usize, first, W);

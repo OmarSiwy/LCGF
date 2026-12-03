@@ -14,7 +14,8 @@ const b01 = simd.b2f;
 /// gaps, floating, shrinking, min/max, alignment, offsets and scroll. Sealed and ready for
 /// `layout.prepare`.
 pub fn randomTree(t: *Tree, r: std.Random, n: u32) void {
-    std.debug.assert(n > 0 and n <= t.cap);
+    std.debug.assert(n > 0);
+    std.debug.assert(n <= t.cap);
     t.reset();
     var open: [64]u32 = undefined;
     var depth: usize = 1;

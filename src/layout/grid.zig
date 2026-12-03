@@ -170,7 +170,8 @@ pub const Grids = struct {
     };
 
     pub fn init(carver: *mem.Carver, cap: Capacity) Grids {
-        std.debug.assert(cap.grids > 0 and cap.tracks > 0);
+        std.debug.assert(cap.grids > 0);
+        std.debug.assert(cap.tracks > 0);
         return .{
             .cap = cap,
             .g = carver.columns(GridColumns, simd.rows(cap.grids)),
@@ -194,6 +195,7 @@ pub const Grids = struct {
 
     /// `grid` with `extra[a]` tracks of size `auto[a]` after the given ones on axis `a`.
     fn pushGrid(gs: *Grids, node: u32, lists: [2][]const Track, extra: [2]u32, auto: [2]Track) u32 {
+        std.debug.assert(gs.tracks_len <= gs.cap.tracks);
         const k = @min(gs.len, gs.cap.grids - 1);
         const need = gs.tracks_len + lists[0].len + lists[1].len + extra[0] + extra[1];
         gs.overflow = simd.orB(gs.overflow, simd.orB(gs.len >= gs.cap.grids, need > gs.cap.tracks));
@@ -208,6 +210,7 @@ pub const Grids = struct {
         gs.g.flow[k] = 0;
         gs.g.bounded[k] = 0;
         gs.g.repeat_count[k] = 0;
+        var tracks_len = gs.tracks_len;
         inline for (lists, 0..) |list, a| {
             gs.g.distribution[a][k] = 0;
             gs.g.justify[a][k] = @backingInt(Justify.stretch);
@@ -219,9 +222,9 @@ pub const Grids = struct {
             gs.g.reserved[a][k] = n;
             // A grid with no tracks on an axis points at the spare row past `cap.tracks`, which
             // its items may write and no other grid owns.
-            gs.g.first[a][k] = if (n == 0) gs.cap.tracks else gs.tracks_len;
+            gs.g.first[a][k] = if (n == 0) gs.cap.tracks else tracks_len;
             gs.g.count[a][k] = n;
-            for (0..n, gs.tracks_len..) |i, j| {
+            for (0..n, tracks_len..) |i, j| {
                 const tk = if (i < given) list[i] else auto[a];
                 gs.tr.k_px[j] = tk.k_px;
                 gs.tr.k_fit[j] = tk.k_fit;
@@ -231,8 +234,10 @@ pub const Grids = struct {
                 gs.tr.content_floor[j] = tk.content_floor;
                 gs.tr.content[j] = 0;
             }
-            gs.tracks_len += n;
+            tracks_len += n;
         }
+        gs.tracks_len = tracks_len;
+        std.debug.assert(gs.tracks_len <= gs.cap.tracks);
         return k;
     }
 
@@ -283,7 +288,9 @@ pub const Grids = struct {
         extra[g] = @max(extra[g], implicit);
         var auto = decl.auto;
         if (decl.repeat) |r| {
-            std.debug.assert(decl.columns.len == 0 and r.max > 0 and (g == 1 or decl.rows.len == 0));
+            std.debug.assert(decl.columns.len == 0);
+            std.debug.assert(r.max > 0);
+            std.debug.assert(g == 1 or decl.rows.len == 0);
             extra[0] = r.max;
             auto[0] = r.track;
             // Column flow (multi-column layout) has up to one row per item, in one column.
@@ -464,10 +471,14 @@ pub fn expandTracks(explicit: []const Track, required: u32, pattern: []const Tra
 /// an fr"); here such a track keeps its content and the grid may come out wider than `inner`.
 /// With `inner` 0 every fraction track is its content, which is the grid's natural size.
 /// The grid's gap on that axis separates the tracks and is taken before the share.
+///
+/// Asserts that `k` is a grid row and that its tracks lie inside the track columns.
 pub fn sizeTracks(gs: *Grids, k: u32, a: u1, inner: f32) f32 {
+    std.debug.assert(k < gs.cap.grids);
     const first = gs.g.first[a][k];
     const n = gs.g.count[a][k];
     const tr = &gs.tr;
+    std.debug.assert(first + n <= tr.size.len);
     const gap = gs.g.gap[a][k];
     const gaps_total = gap * @as(f32, @floatFromInt(n -| 1));
     var taken: f32 = gaps_total;
@@ -512,6 +523,7 @@ pub fn sizeTracks(gs: *Grids, k: u32, a: u1, inner: f32) f32 {
 }
 
 fn boundedShare(gs: *const Grids, first: u32, n: u32, available: f32) f32 {
+    std.debug.assert(available >= 0);
     const tr = gs.tr;
     var min_weight = std.math.floatMax(f32);
     for (first..first + n) |j| min_weight = @min(min_weight, if (tr.k_fr[j] > 0) tr.k_fr[j] else std.math.floatMax(f32));
@@ -555,6 +567,7 @@ pub fn autoPlace(gs: *Grids) void {
 
 /// `autoPlace` for grid `k` alone.
 fn placeGrid(gs: *Grids, k: u32) void {
+    std.debug.assert(k < gs.len);
     // Reserved implicit tracks are all open to placement, then trimmed to what it used.
     inline for (0..2) |a| gs.g.count[a][k] = gs.g.reserved[a][k];
     if (gs.g.repeat_count[k] != 0) {
@@ -566,7 +579,8 @@ fn placeGrid(gs: *Grids, k: u32) void {
             var area: u32 = 0;
             var it = gs.g.first_item[k];
             while (it != none) : (it = gs.it.next[it]) area += gs.it.span[0][it] * gs.it.span[1][it];
-            const rows = @min(std.math.divCeil(u32, area, gs.g.repeat_count[k]) catch unreachable, gs.g.reserved[1][k]);
+            const per_column = gs.g.repeat_count[k];
+            const rows = @min(area / per_column + @intFromBool(area % per_column != 0), gs.g.reserved[1][k]);
             gs.g.count[1][k] = rows;
             gs.g.explicit[1][k] = rows;
         }
@@ -621,6 +635,8 @@ fn placeGrid(gs: *Grids, k: u32) void {
 /// auto-fit, no more than its items fill), its items placed again, and the columns' content
 /// taken again from the items' natural widths. Run by `resolve` on x, before sizing tracks.
 noinline fn repeatColumns(t: *const Tree, gs: *Grids, k: u32, inner: f32) void {
+    std.debug.assert(k < gs.len);
+    std.debug.assert(gs.g.repeat_count[k] != 0);
     const gap = gs.g.gap[0][k];
     const fitting: u32 = @intFromFloat(std.math.clamp(@floor((inner + gap) / (gs.g.repeat_min[k] + gap)), 1, @as(f32, @floatFromInt(gs.g.reserved[0][k]))));
     var demand: u32 = 0;
@@ -686,7 +702,11 @@ pub fn fitWith(t: *Tree, gs: *Grids, fx: anytype, axis: Axis) void {
 }
 
 /// `fitWith` with the flex features of `opts` compiled in (`layout.fitFlexOpts`).
+///
+/// Asserts that the grid table is within its capacity.
+// tidy: allow-fn(large-generic-function) two copies: `fx` is void or a `*const Flex`
 pub fn fitWithOpts(t: *Tree, gs: *Grids, fx: anytype, axis: Axis, comptime opts: FlexOptions) void {
+    std.debug.assert(gs.len <= gs.cap.grids);
     if (t.len == 0) return;
     const a = @backingInt(axis);
     const nat = t.c.nat[a];
@@ -741,7 +761,12 @@ pub fn resolve(t: *Tree, gs: *Grids, axis: Axis, viewport: f32) void {
 }
 
 /// `resolve` with the flex rules of `fx`, as `fitWith`.
+///
+/// Asserts that the grid and item tables are within their capacities.
+// tidy: allow-fn(large-generic-function) two copies: `fx` is void or a `*const Flex`
 pub fn resolveWith(t: *Tree, gs: *Grids, fx: anytype, axis: Axis, viewport: f32) void {
+    std.debug.assert(gs.len <= gs.cap.grids);
+    std.debug.assert(gs.items_len <= gs.cap.items);
     if (t.len == 0) return;
     const a = @backingInt(axis);
     const c = &t.c;
@@ -749,6 +774,7 @@ pub fn resolveWith(t: *Tree, gs: *Grids, fx: anytype, axis: Axis, viewport: f32)
     var from: u32 = 1;
     var k: u32 = 0;
     var r: u32 = 0;
+    // Bound: each turn advances `k` or `r`; ends when both tables are walked.
     while (true) {
         const grid_row = if (k < gs.len) gs.g.node[k] else none;
         const item_row = if (r < gs.items_len) gs.it.node[r] else none;

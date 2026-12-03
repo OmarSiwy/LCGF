@@ -199,7 +199,9 @@ pub fn keepable(t: *const Tree, r: u32) bool {
 fn checkKept(t: *const Tree, kept: []const u32) void {
     var from: u32 = 1;
     for (kept) |r| {
-        std.debug.assert(r >= from and r < t.len and keepable(t, r));
+        std.debug.assert(r >= from);
+        std.debug.assert(r < t.len);
+        std.debug.assert(keepable(t, r));
         from = t.c.end[r];
     }
 }
@@ -208,6 +210,8 @@ fn checkKept(t: *const Tree, kept: []const u32) void {
 /// passes below do not visit their interiors, so those keep the values they were copied with.
 /// The kept roots keep them too, since they are sums over their interior. `gap_total` is
 /// derived everywhere (SIMD), as `prepare` does.
+///
+/// Asserts that `kept` holds keepable rows past the root, in row order, none inside another.
 pub fn prepareKept(t: *Tree, kept: []const u32) void {
     checkKept(t, kept);
     const c = &t.c;
@@ -285,6 +289,8 @@ pub fn resolveKept(t: *Tree, axis: Axis, viewport: f32, kept: []const u32) void 
 /// moved is placed again (`placeSpan` over its subtree) rather than shifted: adding the move to
 /// each copied position would round differently from placing it, and the result has to be
 /// what a full pass gives. The one branch per kept subtree is that choice.
+///
+/// Asserts that each kept root comes after the previous kept subtree.
 pub fn placeKept(t: *Tree, kept: []const u32) void {
     if (t.len == 0) return;
     const c = &t.c;
@@ -292,6 +298,7 @@ pub fn placeKept(t: *Tree, kept: []const u32) void {
     c.pos[1][0] = 0;
     var first: u32 = 0;
     for (kept) |r| {
+        std.debug.assert(first < r);
         const was = [2]f32{ c.pos[0][r], c.pos[1][r] };
         layout.placeSpan(t, first, r + 1);
         const e = c.end[r];
@@ -314,6 +321,9 @@ pub fn placeKept(t: *Tree, kept: []const u32) void {
 /// This function handles ordinary layout; a caller that modifies descendant positions after
 /// placeKept (for example FLIP animation) must use layout.finalize instead. Paint inheritance
 /// is intentionally separate and still propagates current transforms, opacity and radii.
+///
+/// Asserts that `kept` and `sources` have the same length, that the kept roots are in row
+/// order, and that every source is a row of `prev`.
 pub fn finalizeKept(t: *Tree, prev: *const Tree, kept: []const u32, sources: []const u32) void {
     std.debug.assert(kept.len == sources.len);
     if (kept.len == 0) return layout.finalize(t);
@@ -333,10 +343,10 @@ pub fn finalizeKept(t: *Tree, prev: *const Tree, kept: []const u32, sources: []c
     for (kept, sources) |r, source| {
         std.debug.assert(source < prev.len);
         layout.clipSpanAuto(t, first, r + 1);
-        const here: @Vector(4, f32) = .{ c.pos[0][r], c.pos[1][r], c.size[0][r], c.size[1][r] };
-        const there: @Vector(4, f32) = .{ old.pos[0][source], old.pos[1][source], old.size[0][source], old.size[1][source] };
-        const clip: @Vector(4, f32) = c.child_clip[r];
-        const old_clip: @Vector(4, f32) = old.child_clip[source];
+        const here: Four = .{ c.pos[0][r], c.pos[1][r], c.size[0][r], c.size[1][r] };
+        const there: Four = .{ old.pos[0][source], old.pos[1][source], old.size[0][source], old.size[1][source] };
+        const clip: Four = c.child_clip[r];
+        const old_clip: Four = old.child_clip[source];
         // An ancestor's transform moves the root's screen rect without moving its position,
         // size or clip: visibility and hit bounds follow the inherited world transform.
         const World = @Vector(6, f32); // tidy: allow(fixed-vector-width) a 2x3 transform
@@ -356,6 +366,9 @@ pub fn finalizeKept(t: *Tree, prev: *const Tree, kept: []const u32, sources: []c
     if (first < t.len) layout.clipSpanAuto(t, first, t.len);
     @memset(c.sense[t.len..simd.padded(t.len)], 0);
 }
+
+/// A root's position and size, or a clip's four edges, compared as one value.
+const Four = @Vector(4, f32); // tidy: allow(fixed-vector-width) four values of a rect, not lanes
 
 /// `layout.run` with kept subtrees: every pass in order, each skipping the kept interiors.
 /// `finalize` runs over everything, since clips come down from ancestors.
