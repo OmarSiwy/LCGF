@@ -131,7 +131,14 @@ inline fn signedByte(d: f32, cov: u8, levels: f32) u8 {
 
 /// `distances` as first written: every segment's direction and length again for every pixel.
 /// The reference the fast path is tested against, and the path past `edge_cap` segments.
-noinline fn distancesObvious(segs: *const raster.Segments, n: usize, w: u32, h: u32, img: []u8, levels: f32) void {
+noinline fn distancesObvious(
+    segs: *const raster.Segments,
+    n: usize,
+    w: u32,
+    h: u32,
+    img: []u8,
+    levels: f32,
+) void {
     std.debug.assert(n % W == 0);
     std.debug.assert(img.len >= @as(usize, w) * h);
     // Pixel centres are counted in floats: converting the u32 counters would widen them to

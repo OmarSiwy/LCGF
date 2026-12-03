@@ -311,8 +311,7 @@
  },
  "src/draw/decoration.zig": {
   "line-too-long": 82,
-  "missing-assertion": 7,
-  "swallowed-error": 1
+  "missing-assertion": 7
  },
  "src/draw/draw_list.zig": {
   "line-too-long": 8
