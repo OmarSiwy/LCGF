@@ -163,6 +163,8 @@ pub fn searchFace(f: *Frame, th: *const Theme, id: Id, s: anytype, hint: []const
     _ = f.textStyled(clear_text, clearText(th, shown), .{ .role = .label });
     f.close();
     f.close();
+    // `expose` names the clear button inside the box.
+    std.debug.assert(box.ix() < b.ix());
     expose(f.tree(), box.ix(), b.ix(), shown);
     return r;
 }

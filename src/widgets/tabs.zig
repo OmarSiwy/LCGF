@@ -201,6 +201,8 @@ pub const ct = struct {
             p.* = spec_zig.col(panelStyle(&th, false), t[2]);
         }
         const final_names = names;
+        // `Tabs` takes a head per name and a panel per head.
+        std.debug.assert(final_names.len == heads.len);
         var s = spec_zig.col(setStyle(&th), .{ spec_zig.row(listStyle(&th), heads), spec_zig.col(panelsStyle(&th), panels) });
         s.widget = Tabs(@tagName(selected), &final_names);
         return s;

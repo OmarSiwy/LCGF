@@ -141,6 +141,8 @@ pub const ct = struct {
         titles[links.len] = @tagName(current);
         const final_names = names;
         const final_titles = titles;
+        // `Trail` reads the current page's title one past the links'.
+        std.debug.assert(final_titles.len == final_names.len + 1);
         var s = spec_zig.row(navStyle(&th), kids);
         s.widget = Trail(@tagName(activated), &final_names, &final_titles);
         return s;

@@ -119,6 +119,7 @@ pub const Recipe = struct {
         const default_rows = tokenRows(default_tokens, token_environment);
         const default_scopes = [_]style.tokens.Scope{.{ .entries = &default_rows }};
         const table = if (use.tokens.scopes.len == 0) style.tokens.Table{ .scopes = &default_scopes } else use.tokens;
+        std.debug.assert(table.scopes.len > 0); // the caller's tokens, else the theme's
         var computed = try style.resolve(.{
             .base = recipe.baseFor(part),
             .parent = use.parent,

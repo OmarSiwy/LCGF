@@ -195,6 +195,8 @@ pub const ct = struct {
             .widget = base.FocusStop,
         };
         const final = thumbs;
+        // `Comptime` finds thumb `i` at `row + 1 + thumb_rows * i`: a thumb and its pieces.
+        std.debug.assert(1 + final[0].children.len == thumb_rows);
         return .{
             .kind = .row,
             .bind = @tagName(bind),

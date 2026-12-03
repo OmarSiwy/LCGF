@@ -129,6 +129,7 @@ pub fn radioFace(f: *Frame, th: *const Theme, id: Id, value: *u32, captions: []c
         f.close();
     }
     f.close();
+    std.debug.assert(clicked == none or clicked < captions.len);
     var r: Response = @bitCast(all);
     r.clicked = false;
     if (step(@intCast(captions.len), clicked, focused, f.in)) |s| {
@@ -179,6 +180,7 @@ pub const ct = struct {
             };
         }
         const final = options;
+        std.debug.assert(final.len > 0);
         return .{
             .kind = .col,
             .bind = @tagName(bind),
@@ -234,6 +236,7 @@ pub fn Comptime(comptime name: [:0]const u8, comptime bind: []const u8, comptime
                 focused = simd.selU(r.focused, i, focused);
             }
             const s = step_(n, clicked, focused, in) orelse return null;
+            std.debug.assert(s.focus < n);
             ui.signals.set(Ui.field(bind), s.value);
             inline for (0..n) |i| {
                 if (s.focus == i) {

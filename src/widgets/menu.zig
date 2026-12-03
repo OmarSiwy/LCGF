@@ -180,6 +180,9 @@ pub fn advance(comptime def: Def, st: MenuState, hits: Hits, evs: []const Input.
     const n_top: u8 = def.items.len;
     const n_sub: u8 = def.sub.len;
     const sub_at: u8 = def.sub_at orelse no_item;
+    // The arrows step modulo the list (`check` and `Comptime` ask for 1 to 254 items).
+    comptime std.debug.assert(n_top > 0);
+    comptime std.debug.assert((def.sub_at == null) == (n_sub == 0));
     var s = st;
     s.chosen = 0;
     if (hits.toggle) s = if (st.open) .{} else .{ .open = true };
@@ -391,6 +394,7 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime menu: 
 
             pub fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void {
                 const U = @TypeOf(ui.*);
+                comptime std.debug.assert(def.sub.len == 0 or def.sub_at != null);
                 const at = ui.lastRect(row);
                 ui.keep(Trigger).* = .{ at.x0, at.y0, at.x1, at.y1 };
                 const scrim: U.Events.Widget = @field(U.Events.Widget, partName(name, "scrim"));

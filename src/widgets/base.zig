@@ -519,6 +519,9 @@ pub fn ComptimeUiTokens(comptime State: type, comptime spec: Spec, comptime th: 
         }
 
         /// The frame, with labels measured by `ui.font`, or by the `Shaped` stack `with.text`.
+        // Two callers, each its own `replay` instance either way. Out of line, the mixed scene's
+        // build goes from 14.4 to 14.5 us (`zig build bench -- --scene mixed`, ReleaseFast).
+        // tidy: allow(inline-always-large) no smaller and measured no faster out of line
         inline fn frameAs(
             ui: *Self,
             comptime replay: bool,

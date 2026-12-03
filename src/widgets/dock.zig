@@ -144,6 +144,7 @@ pub const Dock = struct {
     /// Closes the open pane and walks the splitters from position `next` to `to`: the steps
     /// between two neighbours open, hand over or close the splitters of the panes that exist.
     fn advance(d: *Dock, f: *Frame, to: u3) void {
+        std.debug.assert(to <= 5); // a pane (0 to 4), or 5 to close every split
         if (d.in_pane) f.close();
         d.in_pane = false;
         const th = d.th;
@@ -233,6 +234,8 @@ pub const ct = struct {
             firsts[0] = flatten.count(specs[@backingInt(Pane.left)]);
             inner = split(th, .x, id ++ split_names[0], specs[@backingInt(Pane.left)], inner);
         }
+        // `step` finds a split's container `3 + firsts[k]` rows before its handle.
+        for (0..4) |q| if (splitOn(panes, q)) std.debug.assert(firsts[q] > 0);
         var s = spec_zig.col(rootStyle(&th), .{inner});
         s.id = id;
         s.bind = @tagName(field);
@@ -272,6 +275,7 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime field:
             var st: State = @field(ui.signals.state, field);
             inline for (0..4) |k| if (comptime splitOn(panes, k)) {
                 const hd = comptime rowOf(U, name ++ split_names[k]);
+                comptime std.debug.assert(hd >= 3 + firsts[k]);
                 const r = base.ctResponse(ui, hd, event, in);
                 // Container, first pane, its content, second pane, handle.
                 const box = ui.lastRect(hd - 3 - firsts[k]);
@@ -621,6 +625,8 @@ const nested = struct {
         dock: State = .{},
         sel: u32 = types.none,
         pub fn build(app: *App, f: *Frame) void {
+            const depth = f.ctx.depth;
+            defer std.debug.assert(f.ctx.depth == depth); // every open is closed
             _ = f.open(.none, .{ .size = .{ .fill, .fill } });
             _ = f.open(.none, toolbar);
             _ = button_zig.button(f, &th, .from("save"), "Save");
@@ -752,6 +758,7 @@ const nested = struct {
             },
             else => {},
         };
+        std.debug.assert(n <= out.len);
         return out[0..n];
     }
 

@@ -96,6 +96,7 @@ pub fn advance(
         }
         return s;
     }
+    std.debug.assert(s.menu.open); // `menu.advance` steps the menu this one opened
     s.menu = menu.advance(def, s.menu, hits, in.events);
     return s;
 }

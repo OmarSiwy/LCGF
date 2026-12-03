@@ -150,6 +150,7 @@ pub fn step(st: anytype, depths: []const u8, visible: []const u32, code: u8) voi
     // The selection is always visible (only it collapses, and a click selects what it
     // toggles), but a state set from outside may hide it: then keys do nothing.
     if (pos == none) return;
+    std.debug.assert(pos < visible.len);
     const last: u32 = @intCast(visible.len - 1);
     const parent = hasChildren(depths, sel);
     if (code == km.down) st.selected = visible[@min(pos + 1, last)];
@@ -230,6 +231,7 @@ pub fn treeFace(f: *Frame, th: *const Theme, id: Id, comptime n: usize, labels: 
     const pre = f.ctx.inter.response(id);
     update(st, th, depths, pre, rect, f.in, &scratch);
     const len = visibleItems(depths, &st.expanded, &scratch);
+    std.debug.assert(len <= n); // at most every item shows
     var s = face;
     s.border_color = list_zig.listBorder(th, pre.focused);
     s.value = @floatFromInt(st.selected);

@@ -247,7 +247,9 @@ pub fn listGrouped(f: *Frame, th: *const Theme, id: Id, comptime def: menu.Def, 
 
 /// `listGrouped` with every option row laid out by `face` (`optionFaced`) and its text in
 /// `text`, as `Options.option` and `Options.option_text` restyle `ct.list` (CSS on `<option>`).
+/// Asserts that `texts` holds a text per item of `def`.
 pub fn listFace(f: *Frame, th: *const Theme, id: Id, comptime def: menu.Def, st: *const SelectState, texts: []const []const u8, comptime groups: []const Group, face: Style, text: types.TextStyle) void {
+    std.debug.assert(texts.len >= def.items.len); // a text per option
     if (!st.menu.open) return;
     _ = f.interact(f.open(popover.partId(id, .scrim), popover.scrimStyle(f.in.viewport)), popover.overlay_sense);
     const l = f.open(popover.partId(id, .panel), listStyle(th, f.lastRect(id)));

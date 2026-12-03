@@ -395,6 +395,8 @@ pub const ct = struct {
         for (&body_rows) |*r| r.* = spec_zig.row(.{}, cell_row);
         var body = spec_zig.col(.{}, body_rows);
         body.id = name;
+        // The header row, then the body: `TableWidget` finds both by name.
+        std.debug.assert(body.children.len == rows);
         var s = spec_zig.col(.{}, .{ spec_zig.row(.{}, hs), body });
         s.bind = @tagName(state);
         s.widget = TableWidget(name, @tagName(state), @tagName(headers), @tagName(cells), cols, rows);
@@ -429,6 +431,7 @@ fn TableWidget(comptime name: [:0]const u8, comptime state: []const u8, comptime
             _ = table_row;
             const Ui = @TypeOf(ui.*);
             comptime validate(@TypeOf(ui.signals.state), state, headers, cells, cols, rows);
+            comptime std.debug.assert(cols > 0); // `check` asks for a column and a row
             var hr: [cols]Response = undefined;
             var gr: [cols]Response = undefined;
             var x0: [cols]f32 = undefined;

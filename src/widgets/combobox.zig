@@ -292,6 +292,9 @@ pub fn advance(texts: []const []const u8, st: ComboState, hits: Hits, in: *const
         s.active = no_item;
         s.hover = no_item;
     }
+    // A closed list highlights nothing: the next open starts from the selection.
+    std.debug.assert(s.open or s.active == no_item);
+    std.debug.assert(s.open or s.hover == no_item);
     return s;
 }
 

@@ -226,6 +226,7 @@ pub fn behave(s: anytype, th: *const Theme, id: Id, r: Response, last: Rect, row
     const max: u32 = lines -| rows;
     const wheel: i64 = @intFromFloat(@round(in.wheel[1] * @as(f32, @floatFromInt(@intFromBool(r.hovered)))));
     scroll = @intCast(std.math.clamp(@as(i64, scroll) - wheel, 0, max));
+    std.debug.assert(scroll <= max); // no row past the last line scrolls in
     const caret = ed.shownCaret();
     if (caret != before or res.changed) scroll = revealLine(scroll, lineOf(t, caret), rows, lines);
     s.scroll = @floatFromInt(scroll);
@@ -701,6 +702,7 @@ fn wrappedRows(
     const empty = t.len == 0;
     var start: u32 = 0;
     for (0..t.len + 1) |hard| {
+        std.debug.assert(start <= t.len); // a line starts after the previous break
         const end = moves.lineEnd(t, start);
         var ts = tf.textStyle(th, empty);
         ts.wrap = true;

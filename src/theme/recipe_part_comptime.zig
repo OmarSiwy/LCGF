@@ -45,9 +45,7 @@ fn Part(comptime part: types.Id, comptime default_recipe: model.Recipe, comptime
 
         fn computed(ui: anytype, in: *const Input) style.Error!style.Computed {
             const State = @TypeOf(ui.signals.state);
-            comptime if (bindError(State, "")) |err| {
-                @compileError(err);
-            };
+            comptime if (bindError(State, "")) |err| @compileError(err);
             const config = options.controls;
             const recipe = if (config.recipe_field) |field| @field(ui.signals.state, field) else config.recipe orelse default_recipe;
             var use: model.Use = .{
@@ -67,6 +65,8 @@ fn Part(comptime part: types.Id, comptime default_recipe: model.Recipe, comptime
                     use.parent = &parent;
                 }
             }
+            // A part inherits from its parent part only when the options name one.
+            std.debug.assert(use.parent == null or options.parent_part != null);
             use.local = config.local;
             return recipe.resolve(part, use, null);
         }

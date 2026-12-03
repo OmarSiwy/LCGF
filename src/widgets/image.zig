@@ -114,6 +114,8 @@ pub fn place(pic: Image, opt: Options) Placed {
             // The part of the picture the box shows, per axis (1 on the axis that fits).
             const k = @max(sx, sy);
             const shown = [2]f32{ sx / k, sy / k };
+            // The axis that fits shows all of the picture (k / k is exactly 1).
+            std.debug.assert(!(shown[0] < 1 and shown[1] < 1));
             var uv = pic.uv;
             inline for (0..2) |a| {
                 const span = pic.uv[a + 2] - pic.uv[a];

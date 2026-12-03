@@ -233,6 +233,7 @@ pub fn listFace(f: *Frame, th: *const Theme, id: Id, items: []const []const u8, 
         f.close();
     }
     f.close();
+    std.debug.assert(t.len >= first + n); // a row per item at least
     t.c.value[box.ix()] = selectedValue(selected.*);
     setRoles(t, box.ix(), first, n);
     return r;

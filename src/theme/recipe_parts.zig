@@ -125,6 +125,8 @@ pub fn tabBar(f: *Frame, items: []const Item, selected: *u32, options: controls.
         if (response.focused) focused = count;
         count += 1;
     }
+    std.debug.assert(count <= items.len);
+    std.debug.assert(count == 0 or current < count); // the selected tab, else the first
     const move: tabs.Move = if (count == 0) .{ .selected = types.none, .focus = types.none } else tabs.select(current, count, clicked, focused, f.in);
     const next = if (options.states.read_only) selected.* else indexAt(items, move.selected, options);
     const previous_focus = f.ctx.inter.focus;
@@ -163,6 +165,7 @@ pub fn textarea(f: *Frame, id: types.Id, field: anytype, rows: u32, hint: []cons
     const needed = std.math.add(u32, lines, 3) catch return error.NoSpace;
     if (needed > f.tree().cap -| f.tree().len or rows > f.texts().cap -| f.texts().len) return error.NoSpace;
     if (options.semantics) |s| if (f.tree().len >= s.cap) return error.NoSpace;
+    std.debug.assert(rows > 0); // checked above: a row per shown line
     const recipe = options.recipe orelse model.editor;
     const response = try controls.policyResponse(f, id, recipe, options, options.states);
     var states = options.validation.states(controls.statesFor(options.states, response, controls.visibleFocus(f, options)), field.text());
@@ -254,6 +257,8 @@ fn resolveArea(f: *Frame, recipe: model.Recipe, options: controls.Options, state
     var inside = use;
     inside.parent = &a.root;
     inside.local = &.{};
+    // The parts inherit the root alone, as a control's: local declarations style the root.
+    std.debug.assert(inside.local.len == 0);
     a.content = try recipe.resolve(Parts.content, inside, null);
     a.placeholder = try recipe.resolve(Parts.placeholder, inside, null);
     a.selection = try recipe.resolve(Parts.selection, inside, null);

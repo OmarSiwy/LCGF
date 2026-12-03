@@ -219,6 +219,8 @@ pub fn menuState(comptime def: MenuDef, state: MenuState, hits: menu_z.Hits, eve
     if ((hits.clicked != menu_z.no_item and hits.clicked >= def.count()) or (hits.hovered != menu_z.no_item and hits.hovered >= def.count())) return error.InvalidValue;
     if (state.open and (state.active >= def.items.len or (state.sub and (def.sub_at == null or state.sub_active >= def.sub.len)))) return error.InvalidValue;
     if (options.style.states.disabled) return .{};
+    // Checked above: the hits name items of this menu.
+    std.debug.assert(hits.clicked == menu_z.no_item or hits.clicked < def.count());
     var safe = hits;
     if (safe.clicked != menu_z.no_item and (itemState(options, safe.clicked).disabled or itemState(options, safe.clicked).read_only)) safe.clicked = menu_z.no_item;
     if (safe.hovered != menu_z.no_item and itemState(options, safe.hovered).disabled) safe.hovered = menu_z.no_item;
@@ -247,6 +249,7 @@ const ItemPaint = struct {
     separator: style.Computed = .{},
 };
 fn menuItem(value: *const Resolved, options: MenuOptions, state: MenuState, response: types.Response, visible: bool, comptime def: MenuDef, k: usize) style.Error!ItemPaint {
+    std.debug.assert(k < def.count());
     var states = controls.statesFor(itemState(options, k), response, visible);
     states.selected = menu_z.highlighted(def, state, @intCast(k));
     states.focus_visible = states.selected and visible;
@@ -285,6 +288,7 @@ fn emitItem(f: *Frame, id: Id, text: []const u8, item: ItemPaint, options: Optio
 /// The opening key is consumed once; subsequent arrows/Home/End/submenu/Enter use menu.advance.
 pub fn menu(f: *Frame, id: Id, comptime def: MenuDef, state: *MenuState, texts: []const []const u8, trigger: types.Response, options: MenuOptions) style.Error!u8 {
     if (texts.len != def.count() or (options.item_states.len != 0 and options.item_states.len != def.count()) or (options.content.len != 0 and options.content.len != def.count())) return error.InvalidValue;
+    std.debug.assert(texts.len == def.count()); // checked above: a text per item
     var hits: menu_z.Hits = .{ .toggle = trigger.clicked, .outside = f.ctx.inter.response(popup_z.partId(id, .scrim)).pressed };
     inline for (0..comptime def.count()) |k| hits.add(k, controls.responseFor(f, menu_z.seqId(id, def.items.len, k), itemState(options, k).disabled));
     const keyboard_open = !state.open and trigger.focused and (popup_z.keyPressed(f.in, popup_z.keys.down) or popup_z.keyPressed(f.in, popup_z.keys.up) or trigger.clicked);
@@ -360,6 +364,7 @@ pub fn tooltip(f: *Frame, target: Id, tip: *Tip, response: types.Response, text:
 pub fn tooltipDecorated(f: *Frame, target: Id, tip: *Tip, response: types.Response, text: []const u8, decoration: TooltipOptions) style.Error!?types.Node {
     const options = decoration.style;
     const interested = !options.states.disabled and (response.hovered or response.focused);
+    std.debug.assert(!interested or !options.states.disabled); // a disabled target shows no tip
     const next = tip_z.advance(tip.*, interested, if (response.focused) @max(f.in.dt, tip_z.delay) else f.in.dt, popup_z.keyPressed(f.in, popup_z.keys.escape));
     const value = try prepared(f, recipes.tooltip, options, options.states);
     const label = try value.part(Parts.label, options.states);
@@ -425,6 +430,7 @@ pub fn breadcrumb(f: *Frame, ids: []const Id, titles: []const []const u8, option
             if (response.focused) focused = @intCast(k);
         }
     }
+    std.debug.assert(clicked == types.none or clicked < ids.len); // a link, not the current page
     const last = f.textStyled(titles[ids.len], current.text, current.box);
     controls.expose(options.semantics, last, current_states);
     return crumb_z.follow(clicked, focused, f.in);
@@ -449,6 +455,7 @@ pub fn toast(f: *Frame, id: Id, state: *ToastState, trigger: bool, text: []const
     _ = f.interact(node, .{ .hover = true });
     expose(f, node, .alert, options, options.states);
     const label_node = f.textStyled(text, label.text, label.box);
+    std.debug.assert(label_node.ix() > node.ix()); // the toast is labelled by its own text
     if (options.semantics) |s| s.c.labelled_by[node.ix()] = label_node.ix();
     return node;
 }
@@ -999,6 +1006,7 @@ fn Hook(comptime kind: OverlayKind, comptime th: base.Theme, comptime name: @Enu
             const pressed = can_trigger and @import("../widgets/button.zig").activated(response.clicked, trigger_options.states.focused, v.in);
             switch (kind) {
                 .menu => {
+                    comptime std.debug.assert(def.items.len > 0); // `menuState` asks for items
                     const opts = menuOptions(st, options);
                     var hits: menu_z.Hits = .{ .toggle = pressed, .outside = v.responseOf(popup_z.partName(owner, "scrim")).pressed };
                     inline for (0..comptime def.count()) |k| hits.add(k, v.responseOf(popup_z.partName(owner, def.name(k))));
@@ -1046,6 +1054,7 @@ fn Hook(comptime kind: OverlayKind, comptime th: base.Theme, comptime name: @Enu
                 if (kind == .menu) for (0..def.count()) |k| if (named(n, popup_z.partName(owner, def.name(k)))) break :blk true;
                 break :blk false;
             };
+            comptime std.debug.assert(!is_item or kind == .menu); // only a menu has items
             if (comptime !is_overlay and !is_item) return .{ .style = n.style };
             if (@field(st, config.failure_field) != null) return null;
             const value = overlayValue(st, v) catch |err| return failedPart(st, err);
@@ -1191,6 +1200,7 @@ fn Breadcrumb(comptime activated: @EnumLiteral(), comptime links: anytype, compt
                     if (ui.focus == me) focused = @intCast(k);
                 }
             }
+            std.debug.assert(clicked == types.none or clicked < links.len);
             ui.signals.set(activated, crumb_z.follow(clicked, focused, in));
         }
         fn pushText(ui: anytype, parent: u32, comptime field: []const u8, value: style.Computed) void {

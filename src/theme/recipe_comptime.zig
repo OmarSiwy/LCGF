@@ -331,6 +331,7 @@ fn SearchBox(comptime name: [:0]const u8, comptime bind: []const u8, comptime W:
             const previous = editor.mode.read_only;
             editor.mode.read_only = previous or !live;
             defer editor.mode.read_only = previous;
+            std.debug.assert(live or editor.mode.read_only); // a dead box takes no edit
             const last = ui.lastRect(row + 1);
             if (live) search_zig.behave(field, &th, .hash(name), response, clear.clicked, last, in) else textfield_zig.behave(field, &th, .hash(name), response, last, in);
             if (field.result.changed or field.result.submitted) return @unionInit(Ui.Events.Event, name, field.result);
@@ -368,6 +369,7 @@ fn build(comptime kind: Kind, comptime name: [:0]const u8, comptime bind: []cons
             break :blk &nodes;
         },
     };
+    std.debug.assert(children.len > 0); // `Widget.push` walks a row per child
     return .{
         .kind = .row,
         .id = name,
@@ -389,6 +391,7 @@ fn Widget(comptime kind: Kind, comptime name: [:0]const u8, comptime bind: []con
 
         pub fn bindError(comptime State: type, comptime field: []const u8) ?[]const u8 {
             _ = field;
+            comptime std.debug.assert(@typeInfo(State) == .@"struct"); // the page's state
             if (config.states_field) |f| if (base.fieldError(State, "recipe states", f, style.States)) |err| return err;
             if (config.environment_field) |f| if (base.fieldError(State, "recipe environment", f, model.Environment)) |err| return err;
             if (config.tokens_field) |f| if (base.fieldError(State, "recipe tokens", f, style.tokens.Table)) |err| return err;
@@ -433,6 +436,7 @@ fn Widget(comptime kind: Kind, comptime name: [:0]const u8, comptime bind: []con
                 const value = checkbox_zig.Check.of(@field(ui.signals.state, bind));
                 states.checked = value == .on;
                 states.indeterminate = value == .mixed;
+                std.debug.assert(!(states.checked and states.indeterminate));
             } else if (kind == .switch_control) {
                 states.checked = @field(ui.signals.state, bind);
             } else if (kind == .toggle) {
@@ -605,7 +609,12 @@ fn Widget(comptime kind: Kind, comptime name: [:0]const u8, comptime bind: []con
                     }
                     if (response.focused) value = slider_zig.keyed(value, limits.lo, limits.hi, in) orelse value;
                     ui.signals.set(Ui.field(bind), value);
-                    if (value != before) return @unionInit(Ui.Events.Event, name, value);
+                    if (value != before) {
+                        // Only the pointer and the keys move it, each to a value on the track.
+                        std.debug.assert(value >= limits.lo);
+                        std.debug.assert(value <= limits.hi);
+                        return @unionInit(Ui.Events.Event, name, value);
+                    }
                 },
                 .input, .number => {
                     if (kind == .number and (states.disabled or states.read_only)) {

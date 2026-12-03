@@ -154,6 +154,7 @@ pub fn advance(
     evs: []const Input.Event,
 ) DialogState {
     const n: u8 = def.buttons.len;
+    comptime std.debug.assert(n > 0); // Tab cycles modulo the buttons (`Confirm` checks 1 to 254)
     var s = st;
     s.result = 0;
     if (!s.open) {
@@ -578,6 +579,7 @@ pub fn Comptime(
                 if (first == null) first = w;
                 last = w;
             };
+            std.debug.assert((first == null) == (last == null));
             if (ui.focus) |w| if (inside(w)) return;
             var back = false;
             for (in.events) |e| back = back or (e.code == popover.keys.tab and e.mods.shift and e.kind != .release);

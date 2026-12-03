@@ -87,6 +87,7 @@ pub fn checkBar(comptime State: type, comptime def: BarDef, comptime field: []co
             if (!@hasField(State, item) or @FieldType(State, item) != []const u8) return "menu bar: item '" ++ item ++ "' needs a string field of its name";
         }
     }
+    std.debug.assert(def.names.len == def.menus.len);
     return null;
 }
 
@@ -146,6 +147,7 @@ pub const BarHits = struct {
 /// was chosen, for one frame.
 pub fn advance(comptime def: BarDef, st: BarState, hits: BarHits, in: *const Input) BarState {
     const n: u8 = def.names.len;
+    comptime std.debug.assert(n > 0); // Left and Right step modulo the menus (`checkBar`)
     var s = st;
     s.from = no_item;
     s.menu.chosen = 0;
@@ -260,7 +262,9 @@ pub fn menus(f: *Frame, th: *const Theme, id: Id, comptime def: BarDef, st: *con
 
 /// `menus` with the lists laid out by `face` instead of `menu.listStyle` and the items' text
 /// drawn in `text`, as `menu.showFace`; the lists still float below their buttons.
+/// Asserts that `texts` holds a list of item texts per menu.
 pub fn menusFace(f: *Frame, th: *const Theme, id: Id, comptime def: BarDef, st: *const BarState, texts: []const []const []const u8, face: Style, text: types.TextStyle) void {
+    std.debug.assert(texts.len >= def.menus.len); // one list of item texts per menu
     _ = f.open(.none, layerStyle());
     inline for (def.menus, 0..) |m, i| if (st.open == i) {
         const mid = popover.itemId(id, i);
@@ -421,6 +425,7 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime field:
             // tidy: allow-fn(large-generic-function) one step: every response, then `advance`
             pub fn step(ui: anytype, comptime row: u32, event: anytype, in: *const Input) void {
                 const U = @TypeOf(ui.*);
+                comptime std.debug.assert(def.names.len == def.menus.len);
                 const bs: BarState = @field(ui.signals.state, field);
                 var hits: BarHits = .{ .inside = popover.ctPress(ui, row, event, in).pressed };
                 inline for (def.names, def.menus, 0..) |mn, m, i| {

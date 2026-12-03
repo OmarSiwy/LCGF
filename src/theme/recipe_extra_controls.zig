@@ -145,6 +145,7 @@ fn radioBuild(target: Target, id: types.Id, selected: u32, captions: []const []c
     try target.reserve(std.math.add(usize, nodes, 1) catch return error.NoSpace, captions.len, bytes, semantic);
     const mark = Mark.take(target);
     errdefer mark.restore(target);
+    std.debug.assert(selected < captions.len); // checked above: one option shows checked
     const root = try recipe.resolve(Parts.root, use, null);
     const t = target.tree;
     const group = t.push(target.parent, id, &root.box);
@@ -198,6 +199,7 @@ fn rangeBuild(target: Target, id: types.Id, value: [2]f32, lo: f32, hi: f32, rec
     const track = t.push(target.parent, id, &root.box);
     const f0 = base.fraction(value[0], lo, hi);
     const f1 = base.fraction(value[1], lo, hi);
+    std.debug.assert(f0 <= f1); // `validRange` ordered the ends; `fraction` keeps the order
     const mid = (f0 + f1) * 0.5;
     const half_sizes = [2]f32{ mid, 1 - mid };
     const fractions = [2]f32{ f0 / @max(mid, 1e-6), (f1 - mid) / @max(1 - mid, 1e-6) };
@@ -254,6 +256,7 @@ fn spinnerBuild(target: Target, busy: bool, time: f64, recipe: model.Recipe, use
     const width = try fixedDimension(root.box, 0);
     const height = try fixedDimension(root.box, 1);
     const head = if (use.environment.reduced_motion orelse false) 0 else spinner_native.phase(time);
+    std.debug.assert(head < spinner_native.dots);
     root.box.value = spinner_native.spinnerValue(busy);
     const t = target.tree;
     const row = t.push(target.parent, .none, &root.box);
@@ -291,6 +294,7 @@ pub fn radio(f: *Frame, id: types.Id, selected: *u32, captions: []const []const 
         if (response.clicked) clicked = @intCast(i);
         combined |= @bitCast(response);
     }
+    std.debug.assert(clicked == none or clicked < captions.len);
     const moved = if (!options.states.disabled and !options.states.read_only) radio_native.step(@intCast(captions.len), clicked, visual.focused, f.in) else null;
     var next = selected.*;
     if (moved) |move| {
@@ -310,6 +314,7 @@ pub fn radio(f: *Frame, id: types.Id, selected: *u32, captions: []const []const 
 
 pub fn range(f: *Frame, id: types.Id, value: *[2]f32, lo: f32, hi: f32, options: controls.Options) style.Error!types.Response {
     try validRange(value.*, lo, hi);
+    std.debug.assert(lo < hi); // `validRange`: the thumbs divide by the span
     const recipe = options.recipe orelse range_recipe;
     const use = controls.useFor(f, options, options.states);
     var visual: Visual = .{ .focus_visible = controls.visibleFocus(f, options) };
@@ -510,6 +515,7 @@ fn RadioWidget(comptime name: []const u8, comptime bind: []const u8, comptime ca
             const use = B.use(ui, in);
             if (use.states.disabled or use.states.read_only) return null;
             const Ui = @TypeOf(ui.*);
+            comptime std.debug.assert(captions.len > 0); // checked where the spec is made
             var clicked: u32 = none;
             var focused: u32 = none;
             inline for (0..captions.len) |i| {

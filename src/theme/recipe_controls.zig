@@ -241,6 +241,7 @@ pub const Clock = struct {
             // A size that is not px has no value to ease from: it keeps its own.
             var buf: [Animation.max_keys]keyframes.Key = undefined;
             const n = @min(track.keys.len, Animation.max_keys);
+            std.debug.assert(n <= buf.len); // keys past `max_keys` are dropped, not overrun
             var own = false;
             for (buf[0..n], track.keys[0..n]) |*k, key| {
                 k.* = key;
@@ -368,8 +369,10 @@ fn checkSemantics(f: *const Frame, options: Options) style.Error!void {
 
 /// The same source of truth is copied into an optional semantic side table. Existing fields
 /// such as multiline and explicit expandable are retained.
+/// Asserts that `node` is a row of `semantics` when there is one.
 pub fn expose(semantics: ?*a11y.Semantics, node: types.Node, states: style.States) void {
     if (semantics) |s| {
+        std.debug.assert(node.ix() < s.c.state.len); // a row of the frame's tree
         var value: a11y.State = @bitCast(s.c.state[node.ix()]);
         value.disabled = states.disabled;
         value.read_only = states.read_only;
@@ -398,6 +401,8 @@ fn resolvedControl(f: *const Frame, recipe: model.Recipe, options: Options, stat
     var child = use;
     child.parent = &root;
     child.local = &.{};
+    // The parts inherit the root alone: the caller's local declarations style the root.
+    std.debug.assert(child.local.len == 0);
     return .{
         .fade = options.fade,
         .fade_next = fade_next,
@@ -528,7 +533,9 @@ pub fn details(f: *Frame, th: *const base.Theme, id: types.Id, expanded: *bool, 
     try checkSemantics(f, options);
     const recipe = options.recipe orelse model.disclosure;
     const response = try policyResponse(f, id, recipe, options, options.states);
+    const was = expanded.*;
     if (!options.states.disabled and !options.states.read_only) expanded.* = accordion_zig.expand(expanded.*, response.clicked, response.focused, f.in);
+    std.debug.assert(!options.states.disabled or expanded.* == was); // disabled keeps its state
     var states = statesFor(options.states, response, visibleFocus(f, options));
     states.expanded = expanded.*;
     var control = try resolvedControl(f, recipe, options, states);
@@ -558,6 +565,7 @@ pub fn toggle(f: *Frame, id: types.Id, value: *bool, text: []const u8, options: 
     var response = try policyResponse(f, id, recipe, options, before);
     response.clicked = !options.states.disabled and !options.states.read_only and button_zig.activated(response.clicked, response.focused, f.in);
     const next = base.toggle(value.*, response.clicked);
+    std.debug.assert(!options.states.disabled or next == value.*); // disabled keeps its state
     var states = statesFor(options.states, response, visibleFocus(f, options));
     states.toggled = next;
     var control = try resolvedControl(f, recipe, options, states);
@@ -584,6 +592,7 @@ pub fn checkbox(f: *Frame, id: types.Id, value: anytype, text: []const u8, optio
     before.indeterminate = previous == .mixed;
     var response = try policyResponse(f, id, options.recipe orelse model.checkbox, options, before);
     response.clicked = !options.states.disabled and !options.states.read_only and checkbox_zig.toggled(response.clicked, response.focused, f.in);
+    std.debug.assert(!options.states.disabled or !response.clicked); // disabled keeps its state
     const next = checkbox_zig.flip(value.*, response.clicked);
     const check = checkbox_zig.Check.of(next);
     var states = statesFor(options.states, response, visibleFocus(f, options));
@@ -613,6 +622,7 @@ pub fn switchControl(f: *Frame, id: types.Id, value: *bool, text: []const u8, op
     var response = try policyResponse(f, id, options.recipe orelse model.switch_control, options, before);
     response.clicked = !options.states.disabled and !options.states.read_only and checkbox_zig.toggled(response.clicked, response.focused, f.in);
     const next = base.toggle(value.*, response.clicked);
+    std.debug.assert(!options.states.disabled or next == value.*); // disabled keeps its state
     var states = statesFor(options.states, response, visibleFocus(f, options));
     states.checked = next;
     var control = try resolvedControl(f, options.recipe orelse model.switch_control, options, states);
@@ -646,6 +656,8 @@ pub fn slider(f: *Frame, id: types.Id, value: *f32, lo: f32, hi: f32, options: O
     var fill = try control.part(Parts.fill, null);
     const thumb = try control.part(Parts.thumb, null);
     const fraction = base.fraction(next, lo, hi);
+    std.debug.assert(fraction >= 0); // the fill and the thumb's grow weights share the track
+    std.debug.assert(fraction <= 1);
     fill.box.size[0] = .pct(fraction);
     fill.box.float = true;
     control.root.box.cross = .center;
@@ -688,6 +700,7 @@ pub fn beginBox(f: *Frame, id: types.Id, interactive: bool, options: Options) st
     const watched = if (follower) options.follows else id;
     const reacts = interactive or follower;
     var response = if (reacts) responseFor(f, watched, options.states.disabled) else types.Response{};
+    std.debug.assert(reacts or !response.hovered); // a box that does not react is never hot
     if (reacts and !options.states.disabled) {
         // CSS :hover and :active hold on every ancestor of what the pointer is over or holds.
         const inter = &f.ctx.inter;
@@ -785,6 +798,7 @@ pub const TextKind = enum { field, search, number };
 
 fn textControl(f: *Frame, id: types.Id, field: anytype, placeholder: []const u8, options: Options, comptime kind: TextKind, value: ?*number_zig.Number, range: number_zig.Range) style.Error!types.Response {
     const in_box = kind == .search;
+    std.debug.assert((kind == .number) == (value != null)); // a number box edits its `Number`
     try checkSemantics(f, options);
     const recipe = options.recipe orelse if (in_box) model.search else model.input;
     var response = try policyResponse(f, id, recipe, options, options.states);
@@ -884,6 +898,8 @@ pub fn selectionSections(content: style.Computed, selection: style.Computed, ban
         sorted[n] = band;
         n += 1;
     };
+    // A band takes two sections (the gap before it, then it) and one ends the line.
+    comptime std.debug.assert(selection_sections == 2 * bands.len + 1);
     for (1..@max(n, 1)) |i| {
         const value = sorted[i];
         var at = i;

@@ -200,6 +200,11 @@ pub fn update(c: Hsva, r: [3]Response, rects: [3]Rect, in: *const Input) Hsva {
     }
     if (r[1].focused) out.h = sliderKeys(out.h, in);
     if (r[2].focused) out.a = sliderKeys(out.a, in);
+    // A hue the pointer holds or the keys move is a fraction of the strip.
+    if (r[1].held or r[1].focused) {
+        std.debug.assert(out.h >= 0);
+        std.debug.assert(out.h <= 1);
+    }
     return out;
 }
 
@@ -243,6 +248,8 @@ pub fn colorpickerFace(f: *Frame, th: *const Theme, id: Id, color: *Hsva, face: 
     color.* = update(color.*, r, rects, f.in);
     const c = color.*;
     const vals = values(c);
+    std.debug.assert(vals[1] >= 0); // degrees of hue
+    std.debug.assert(vals[1] <= 360);
     var g = face;
     g.value = groupValue(c);
     _ = f.open(.none, g);

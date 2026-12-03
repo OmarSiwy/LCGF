@@ -181,6 +181,7 @@ pub fn kindLooks(th: *const Theme) [kind_count]Look {
     at(&out, .separator).* = separator.style(th, .horizontal);
     at(&out, .toolbar).* = toolbar.barStyle(th);
     at(&out, .statusbar).* = statusbar.barStyle(th);
+    std.debug.assert(out[@backingInt(Kind.prose)].text.wrap); // the one kind that wraps
     return out;
 }
 
@@ -198,10 +199,12 @@ const Open = struct {
 
 /// Builds the table's rows into `f`, at the depth `f` is open at (the page's root, so the
 /// overlays float over everything): one pass over the rows, then one over the overlays.
+/// Asserts that every row's look is an index into `looks`.
 pub fn build(f: *Frame, th: *const Theme, id: Id, t: Table, looks: []const Look, st: State) void {
     walk(f, th, id, t, looks, st, 0, t.len());
     for (0..t.len()) |i| {
         const r: u32 = @intCast(i);
+        std.debug.assert(t.look[r] < looks.len); // a look per kind the table names
         const look = looks[t.look[r]];
         const rid = id.with(r);
         switch (t.kind[r]) {
