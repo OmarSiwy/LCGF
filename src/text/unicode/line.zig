@@ -189,7 +189,11 @@ pub const LineBreaks = struct {
             const n1 = kept(t, &after);
             const n2 = if (n1 != null) kept(t, &after) else null;
             const b = it.state.boundary(.of(d.cp), n1, n2);
-            if (b != .none) return .{ .pos = at, .mandatory = b == .mandatory };
+            if (b != .none) {
+                // The first code point never has a break before it.
+                std.debug.assert(at > 0);
+                return .{ .pos = at, .mandatory = b == .mandatory };
+            }
         }
         it.scan = t.len + 1;
         return .{ .pos = t.len, .mandatory = true };

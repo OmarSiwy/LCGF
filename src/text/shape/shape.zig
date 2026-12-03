@@ -118,6 +118,7 @@ pub const Shaper = struct {
     /// own pen position, as HarfBuzz gives them: the base's offset, plus the anchor difference,
     /// minus the advances from the base to the mark.
     fn attach(s: *const Shaper, index: u16, run: *Run) layout.Error!void {
+        std.debug.assert(run.len <= run.glyph.len);
         const lk = try layout.lookup(s.gpos, index);
         const count = try layout.read(u16, lk, 4);
         var i: u32 = 1;
@@ -133,6 +134,7 @@ pub const Shaper = struct {
                     while (base > 0 and s.isMark(run.glyph[base])) base -= 1;
                     if (s.isMark(run.glyph[base])) continue;
                 } else if (!s.isMark(run.glyph[base])) continue;
+                std.debug.assert(base < i);
                 const base_index = (try layout.coverageIndex(try layout.at16(st.data, 4), run.glyph[base])) orelse continue;
                 const classes = try layout.read(u16, st.data, 6);
                 const marks = try layout.at16(st.data, 8);
@@ -158,6 +160,7 @@ pub const Shaper = struct {
     /// the first ligature of its set whose components follow it replaces them all. The ligature
     /// keeps the cluster of its first component. Other lookup types are skipped.
     fn ligatures(s: *const Shaper, index: u16, run: *Run) layout.Error!void {
+        std.debug.assert(run.len <= run.glyph.len);
         const lk = try layout.lookup(s.gsub, index);
         const count = try layout.read(u16, lk, 4);
         var i: u32 = 0;

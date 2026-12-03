@@ -209,6 +209,8 @@ const Grid = struct {
     /// Points `first..last` of `o` as one closed contour. Two off-curve points in a row imply an
     /// on-curve point midway; a contour may start off-curve (TrueType).
     fn contour(g: Grid, o: *const Outline, first: usize, last: usize) void {
+        std.debug.assert(first <= last);
+        std.debug.assert(last <= o.on.len);
         if (last - first < 2) return;
         // The walk starts at an on-curve point: the first, else the last, else the midpoint of
         // the two (both off-curve).
@@ -279,6 +281,8 @@ const Grid = struct {
             s.len += 1;
             return;
         }
+        // `fill` sized `acc` with `accLen`, which covers every row this edge can reach.
+        std.debug.assert(g.acc.len >= @as(usize, g.w) * g.h);
         if (p0[1] == p1[1]) return; // a horizontal edge covers no area
         const down = p0[1] < p1[1];
         const dir: f32 = if (down) 1 else -1;
@@ -356,6 +360,7 @@ pub const RefIter = struct {
     pub fn next(it: *RefIter) ?Ref {
         if (it.left == 0) return null;
         it.left -= 1;
+        std.debug.assert(it.at + 16 <= refs.len);
         const h = refs[it.at..][0..16];
         const w = std.mem.readInt(u16, h[12..14], .little);
         const rows = std.mem.readInt(u16, h[14..16], .little);
@@ -380,7 +385,10 @@ pub const RefIter = struct {
 /// reference, over the union of both boxes (pixels outside a box are 0).
 pub const Diff = struct { max: u32 = 0, sum: u64 = 0, pixels: u64 = 0 };
 
+/// The `Diff` of image `got` in box `gb` against reference `r`. Asserts that `got` holds
+/// `gb.w * gb.h` pixels.
 pub fn compare(gb: Box, got: []const u8, r: Ref) Diff {
+    std.debug.assert(got.len >= @as(usize, gb.w) * gb.h);
     var d: Diff = .{};
     const x0 = @min(gb.left, r.b.left);
     const x1 = @max(gb.left + @as(i32, @intCast(gb.w)), r.b.left + @as(i32, @intCast(r.b.w)));

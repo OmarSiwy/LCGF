@@ -64,6 +64,10 @@ pub const Scripts = struct {
             }
             i += d.len;
         }
+        // The first code point always joins the run (`cur` is null until it), so runs are
+        // never empty.
+        std.debug.assert(i > it.pos);
+        std.debug.assert(it.depth <= it.open.len);
         it.pos = i;
         return .{ .end = i, .script = cur orelse .Common };
     }

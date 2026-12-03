@@ -124,9 +124,12 @@ pub const Mono = struct {
     /// SIMD. Re-flows runs flagged `wrap` into `avail` and rewrites their `w`, `h`. Runs after
     /// `measure` and `layout.textAvail`. A run that does not wrap keeps its measured `w` and `h`,
     /// so a font that serves only non-wrapping runs needs to run after `Mono` at measure only.
+    /// Asserts that the columns it reads hold `padded(tx.len)` rows.
     pub fn wrap(font: Mono, tx: *Texts) void {
         const c = &tx.c;
         const n = simd.padded(tx.len);
+        std.debug.assert(c.wrap.len >= n);
+        std.debug.assert(c.w.len >= n);
         // Labels and controls commonly have no wrapping runs. One narrow-column
         // scan avoids divisions, rounding and writes across all the metric columns.
         // Read the padded rows as the pass below does: a stale wrapping flag there
@@ -388,8 +391,11 @@ pub const Styled = struct {
 /// text op of their run: their ops after it, and the quads themselves moved to where the next
 /// quad op's quads begin, so every run of consecutive quad ops still names consecutive quads
 /// (`paint.encode` merges them). Later ops' quads move up. Quads past the op rows are
-/// dropped. Returns how many were put in; call `paint.encode` once after the last.
+/// dropped. Returns how many were put in; call `paint.encode` once after the last. Asserts that
+/// op `j` exists and `first` is at most `d.quad_len`.
 pub fn insertAfter(d: *DrawList, j: u32, first: u32) u32 {
+    std.debug.assert(j < d.op_len);
+    std.debug.assert(first <= d.quad_len);
     const added = @min(d.quad_len - first, @as(u32, @intCast(d.op.kind.len)) - d.op_len);
     d.quad_len = first + added;
     const quads_kind = @backingInt(DrawList.Kind.quads);
@@ -511,6 +517,8 @@ pub fn MonoParagraphsOf(comptime with: Features) type {
         }
 
         fn appendStyled(p: Self, d: *const DrawList, tx: *const Texts, k: u32, style: u16, out: []Quad, glyphs: Mono.Glyphs, start: u32) u32 {
+            std.debug.assert(k < d.run_len);
+            std.debug.assert(start < out.len);
             const r = d.runs[k];
             const l = p.placed(d, tx, k, style);
             const w = l.w;

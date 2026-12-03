@@ -117,6 +117,9 @@ pub const Atlas = struct {
     /// Raises the skyline over `r`, whose left side is segment `i`'s: one segment at its top
     /// replaces the ones it covers, then neighbours of equal height merge.
     fn rise(a: *Atlas, i: u32, r: Rect) void {
+        std.debug.assert(i < a.sky_len);
+        std.debug.assert(r.x + r.w <= a.w);
+        std.debug.assert(a.sky_len < a.sky.x.len); // `pack` checked room for the new segment
         const s = a.sky;
         const right = r.x + r.w;
         a.insertSegment(i, r.x, r.y + r.h, r.w);
@@ -139,6 +142,7 @@ pub const Atlas = struct {
                 a.removeSegment(k + 1);
             } else k += 1;
         }
+        std.debug.assert(a.sky_len >= 1);
     }
 
     fn insertSegment(a: *Atlas, i: u32, x: u32, y: u32, w: u32) void {
@@ -291,9 +295,11 @@ pub const Cache = struct {
     /// Packs the remaining images again from an empty skyline, tallest first, moving their
     /// pixels: `scratch` (at least `atlas.w * atlas.h` bytes) holds the old texture meanwhile.
     /// Returns the number of images that no longer fit and were dropped (0 unless the table
-    /// was nearly full to begin with). Rows move; the whole texture changes.
+    /// was nearly full to begin with). Rows move; the whole texture changes. Invalidates every
+    /// row index. Asserts that `scratch` holds the texture.
     pub fn repack(c: *Cache, scratch: []u8) u32 {
         const a = &c.atlas;
+        std.debug.assert(scratch.len >= a.pixels.len);
         @memcpy(scratch[0..a.pixels.len], a.pixels);
         a.clear();
         std.mem.sortUnstableContext(0, c.len, ByHeight{ .rows = c.rows });

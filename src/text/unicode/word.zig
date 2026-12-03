@@ -119,6 +119,7 @@ pub const Words = struct {
             const at = it.scan;
             it.scan += d.len;
             if (it.state.boundary(property.word(d.cp), nextKept(t, it.scan))) {
+                std.debug.assert(at > it.pos); // segments are never empty
                 it.pos = at;
                 return at;
             }
