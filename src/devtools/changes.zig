@@ -29,14 +29,15 @@ pub const SignalWatch = struct {
     /// created since counts as changed only if it is past version 0.
     pub fn diff(sw: *SignalWatch, s: *const Signals) void {
         const n = @min(s.len, cap);
-        sw.changed_len = 0;
+        var changed_len: u32 = 0;
         for (0..n) |i| {
             const old = if (i < sw.seen_len) sw.seen[i] else 0;
-            sw.changed[sw.changed_len] = @intCast(i);
-            sw.version[sw.changed_len] = s.version[i];
-            sw.changed_len += @intFromBool(s.version[i] != old);
+            sw.changed[changed_len] = @intCast(i);
+            sw.version[changed_len] = s.version[i];
+            changed_len += @intFromBool(s.version[i] != old);
             sw.seen[i] = s.version[i];
         }
+        sw.changed_len = changed_len;
         sw.seen_len = n;
     }
 };

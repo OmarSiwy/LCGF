@@ -150,6 +150,7 @@ pub fn findings(comptime spec: Spec) []const Finding {
     }
 }
 
+// tidy: allow-fn(recursion) comptime walk of a spec: as deep as the spec, which is finite
 fn lintWalk(comptime s: Spec, comptime inside: bool, comptime row: *u32, comptime out: *[]const Finding) void {
     const here = row.*;
     row.* += 1;
@@ -163,6 +164,7 @@ fn lintWalk(comptime s: Spec, comptime inside: bool, comptime row: *u32, comptim
     for (s.children) |c| lintWalk(c, inside or s.id != null, row, out);
 }
 
+// tidy: allow-fn(recursion) comptime walk of a spec: as deep as the spec, which is finite
 fn hasLabel(comptime s: Spec) bool {
     if (s.kind == .label) return true;
     for (s.children) |c| if (hasLabel(c)) return true;

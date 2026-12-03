@@ -194,7 +194,8 @@ pub const Bridge = struct {
     /// point into; they must stay valid until the update. Call it for every built frame, so no
     /// frame's changes are skipped.
     pub fn frame(b: *Bridge, cur: *const Export, ch: *const a11y.Changes, strings: []const u8, focus: u32) void {
-        std.debug.assert(b.first.len > cur.len and b.kids.len >= cur.len);
+        std.debug.assert(b.first.len > cur.len);
+        std.debug.assert(b.kids.len >= cur.len);
         const n = cur.len;
         const e = &cur.c;
         // Counting sort by parent: `first[p]` ends past p's children, then each row, walked

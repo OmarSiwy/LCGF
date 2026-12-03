@@ -395,7 +395,8 @@ pub const Export = struct {
 /// are the frame's text runs and bytes the names point into. One forward sweep that writes
 /// every row and advances by 0 or 1; `s.c.ix` maps tree rows to export rows on the way.
 pub fn flatten(t: *const Tree, tx: *const Texts, strings: []const u8, s: *Semantics, out: *Export) void {
-    std.debug.assert(out.cap >= t.len and s.cap >= t.len);
+    std.debug.assert(out.cap >= t.len);
+    std.debug.assert(s.cap >= t.len);
     const c = &t.c;
     const o = &out.c;
     const ix = s.c.ix;
