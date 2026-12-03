@@ -102,6 +102,22 @@ pub const Shaper = struct {
     /// Pair kerning: each glyph's advance changes by the kerning with the next glyph that is
     /// not a mark (kern lookups skip marks, so a mark between two letters keeps their pair).
     fn kern(s: *const Shaper, run: *Run) void {
+        // Each glyph's class is looked up once: `k` steps from one glyph that is not a mark to
+        // the next (`kernObvious` looked the glyphs between them up a second time).
+        const n = run.len;
+        var k: u32 = 0;
+        while (k < n and s.isMark(run.glyph[k])) k += 1;
+        while (k < n) {
+            var next = k + 1;
+            while (next < n and s.isMark(run.glyph[next])) next += 1;
+            if (next == n) break;
+            run.advance[k] += s.face.kerning(run.glyph[k], run.glyph[next]);
+            k = next;
+        }
+    }
+
+    /// `kern` as first written, the reference it is tested against.
+    fn kernObvious(s: *const Shaper, run: *Run) void {
         var k: u32 = 0;
         while (k < run.len) : (k += 1) {
             if (s.isMark(run.glyph[k])) continue;
@@ -369,6 +385,27 @@ test "marks are GDEF class 3 and take no advance" {
     const plain: Shaper = .init(try Face.parse(@import("../raster/raster.zig").test_font, 0));
     try std.testing.expect(!plain.isMark(plain.face.cmap.glyph('e')));
     try std.testing.expectEqual(0, plain.marks.len);
+}
+
+test "kern matches the obvious version" {
+    // Every prefix of a run with marks first, between letters, in pairs and last, in a face
+    // with GDEF marks and kerning: the one-lookup walk of `kern` against `kernObvious`.
+    const shaper: Shaper = .init(try Face.parse(test_font, 0));
+    const text = "\u{301}AVa\u{301}To\u{323}\u{301}VAe\u{301}\u{300}TaWAY\u{301}";
+    var a_cols: TestRun = .{};
+    var b_cols: TestRun = .{};
+    var a = a_cols.run();
+    var b = b_cols.run();
+    for (0..text.len + 1) |n| {
+        try map(&shaper.face, text[0..n], &a);
+        advances(&shaper.face, &a);
+        b.len = a.len;
+        @memcpy(b.glyph[0..a.len], a.glyph[0..a.len]);
+        @memcpy(b.advance[0..a.len], a.advance[0..a.len]);
+        shaper.kern(&a);
+        shaper.kernObvious(&b);
+        try std.testing.expectEqualSlices(i32, b.advance[0..b.len], a.advance[0..a.len]);
+    }
 }
 
 test "ligatures keep the first component's cluster" {
