@@ -308,6 +308,10 @@ pub fn build(b: *std.Build) void {
     // The canvas batch in software: 100k primitives panned and zoomed (bench/micro/canvasbench.zig).
     const canvasbench = lcgfExe(b, "canvasbench", "bench/micro/canvasbench.zig", fast);
     installStep(b, "canvasbench-build", "Build zig-out/bin/canvasbench (the canvas benchmark, Linux)", canvasbench);
+    // The text passes alone: break iterators, shaping, rasterising, distance fields
+    // (bench/micro/textbench.zig).
+    const textbench = lcgfExe(b, "text-bench", "bench/micro/textbench.zig", fast);
+    runStep(b, "text-bench", "Time the text passes per byte, glyph, pixel", textbench, true);
     const probe = b.addSystemCommand(&.{ "python3", "bench/micro/probe.py", "--" });
     probe.addArtifactArg(bench);
     probe.addArg("--idle");

@@ -114,6 +114,73 @@ pub const Words = struct {
             it.state = .start(property.word(first.cp));
             it.scan = first.len;
         }
+        // The scan offset and the state live in locals for the loop and are stored once on
+        // the way out: through `it` the compiler must assume a store may alias `t` (C1).
+        var scan = it.scan;
+        var state = it.state;
+        defer {
+            it.scan = scan;
+            it.state = state;
+        }
+        // The first code point after `scan` that WB4 keeps, found once and reused until it is
+        // reached: a code point is decoded and looked up once instead of twice (as itself and
+        // as `next`). `nextObvious` is the plain version.
+        var look: Kept = undefined;
+        var have = false;
+        while (scan < t.len) {
+            const at = scan;
+            var cur: Word = undefined;
+            if (have and look.start == at) {
+                cur = look.word;
+                scan = look.end;
+                look = keptFrom(t, scan);
+            } else {
+                // The first code point of this call, or an ignored one before `look` (which
+                // stays valid: it was found from an offset at or before this one).
+                const d = utf8.decode(t, at);
+                scan += d.len;
+                cur = property.word(d.cp);
+                if (!have) {
+                    look = keptFrom(t, scan);
+                    have = true;
+                }
+            }
+            std.debug.assert(look.start >= scan);
+            if (state.boundary(cur, look.word.wb)) {
+                it.pos = at;
+                return at;
+            }
+        }
+        it.pos = t.len;
+        return t.len;
+    }
+
+    /// A code point WB4 keeps and its bytes; `.Other` with `start == end == t.len` past the
+    /// end of text.
+    const Kept = struct { word: Word, start: usize, end: usize };
+
+    /// The first code point at or after `from` that is not Extend, Format or ZWJ.
+    fn keptFrom(t: []const u8, from: usize) Kept {
+        var i = from;
+        while (i < t.len) {
+            const d = utf8.decode(t, i);
+            const w = property.word(d.cp);
+            if (!ignored(w.wb)) return .{ .word = w, .start = i, .end = i + d.len };
+            i += d.len;
+        }
+        return .{ .word = .{ .wb = .Other, .ext_pict = false }, .start = t.len, .end = t.len };
+    }
+
+    /// `next` as the rules read: each position decodes the code point after it and looks for
+    /// the kept one after that afresh. The reference `next` is tested against.
+    fn nextObvious(it: *Words) ?usize {
+        const t = it.text;
+        if (it.pos >= t.len) return null;
+        if (it.scan == 0) {
+            const first = utf8.decode(t, 0);
+            it.state = .start(property.word(first.cp));
+            it.scan = first.len;
+        }
         while (it.scan < t.len) {
             const d = utf8.decode(t, it.scan);
             const at = it.scan;
@@ -153,4 +220,23 @@ test Words {
     const want = [_][]const u8{ "Can't", " ", "stop", " ", "3.14", ",", " ", "e.g", ".\u{301}", " ", "日", "本" };
     try std.testing.expectEqual(want.len, n);
     for (want, words[0..n]) |a, b| try std.testing.expectEqualStrings(a, b);
+}
+
+test "Words.next matches the obvious version" {
+    // Every prefix of mixed text with Extend, Format and ZWJ runs, newlines, quotes, numbers,
+    // Hebrew and regional indicators: the reused lookahead of `next` against `nextObvious`.
+    const text = "Can't a\u{301}\u{200D}\u{301}b 3.14,5 e.g.\u{301} \u{5D0}\"\u{5D1}\r\n" ++
+        "\u{1F1E9}\u{1F1EA}\u{1F1EB}" ++
+        " \u{65E5}\u{672C} \u{30AB}\u{30BF} \u{200D}\u{1F44D}\u{AD}x_y \u{627}\u{644}";
+    for (0..text.len + 1) |n| {
+        var fast = Words{ .text = text[0..n] };
+        var slow = Words{ .text = text[0..n] };
+        var guard: usize = 0;
+        while (guard <= n + 1) : (guard += 1) {
+            const a = fast.next();
+            const b = slow.nextObvious();
+            try std.testing.expectEqual(b, a);
+            if (a == null) break;
+        }
+    }
 }

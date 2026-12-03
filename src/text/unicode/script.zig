@@ -32,15 +32,22 @@ pub const Scripts = struct {
         if (it.pos >= t.len) return null;
         var cur: ?Script = null;
         var i = it.pos;
+        // The bracket depth lives in a local for the loop and is stored once on the way out:
+        // through `it` the compiler must assume a store may alias `t` (C1).
+        var depth = it.depth;
+        defer it.depth = depth;
         while (i < t.len) {
             const d = utf8.decode(t, i);
             const s = property.script(d.cp);
-            const b = property.bracket(d.cp);
+            // Every paired bracket is Common, Tibetan or Ogham (tested below): other code
+            // points skip the binary search of the bracket list.
+            const none: property.Bracket = .{ .pair = d.cp, .kind = .none };
+            const b = if (mayBracket(s)) property.bracket(d.cp) else none;
             var eff: ?Script = if (s == .Common or s == .Inherited) null else s;
             var match: ?usize = null;
             if (b.kind == .close) {
                 const want = canonical(d.cp);
-                var k = it.depth;
+                var k = depth;
                 while (k > 0) {
                     k -= 1;
                     if (it.open[k].want == want) {
@@ -53,14 +60,14 @@ pub const Scripts = struct {
             if (eff != null and cur != null and eff.? != cur.?) break;
             if (cur == null and eff != null) {
                 cur = eff;
-                for (it.open[0..it.depth]) |*o| {
+                for (it.open[0..depth]) |*o| {
                     if (o.script == null) o.script = cur;
                 }
             }
-            if (match) |k| it.depth = k;
-            if (b.kind == .open and it.depth < it.open.len) {
-                it.open[it.depth] = .{ .want = canonical(b.pair), .script = cur };
-                it.depth += 1;
+            if (match) |k| depth = k;
+            if (b.kind == .open and depth < it.open.len) {
+                it.open[depth] = .{ .want = canonical(b.pair), .script = cur };
+                depth += 1;
             }
             i += d.len;
         }
@@ -72,6 +79,17 @@ pub const Scripts = struct {
         return .{ .end = i, .script = cur orelse .Common };
     }
 };
+
+/// Whether a code point of script `s` can be a paired bracket (Bidi_Paired_Bracket_Type).
+fn mayBracket(s: Script) bool {
+    return s == .Common or s == .Tibetan or s == .Ogham;
+}
+
+test mayBracket {
+    // The bracket list of BidiBrackets.txt: the gate in `next` drops none of it.
+    const tables = @import("unicode_tables");
+    for (tables.bracket_cp) |cp| try std.testing.expect(mayBracket(property.script(cp)));
+}
 
 fn canonical(cp: u21) u21 {
     return switch (cp) {
