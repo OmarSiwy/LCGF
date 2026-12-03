@@ -98,13 +98,17 @@ pub const Framebuffer = struct {
         return .{ .r = @truncate(p >> r), .g = @truncate(p >> 8), .b = @truncate(p >> (16 - r)), .a = @truncate(p >> 24) };
     }
 
-    /// Sets every pixel of `box` (x0, y0, x1, y1, clamped to the framebuffer) to `c`.
+    /// Sets every pixel of `box` (x0, y0, x1, y1, clamped to the framebuffer) to `c`. Asserts
+    /// that rows are padded to whole vectors (`stride`, as `init` sets it).
     pub fn fill(fb: *Framebuffer, box: [4]u32, c: Color) void {
         const b = clampBox(box, fb.all());
         if (b[0] == b[2]) return;
         const color: U = @splat(fb.pack(c));
         const head = std.mem.alignBackward(u32, b[0], W);
         const tail = std.mem.alignBackward(u32, b[2] - 1, W);
+        // The box is cut to the width, and rows are padded to whole vectors.
+        std.debug.assert(head <= tail);
+        std.debug.assert(tail + W <= fb.stride);
         // For a single-vector span both masks select the same pixels.
         const head_mask = spanMask(head, b[0], b[2]);
         const tail_mask = spanMask(tail, b[0], b[2]);
@@ -133,21 +137,38 @@ pub const Framebuffer = struct {
         if (b[0] == b[2]) return;
         const a: u32 = c.a;
         const source = fb.pack(.rgba(c.r, c.g, c.b, 255));
-        const mask = simd.u(0x00ff00ff);
         const rb = simd.u((source & 0x00ff00ff) * a);
         const ga = simd.u(((source >> 8) & 0x00ff00ff) * a);
         const inv = simd.u((255 - a) * 0x00010001);
+        // As `fill`: masks on the first and last vector of a row only.
+        const head = std.mem.alignBackward(u32, b[0], W);
+        const tail = std.mem.alignBackward(u32, b[2] - 1, W);
+        std.debug.assert(head <= tail);
+        std.debug.assert(tail + W <= fb.stride);
+        const head_mask = spanMask(head, b[0], b[2]);
+        const tail_mask = spanMask(tail, b[0], b[2]);
         for (b[1]..b[3]) |y| {
             const row = fb.pixels[y * fb.stride ..][0..fb.stride];
-            var x = std.mem.alignBackward(u32, b[0], W);
-            while (x < b[2]) : (x += W) {
-                const old: U = row[x..][0..W].*;
-                const lo = rb + mul16(old & mask, inv);
-                const hi = ga + mul16((old >> @splat(8)) & mask, inv);
-                const result = div255(lo) | (div255(hi) << @splat(8));
-                row[x..][0..W].* = @select(u32, spanMask(x, b[0], b[2]), result, old);
+            const first = row[head..][0..W];
+            first.* = @select(u32, head_mask, blendOver(first.*, rb, ga, inv), @as(U, first.*));
+            var x = head + W;
+            while (x < tail) : (x += W) row[x..][0..W].* = blendOver(row[x..][0..W].*, rb, ga, inv);
+            // For a single-vector span the tail is the head, blended already: its mask is the
+            // head's, and blending twice would not be.
+            if (tail != head) {
+                const last = row[tail..][0..W];
+                last.* = @select(u32, tail_mask, blendOver(last.*, rb, ga, inv), @as(U, last.*));
             }
         }
+    }
+
+    /// `old` under the premultiplied source `rb`, `ga` (two channels a field, times alpha) with
+    /// the complement `inv` of its alpha in both fields.
+    inline fn blendOver(old: U, rb: U, ga: U, inv: U) U {
+        const mask = simd.u(0x00ff00ff);
+        const lo = rb + mul16(old & mask, inv);
+        const hi = ga + mul16((old >> @splat(8)) & mask, inv);
+        return div255(lo) | (div255(hi) << @splat(8));
     }
 
     /// round(x / 255), independently in both 16-bit fields, for 0 <= x <= 255².
@@ -653,6 +674,9 @@ fn rectFrame(comptime use: features.Usage, comptime bordered: bool, t: Target, q
     var ax: [chunk]F = undefined;
     var r_top: [chunk]F = undefined;
     var r_bottom: [chunk]F = undefined;
+    // The lanes of each column vector inside the part, as u32 lanes (vectors of bools load bit
+    // by bit): a term of the column like the others.
+    var in_part: [chunk]U = undefined;
     for (parts) |part| {
         if (part[0] >= part[2] or part[1] >= part[3]) continue;
         var x_start = std.mem.alignBackward(u32, part[0], W);
@@ -665,6 +689,9 @@ fn rectFrame(comptime use: features.Usage, comptime bordered: bool, t: Target, q
                 const right = lx > simd.f(0);
                 r_top[j] = @select(f32, right, simd.f(radii[1]), simd.f(radii[0]));
                 r_bottom[j] = @select(f32, right, simd.f(radii[2]), simd.f(radii[3]));
+                const x = x_start + @as(u32, @intCast(j)) * W;
+                const lanes = spanMask(x, part[0], part[2]);
+                in_part[j] = @select(u32, lanes, simd.u(~@as(u32, 0)), simd.u(0));
             }
             for (part[1]..part[3]) |y| {
                 const ly = (@as(f32, @floatFromInt(y)) + 0.5) * inv_scale - cy;
@@ -694,7 +721,7 @@ fn rectFrame(comptime use: features.Usage, comptime bordered: bool, t: Target, q
                         inline for (0..3) |i| c8[i] = @intFromFloat(@round(c[i] * simd.f(255)));
                         break :out overSa(c8, @intFromFloat(@round(c[3] * alpha * simd.f(255))), old, red);
                     } else overSa(.{ simd.u(fill8[0]), simd.u(fill8[1]), simd.u(fill8[2]) }, @intFromFloat(@round(alpha * simd.f(fill[3] * 255))), old, red);
-                    row[x..][0..W].* = @select(u32, spanMask(x, part[0], part[2]), out, old);
+                    row[x..][0..W].* = @select(u32, in_part[j] != simd.u(0), out, old);
                 }
             }
         }
@@ -1768,6 +1795,49 @@ test "blend: premultiplied over, and a shaded rect matches the opaque fill" {
     q.fill = Color.rgb(9, 99, 199).bitsOf();
     shade(.solid, t, &q, Image.white, 1);
     for (0..4) |y| for (0..8) |x| try testing.expectEqual(Color.rgb(9, 99, 199), fb.at(@intCast(x), @intCast(y)));
+}
+
+/// `Framebuffer.blend` as it was before its head and tail were split off: every vector of the row
+/// masked to the box.
+fn blendObvious(fb: *Framebuffer, box: [4]u32, c: Color) void {
+    const b = clampBox(box, fb.all());
+    if (b[0] == b[2]) return;
+    const a: u32 = c.a;
+    const source = fb.pack(.rgba(c.r, c.g, c.b, 255));
+    const rb = simd.u((source & 0x00ff00ff) * a);
+    const ga = simd.u(((source >> 8) & 0x00ff00ff) * a);
+    const inv = simd.u((255 - a) * 0x00010001);
+    for (b[1]..b[3]) |y| {
+        const row = fb.pixels[y * fb.stride ..][0..fb.stride];
+        var x = std.mem.alignBackward(u32, b[0], W);
+        while (x < b[2]) : (x += W) {
+            const old: U = row[x..][0..W].*;
+            const over = Framebuffer.blendOver(old, rb, ga, inv);
+            row[x..][0..W].* = @select(u32, spanMask(x, b[0], b[2]), over, old);
+        }
+    }
+}
+
+test "blend: the split head, body and tail give the masked loop's pixels for every span" {
+    const w = 3 * W + 3;
+    var fast: Frame(w, 2) = .{};
+    var slow: Frame(w, 2) = .{};
+    for ([_]Format{ .rgba8, .bgra8 }) |format| {
+        for (0..w + 1) |x0| for (x0..w + 2) |x1| {
+            var a = fast.fb(format);
+            var b = slow.fb(format);
+            for (a.pixels, b.pixels, 0..) |*p, *o, i| {
+                p.* = @truncate(i *% 0x9e3779b9);
+                o.* = p.*;
+            }
+            const alpha: u8 = @intCast(((x0 + x1) * 29) % 256);
+            const c: Color = .rgba(@intCast((x0 * 7) % 256), @intCast((x1 * 13) % 256), 77, alpha);
+            const box = [4]u32{ @intCast(x0), 1, @intCast(x1), 2 };
+            a.blend(box, c);
+            blendObvious(&b, box, c);
+            try testing.expectEqualSlices(u32, b.pixels, a.pixels);
+        };
+    }
 }
 
 test "solid fills and corner bands agree with the shader through a partial scissor" {
