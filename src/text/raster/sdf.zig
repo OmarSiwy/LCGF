@@ -52,6 +52,7 @@ pub fn fill(o: *const Outline, scale: f32, dx: f32, spread: u32, b: Box, segs: *
     distances(segs, padded, b.w, b.h, out[0..n], 127 / @as(f32, @floatFromInt(spread)));
 }
 
+// tidy: hot
 /// SIMD over the segments. For every pixel of the `w` x `h` image `img` (row-major), which
 /// holds its coverage on entry: the signed distance from its centre to the nearest of the
 /// first `n` segments, as `128 + distance * levels`, clamped. Asserts that `n` is a whole
@@ -71,6 +72,8 @@ pub fn distances(segs: *const raster.Segments, n: usize, w: u32, h: u32, img: []
         var px: f32 = 0.5;
         while (col < w) : ({
             col += 1;
+            // A pixel centre stepped by 1, exact below 2^24.
+            // tidy: allow(float-reduction-single-chain) a counter, not a sum
             px += 1;
         }) {
             var best = simd.f(std.math.inf(f32));
@@ -83,6 +86,10 @@ pub fn distances(segs: *const raster.Segments, n: usize, w: u32, h: u32, img: []
                 const qx = simd.f(px) - ax;
                 const qy = simd.f(py) - ay;
                 const len2 = @max(ex * ex + ey * ey, simd.f(1e-12));
+                // The exact quotient: a reciprocal rounds t differently, so no distance byte is
+                // guaranteed to stay, and hoisting it out of the pixel loop needs per-segment
+                // columns `Segments` does not have.
+                // tidy: allow(division-in-hot-loop) exact quotient, see above
                 const t = std.math.clamp((qx * ex + qy * ey) / len2, simd.f(0), simd.f(1));
                 const rx = qx - ex * t;
                 const ry = qy - ey * t;

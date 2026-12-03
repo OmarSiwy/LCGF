@@ -100,6 +100,7 @@ pub fn box(o: *const Outline, scale: f32, dx: f32) Box {
     return .{ .left = @intFromFloat(x0), .top = @intFromFloat(y1), .w = @intFromFloat(x1 - x0), .h = @intFromFloat(y1 - y0) };
 }
 
+// tidy: hot
 /// Accumulates the signed area of every contour of `o` (scaled by `scale`, shifted right by `dx`
 /// pixels) into `acc`, which it zeroes first. `b` is `box(o, scale, dx)`; `acc` holds
 /// `accLen(b)` floats.
@@ -152,6 +153,7 @@ pub fn segments(o: *const Outline, scale: f32, dx: f32, b: Box, out: *Segments) 
     if (out.len > out.x0.len) return error.NoSpace;
 }
 
+// tidy: hot
 /// SIMD. Coverage bytes of the image: the running sum of `acc`, |sum| clamped to 1, times 255,
 /// rounded. Writes `padded(n)` bytes for an `n`-pixel image. Asserts that `acc` and `out` each
 /// hold at least `padded(n)` (`accLen` and `imageLen` size them).
@@ -206,6 +208,7 @@ const Grid = struct {
         return .{ o.x[i] * g.scale + g.ox, g.oy - o.y[i] * g.scale };
     }
 
+    // tidy: hot
     /// Points `first..last` of `o` as one closed contour. Two off-curve points in a row imply an
     /// on-curve point midway; a contour may start off-curve (TrueType).
     fn contour(g: Grid, o: *const Outline, first: usize, last: usize) void {
@@ -226,11 +229,15 @@ const Grid = struct {
         const to = last - @intFromBool(skip_last);
         for (from..to) |i| {
             const p = g.at(o, i);
+            // Per outline point, never per pixel: the branches pick the edge kind, and a line
+            // and a flattened curve are different work, not a select.
             if (o.on[i]) {
+                // Per point, never per pixel: a line or a curve ends here.
                 if (ctrl) |c| g.quad(cur, c, p) else g.line(cur, p);
                 cur = p;
                 ctrl = null;
             } else {
+                // Per point, never per pixel: two off-curve points in a row imply a curve.
                 if (ctrl) |c| {
                     const m = mid(c, p);
                     g.quad(cur, c, m);
@@ -246,6 +253,7 @@ const Grid = struct {
         return .{ (a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5 };
     }
 
+    // tidy: hot
     /// A quadratic Bézier flattened into lines. With dev = p0 - 2 p1 + p2, a chord of n equal
     /// steps in t is at most |dev| / (4 n^2) from the curve, so n = sqrt(8 |dev|) keeps every
     /// line within 1/32 px of it. (font-rs's n = (3 |dev|^2)^(1/4) allowed about 1/8 px, which
@@ -268,6 +276,7 @@ const Grid = struct {
         }
     }
 
+    // tidy: hot
     /// Adds the signed area of the edge `p0`-`p1` to every row it crosses.
     fn line(g: Grid, p0: P, p1: P) void {
         if (g.segs) |s| {
@@ -304,6 +313,7 @@ const Grid = struct {
         }
     }
 
+    // tidy: hot
     /// One row of an edge that runs from x `lo` to `hi` and covers `d` of the row's height
     /// (signed by direction). Cell c gets the change in the fraction of the edge's area that
     /// lies left of c's right side: cov(c) - cov(c - 1), where cov(c) is the mean over the edge
@@ -322,6 +332,8 @@ const Grid = struct {
             const cf: f32 = @floatFromInt(c);
             const ramp = (half2(cf + 1 - lo) - half2(cf + 1 - hi) - half2(cf - lo) + half2(cf - hi)) * inv;
             const step = std.math.clamp(cf + 1 - m, 0, 1);
+            // A select, both sides computed; `thin` is the same for the whole row, so always
+            // the same side.
             const cov = if (thin) step else ramp;
             row[c] += d * (cov - prev);
             prev = cov;

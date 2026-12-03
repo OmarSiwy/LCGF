@@ -52,6 +52,7 @@ pub const Gamma = struct {
         return (@as(u32, lum) * (buckets - 1) + 127) / 255;
     }
 
+    // tidy: hot
     /// `out[i] = corrected(cov[i])` for text of luminance `lum`. A table lookup per
     /// pixel: no branch, and `out` may be `cov`.
     pub fn apply(g: *const Gamma, lum: u8, cov: []const u8, out: []u8) void {

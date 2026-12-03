@@ -106,6 +106,7 @@ pub const Words = struct {
     scan: usize = 0,
     state: State = undefined,
 
+    // tidy: hot
     pub fn next(it: *Words) ?usize {
         const t = it.text;
         if (it.pos >= t.len) return null;
@@ -130,6 +131,8 @@ pub const Words = struct {
         while (scan < t.len) {
             const at = scan;
             var cur: Word = undefined;
+            // Predictable: false only for the first code point of a call and for Extend,
+            // Format and ZWJ.
             if (have and look.start == at) {
                 cur = look.word;
                 scan = look.end;
@@ -140,12 +143,14 @@ pub const Words = struct {
                 const d = utf8.decode(t, at);
                 scan += d.len;
                 cur = property.word(d.cp);
+                // Rare: once per call.
                 if (!have) {
                     look = keptFrom(t, scan);
                     have = true;
                 }
             }
             std.debug.assert(look.start >= scan);
+            // The loop's exit: taken once per call, never more.
             if (state.boundary(cur, look.word.wb)) {
                 it.pos = at;
                 return at;
@@ -184,6 +189,7 @@ pub const Words = struct {
         while (it.scan < t.len) {
             const d = utf8.decode(t, it.scan);
             const at = it.scan;
+            // tidy: allow(member-accumulator) the reference version, kept as first written
             it.scan += d.len;
             if (it.state.boundary(property.word(d.cp), nextKept(t, it.scan))) {
                 std.debug.assert(at > it.pos); // segments are never empty

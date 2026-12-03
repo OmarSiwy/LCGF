@@ -82,6 +82,7 @@ pub const Shaper = struct {
         return (layout.classOf(s.classes, g) catch 0) == 3;
     }
 
+    // tidy: hot
     /// Shapes `text` into `run` (replacing what it held). Fails with `error.NoSpace`, `run.len`
     /// then unspecified, when the run's columns are too short for the text's code points. A
     /// damaged ligature or mark lookup is applied up to the point where its data fails to read,
@@ -99,6 +100,7 @@ pub const Shaper = struct {
         if (features.mark) for (s.marks.slice()) |index| s.attach(index, run) catch {};
     }
 
+    // tidy: hot
     /// Pair kerning: each glyph's advance changes by the kerning with the next glyph that is
     /// not a mark (kern lookups skip marks, so a mark between two letters keeps their pair).
     fn kern(s: *const Shaper, run: *Run) void {
@@ -110,6 +112,7 @@ pub const Shaper = struct {
         while (k < n) {
             var next = k + 1;
             while (next < n and s.isMark(run.glyph[next])) next += 1;
+            // The loop's exit: taken once per run, never more.
             if (next == n) break;
             run.advance[k] += s.face.kerning(run.glyph[k], run.glyph[next]);
             k = next;
@@ -128,6 +131,7 @@ pub const Shaper = struct {
         }
     }
 
+    // tidy: hot
     /// Applies GPOS lookup `index` if it attaches marks: mark-to-base (type 4) puts a mark's
     /// anchor on the anchor of the closest glyph before it that is not a mark; mark-to-mark
     /// (type 6) on the anchor of the mark right before it. Offsets are relative to the mark's
@@ -139,29 +143,36 @@ pub const Shaper = struct {
         const count = try layout.read(u16, lk, 4);
         var i: u32 = 1;
         while (i < run.len) : (i += 1) {
+            // Predictable: most glyphs are not marks.
             if (!s.isMark(run.glyph[i])) continue;
             for (0..count) |t| {
                 const st = try layout.subtable(lk, t, 9);
+                // Predictable: a property of the subtable, always the same for every glyph.
                 if ((st.kind != 4 and st.kind != 6) or try layout.read(u16, st.data, 0) != 1) continue;
                 const mark_index = (try layout.coverageIndex(try layout.at16(st.data, 2), run.glyph[i])) orelse continue;
                 // The glyph the mark attaches to.
                 var base = i - 1;
+                // Predictable: a property of the subtable, as above.
                 if (st.kind == 4) {
                     while (base > 0 and s.isMark(run.glyph[base])) base -= 1;
+                    // Rare: a run that starts with marks.
                     if (s.isMark(run.glyph[base])) continue;
-                } else if (!s.isMark(run.glyph[base])) continue;
+                } else if (!s.isMark(run.glyph[base])) continue; // rare: reached for marks only
                 std.debug.assert(base < i);
                 const base_index = (try layout.coverageIndex(try layout.at16(st.data, 4), run.glyph[base])) orelse continue;
                 const classes = try layout.read(u16, st.data, 6);
                 const marks = try layout.at16(st.data, 8);
                 const bases = try layout.at16(st.data, 10);
+                // Never taken in a valid font: the indices are inside the font's arrays.
                 if (mark_index >= try layout.read(u16, marks, 0) or base_index >= try layout.read(u16, bases, 0)) continue;
                 const rec = 2 + @as(usize, mark_index) * 4;
                 const class = try layout.read(u16, marks, rec);
+                // Never taken in a valid font, as above.
                 if (class >= classes) continue;
                 const mark_anchor = try anchor(try layout.at16(marks, rec + 2));
                 const off = try layout.read(u16, bases, 2 + (@as(usize, base_index) * classes + class) * 2);
-                if (off == 0 or off > bases.len) continue; // no anchor for this class
+                // Rare: a base with no anchor for this class.
+                if (off == 0 or off > bases.len) continue;
                 const base_anchor = try anchor(bases[off..]);
                 var between: i32 = 0;
                 for (run.advance[base..i]) |a| between += a;
@@ -172,6 +183,7 @@ pub const Shaper = struct {
         }
     }
 
+    // tidy: hot
     /// Applies GSUB lookup `index` (ligature substitution, type 4) along the run: at each glyph
     /// the first ligature of its set whose components follow it replaces them all. The ligature
     /// keeps the cluster of its first component. Other lookup types are skipped.
@@ -183,18 +195,23 @@ pub const Shaper = struct {
         while (i < run.len) : (i += 1) {
             subtables: for (0..count) |t| {
                 const st = try layout.subtable(lk, t, 7);
+                // Predictable: a property of the subtable, always the same for every glyph.
                 if (st.kind != 4 or try layout.read(u16, st.data, 0) != 1) continue;
                 const cov = try layout.at16(st.data, 2);
                 const set_index = (try layout.coverageIndex(cov, run.glyph[i])) orelse continue;
+                // Never taken in a valid font: the coverage index is inside the set array.
                 if (set_index >= try layout.read(u16, st.data, 4)) continue;
                 const set = try layout.at16(st.data, 6 + @as(usize, set_index) * 2);
                 for (0..try layout.read(u16, set, 0)) |l| {
                     const lig = try layout.at16(set, 2 + l * 2);
                     const comps = try layout.read(u16, lig, 2);
+                    // Rare: an empty ligature, or one longer than the rest of the run.
                     if (comps == 0 or i + comps > run.len) continue;
                     const matched = for (1..comps) |c| {
+                        // Rare: reached only at a glyph that starts a ligature (f, in Latin).
                         if (run.glyph[i + c] != try layout.read(u16, lig, 4 + (c - 1) * 2)) break false;
                     } else true;
+                    // Rare, as above.
                     if (!matched) continue;
                     run.glyph[i] = try layout.read(u16, lig, 0);
                     remove(run, i + 1, comps - 1);
@@ -213,6 +230,7 @@ pub fn shape(face: *const Face, text: []const u8, run: *Run) error{NoSpace}!void
     return s.shape(text, run, .{});
 }
 
+// tidy: hot
 /// Code points to nominal glyphs, with clusters.
 fn map(face: *const Face, text: []const u8, run: *Run) error{NoSpace}!void {
     run.len = 0;
@@ -237,6 +255,7 @@ fn remove(run: *Run, at: u32, n: u32) void {
     run.len = len - n;
 }
 
+// tidy: hot
 /// Nominal advances from hmtx, offsets zero.
 fn advances(face: *const Face, run: *Run) void {
     for (run.glyph[0..run.len], run.advance[0..run.len], run.x_offset[0..run.len], run.y_offset[0..run.len]) |g, *a, *x, *y| {
@@ -259,6 +278,7 @@ pub fn width(run: *const Run) i32 {
     return w;
 }
 
+// tidy: hot
 /// The measure step of the protocol for `face`: shapes every run of `tx` whose `font` column
 /// is `font` and writes its single-line extent, `w` the shaped width and `h` the face's line
 /// height (ascender - descender + line gap), in pixels. Other runs are left as they are.
@@ -270,11 +290,14 @@ pub fn measure(shaper: *const Shaper, font: u16, tx: *Texts, strings: *const Str
     const line: f32 = @floatFromInt(@as(i32, face.ascender) - face.descender + face.line_gap);
     const em: f32 = @floatFromInt(face.units_per_em);
     for (0..tx.len) |k| {
-        // Shaping is per run and reads its bytes: not a row pass, so it may skip rows.
+        // Shaping is per run and reads its bytes: not a row pass, so it may skip rows. The skip
+        // is predictable when one font dominates, and small next to the shaping it saves.
         if (c.font[k] != font) continue;
         const text = strings.get(.{ .start = c.start[k], .bytes = c.bytes[k] });
         // A run past the scratch is measured over the glyphs that fit, by their nominal advances.
         shaper.shape(text, run, .{}) catch advances(face, run);
+        // Per run, next to shaping the whole run; a reciprocal would change the extents' bits.
+        // tidy: allow(division-in-hot-loop) one per run, exact as before
         const scale = c.px[k] / em;
         c.w[k] = @as(f32, @floatFromInt(width(run))) * scale;
         c.h[k] = line * scale;

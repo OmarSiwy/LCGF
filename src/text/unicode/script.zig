@@ -25,6 +25,7 @@ pub const Scripts = struct {
 
     const Open = struct { want: u21, script: ?Script };
 
+    // tidy: hot
     /// The next run; it starts where the previous one ended (0 first). A text of only Common
     /// characters is one Common run.
     pub fn next(it: *Scripts) ?Run {
@@ -42,29 +43,39 @@ pub const Scripts = struct {
             // Every paired bracket is Common, Tibetan or Ogham (tested below): other code
             // points skip the binary search of the bracket list.
             const none: property.Bracket = .{ .pair = d.cp, .kind = .none };
+            // Predictable within a word: the script changes at its edges, not inside it.
             const b = if (mayBracket(s)) property.bracket(d.cp) else none;
+            // Predictable within a word, as above.
             var eff: ?Script = if (s == .Common or s == .Inherited) null else s;
             var match: ?usize = null;
+            // Rare: closing brackets only.
             if (b.kind == .close) {
                 const want = canonical(d.cp);
                 var k = depth;
                 while (k > 0) {
                     k -= 1;
+                    // Rare: the search runs for closing brackets only.
                     if (it.open[k].want == want) {
                         match = k;
+                        // Rare, as above.
                         if (it.open[k].script) |os| eff = os;
                         break;
                     }
                 }
             }
+            // The loop's exit: taken once per call, never more.
             if (eff != null and cur != null and eff.? != cur.?) break;
+            // Rare: once per call, at the run's first character with a real script.
             if (cur == null and eff != null) {
                 cur = eff;
                 for (it.open[0..depth]) |*o| {
+                    // Rare: inside the once-per-call branch above.
                     if (o.script == null) o.script = cur;
                 }
             }
+            // Rare: closing brackets only.
             if (match) |k| depth = k;
+            // Rare: opening brackets only.
             if (b.kind == .open and depth < it.open.len) {
                 it.open[depth] = .{ .want = canonical(b.pair), .script = cur };
                 depth += 1;

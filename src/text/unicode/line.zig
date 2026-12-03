@@ -173,6 +173,7 @@ pub const LineBreaks = struct {
 
     pub const Opportunity = struct { pos: usize, mandatory: bool };
 
+    // tidy: hot
     pub fn next(it: *LineBreaks) ?Opportunity {
         const t = it.text;
         if (it.scan > t.len or t.len == 0) return null;
@@ -194,11 +195,13 @@ pub const LineBreaks = struct {
         while (scan < t.len) {
             const at = scan;
             var cur: Item = undefined;
+            // Predictable: false only for the first code point of a call and for CM or ZWJ.
             if (have and look[0].start == at) {
                 // The code point is the first kept one ahead: shift the window by one.
                 cur = look[0].item.?;
                 scan = look[0].end;
                 look[0] = look[1];
+                // Predictable: null only at the end of text.
                 look[1] = if (look[0].item != null) keptFrom(t, look[0].end) else look[0];
             } else {
                 // The first code point of this call, or a CM or ZWJ before the window (which
@@ -206,14 +209,17 @@ pub const LineBreaks = struct {
                 const d = utf8.decode(t, at);
                 scan += d.len;
                 cur = .of(d.cp);
+                // Rare: once per call.
                 if (!have) {
                     look[0] = keptFrom(t, scan);
+                    // Predictable: null only at the end of text.
                     look[1] = if (look[0].item != null) keptFrom(t, look[0].end) else look[0];
                     have = true;
                 }
             }
             std.debug.assert(look[0].start >= scan);
             const b = state.boundary(cur, look[0].item, look[1].item);
+            // The loop's exit: taken once per call, never more.
             if (b != .none) {
                 it.scan = scan;
                 return .{ .pos = at, .mandatory = b == .mandatory };
@@ -252,6 +258,7 @@ pub const LineBreaks = struct {
         while (it.scan < t.len) {
             const d = utf8.decode(t, it.scan);
             const at = it.scan;
+            // tidy: allow(member-accumulator) the reference version, kept as first written
             it.scan += d.len;
             var after = it.scan;
             const n1 = kept(t, &after);

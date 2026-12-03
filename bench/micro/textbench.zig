@@ -11,7 +11,8 @@
 //! - `sdf`: `sdf.fill` (spread 4) of the same glyphs at 24 px, ns per pixel.
 //!
 //! Every input passes through `hide` and every result through `keep`, so the optimizer can
-//! neither fold the work nor drop it. Timings compare on one machine only; pin it, e.g.
+//! neither fold the work nor drop it. The image workloads print a digest of their output
+//! (taken outside the timed runs), so a change that moves a pixel shows. Timings compare on one machine only; pin it, e.g.
 //!
 //!     zig build text-bench -Dcpu=x86_64_v3 -- [--runs N]
 const std = @import("std");
@@ -124,7 +125,7 @@ fn outlineOf(g: *Glyph) opentype.Outline {
     return .{ .x = &g.x, .y = &g.y, .on = &g.on, .ends = &g.ends, .points = g.points, .contours = g.contours };
 }
 
-fn rasterAll(em: f32, px: f32) usize {
+fn rasterAll(em: f32, px: f32, digest: ?*std.hash.Wyhash) usize {
     var pixels: usize = 0;
     const scale = hide(f32, px / em);
     for (glyph_set[0..glyph_count]) |*g| {
@@ -134,12 +135,13 @@ fn rasterAll(em: f32, px: f32) usize {
         const n = @as(usize, b.w) * b.h;
         raster.coverage(&acc, &img, n);
         keep(&img);
+        if (digest) |h| h.update(img[0..n]);
         pixels += n;
     }
     return pixels;
 }
 
-fn sdfAll(em: f32, px: f32) usize {
+fn sdfAll(em: f32, px: f32, digest: ?*std.hash.Wyhash) usize {
     var pixels: usize = 0;
     const scale = hide(f32, px / em);
     var segs: raster.Segments = .{ .x0 = &seg_x0, .y0 = &seg_y0, .x1 = &seg_x1, .y1 = &seg_y1 };
@@ -148,6 +150,7 @@ fn sdfAll(em: f32, px: f32) usize {
         const b = sdf.box(&o, scale, 0, 4);
         sdf.fill(&o, scale, 0, 4, b, &segs, &acc, &img) catch unreachable;
         keep(&img);
+        if (digest) |h| h.update(img[0 .. @as(usize, b.w) * b.h]);
         pixels += @as(usize, b.w) * b.h;
     }
     return pixels;
@@ -202,20 +205,26 @@ pub fn main(init: std.process.Init) !void {
         var pixels: usize = 0;
         for (0..runs) |_| {
             const t0 = now();
-            pixels = rasterAll(em, wl[1]);
+            pixels = rasterAll(em, wl[1], null);
             best = @min(best, now() - t0);
         }
         try report(o, wl[0], best, pixels, "pixel");
+        var h: std.hash.Wyhash = .init(0);
+        _ = rasterAll(em, wl[1], &h);
+        try o.print("         image digest {x:0>16}\n", .{h.final()});
     }
     {
         var best: u64 = std.math.maxInt(u64);
         var pixels: usize = 0;
         for (0..@max(runs / 8, 1)) |_| {
             const t0 = now();
-            pixels = sdfAll(em, 24);
+            pixels = sdfAll(em, 24, null);
             best = @min(best, now() - t0);
         }
         try report(o, "sdf24", best, pixels, "pixel");
+        var h: std.hash.Wyhash = .init(0);
+        _ = sdfAll(em, 24, &h);
+        try o.print("         image digest {x:0>16}\n", .{h.final()});
     }
     try o.flush();
 }

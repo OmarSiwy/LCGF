@@ -76,6 +76,7 @@ pub const Atlas = struct {
     /// Room for a `w` x `h` rectangle, or null when the atlas has none. Reserves it: the
     /// skyline rises over it. Glyphs sampled with bilinear filtering need a gap of a pixel
     /// between them; pack `w + 1` x `h + 1` and use the top-left `w` x `h`.
+    /// Asserts that `w` and `h` are not zero.
     pub fn pack(a: *Atlas, w: u32, h: u32) ?Rect {
         std.debug.assert(w > 0);
         std.debug.assert(h > 0);
@@ -259,6 +260,7 @@ pub const Cache = struct {
         return @intCast(c.rows.key.len - simd.lanes);
     }
 
+    // tidy: hot
     /// Row of the image with key `k`, or `none`. SIMD.
     pub fn find(c: *const Cache, k: u32) u32 {
         return simd.find(c.rows.key, c.len, k);
@@ -278,6 +280,7 @@ pub const Cache = struct {
         return i;
     }
 
+    // tidy: hot
     /// Drops every image last drawn before frame `keep_from`. Their space comes back on the
     /// next `repack`. Write-always compaction: no branch per row.
     pub fn evict(c: *Cache, keep_from: u32) void {

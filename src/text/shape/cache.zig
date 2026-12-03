@@ -57,6 +57,7 @@ pub const Cache = struct {
         @memset(c.keys, 0);
     }
 
+    // tidy: hot
     /// The key of a run: Wyhash of its bytes, seeded with the font and the features. Two
     /// different runs share a key with probability about 2^-63; the cache accepts that
     /// instead of storing the bytes (as the extents cache does).
@@ -79,6 +80,7 @@ pub const Cache = struct {
         return keyContext(text, .{ .identity = identity, .configuration = flags });
     }
 
+    // tidy: hot
     /// The cached run of key `k`, as a view of its slot (valid until the slot is replaced), or
     /// null.
     pub fn get(c: *const Cache, k: u64) ?shaping.Run {
@@ -87,6 +89,7 @@ pub const Cache = struct {
         return c.slot(s, c.lens[s]);
     }
 
+    // tidy: hot
     /// Records `run` under key `k`, replacing what the slot held. Returns false, storing
     /// nothing, when the run is longer than a slot.
     pub fn put(c: *Cache, k: u64, run: *const shaping.Run) bool {
@@ -103,6 +106,7 @@ pub const Cache = struct {
         return true;
     }
 
+    // tidy: hot
     /// The common case in one call: the shaped run of `text` in `font` with `features`, from
     /// the cache, else shaped into `scratch` and stored. The result is a view of the slot or
     /// of `scratch`.

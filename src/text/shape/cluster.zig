@@ -77,6 +77,7 @@ fn graphemes(text: []const u8) i32 {
     return n;
 }
 
+// tidy: hot
 /// The x of a caret at byte `offset`: that of the last stop at or before it, so an offset
 /// inside a grapheme snaps back to the grapheme's start. Stops are sorted, so that is the
 /// stop before the first one past `offset`: a count, no branch.
@@ -87,6 +88,7 @@ pub fn caretX(c: *const Carets, offset: u32) i32 {
     return c.x[@max(before, 1) - 1];
 }
 
+// tidy: hot
 /// The byte offset of the stop nearest to `x` (font units from the run's start); the earlier
 /// one on a tie. A click left of the run gives 0, right of it the end. One pass: the minimum
 /// of distance and row packed into one integer, so the compare is a `min`, not a jump.
