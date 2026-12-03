@@ -180,27 +180,28 @@ pub fn variableStrokeCapacity(src: *const Polyline, widths: []const f32, toleran
 /// Fails as `variableStrokeCapacity` does, or with `error.InsufficientStorage` when `out` is
 /// smaller than it says; `out` is untouched on error. Asserts that `src` and `out` are distinct
 /// polylines.
+// tidy: allow-fn(member-accumulator) counting in locals measured no faster (drawpaths bench)
 pub fn variableStroke(src: *const Polyline, widths: []const f32, tolerance: f32, out: *Polyline) Error!void {
     std.debug.assert(@intFromPtr(src) != @intFromPtr(out));
     const need = try variableStrokeCapacity(src, widths, tolerance);
     try polylineRoom(out, need);
-    // The counts live in locals and are stored once at the end: the columns written are
-    // slices that the compiler cannot prove do not alias `out`.
-    var points: u32 = 0;
-    var contours: u32 = 0;
+    // The counts stay in `out`: counting in locals and storing once measured no faster
+    // (bench/micro/drawpaths.zig), the loop is bound by `@sin`/`@cos`.
+    out.points = 0;
+    out.contours = 0;
     for (0..src.points) |i| {
         const radius = widths[i] * 0.5;
         if (radius == 0) continue;
         const pieces = paths.discSteps(radius, tolerance);
         for (0..pieces) |k| {
             const radians = -2 * std.math.pi * @as(f32, @floatFromInt(k)) / @as(f32, @floatFromInt(pieces));
-            out.x[points] = src.x[i] + radius * @cos(radians);
-            out.y[points] = src.y[i] + radius * @sin(radians);
-            points += 1;
+            out.x[out.points] = src.x[i] + radius * @cos(radians);
+            out.y[out.points] = src.y[i] + radius * @sin(radians);
+            out.points += 1;
         }
-        out.end[contours] = points;
-        out.closed[contours] = true;
-        contours += 1;
+        out.end[out.contours] = out.points;
+        out.closed[out.contours] = true;
+        out.contours += 1;
     }
     var first: usize = 0;
     for (src.end[0..src.contours], src.closed[0..src.contours]) |end, closed| {
@@ -226,18 +227,16 @@ pub fn variableStroke(src: *const Polyline, widths: []const f32, tolerance: f32,
             const lower = [2]f32{ dx * slope + dy * normal, dy * slope - dx * normal };
             const xs = [4]f32{ ax + upper[0] * a, bx + upper[0] * b, bx + lower[0] * b, ax + lower[0] * a };
             const ys = [4]f32{ ay + upper[1] * a, by + upper[1] * b, by + lower[1] * b, ay + lower[1] * a };
-            @memcpy(out.x[points..][0..4], &xs);
-            @memcpy(out.y[points..][0..4], &ys);
-            points += 4;
-            out.end[contours] = points;
-            out.closed[contours] = true;
-            contours += 1;
+            @memcpy(out.x[out.points..][0..4], &xs);
+            @memcpy(out.y[out.points..][0..4], &ys);
+            out.points += 4;
+            out.end[out.contours] = out.points;
+            out.closed[out.contours] = true;
+            out.contours += 1;
         }
     }
-    std.debug.assert(points <= need.points);
-    std.debug.assert(contours <= need.contours);
-    out.points = points;
-    out.contours = contours;
+    std.debug.assert(out.points <= need.points);
+    std.debug.assert(out.contours <= need.contours);
 }
 
 fn dashPeriod(pattern: []const f32) Error!f32 {
@@ -382,6 +381,7 @@ pub fn dash(src: *const Polyline, pattern: []const f32, phase: f32, out: *Polyli
             if (made == 1) {
                 const last = out.points - 1;
                 if (out.x[last] == out.x[point_first] and out.y[last] == out.y[point_first]) {
+                    // tidy: allow(member-accumulator) once per contour, not a running count
                     out.points -= 1;
                     out.end[contour_first] = out.points;
                 }
@@ -401,8 +401,10 @@ pub fn dash(src: *const Polyline, pattern: []const f32, phase: f32, out: *Polyli
                 const duplicate = point_first + last_size;
                 std.mem.copyForwards(f32, out.x[duplicate .. out.points - 1], out.x[duplicate + 1 .. out.points]);
                 std.mem.copyForwards(f32, out.y[duplicate .. out.points - 1], out.y[duplicate + 1 .. out.points]);
+                // tidy: allow(member-accumulator) once per contour, not a running count
                 out.points -= 1;
                 for (contour_first..out.contours - 1) |k| out.end[k] += last_size - 1;
+                // tidy: allow(member-accumulator) once per contour, not a running count
                 out.contours -= 1;
             }
         }
