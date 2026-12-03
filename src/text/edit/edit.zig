@@ -310,83 +310,112 @@ pub const Editor = struct {
         }
     }
 
+    /// One key press, by group: deletion, Enter, the clipboard and history commands, moves.
     fn key(ed: *Editor, e: Input.Event, laid_out: ?moves.View, cx: Context, r: *Result) void {
         const ks = &ed.keys;
-        const single = ed.mode.single_line or ed.mode.password;
-        // One line has no lines to move between, and a password's layout is of its bullets.
-        const view = if (single) null else laid_out;
-        const t = ed.text();
-        const at = ed.caret;
-        const shift = e.mods.shift;
-        // Shift selects (it does not change what a key does); compare the rest exactly.
+        const c = e.code;
+        if (c != ks.up and c != ks.down) ed.goal = std.math.nan(f32);
+        if (c == ks.backspace or c == ks.delete) return ed.deleteKey(e, r);
+        if (c == ks.enter or c == ks.keypad_enter) return ed.enterKey(e, r);
+        ed.run = .none;
+        if (ed.commandKey(e, cx, r)) return;
+        ed.moveKey(e, laid_out, cx);
+    }
+
+    /// Whether `e` holds the word modifier (`keys.word`). Shift selects (it does not
+    /// change what a key does); the rest compare exactly.
+    fn wordKey(ed: *const Editor, e: Input.Event) bool {
         var m = e.mods;
         m.shift = false;
-        const mods: u8 = @bitCast(m);
-        const word = mods == @as(u8, @bitCast(ks.word));
-        const c = e.code;
+        return @as(u8, @bitCast(m)) == @as(u8, @bitCast(ed.keys.word));
+    }
+
+    /// Backspace or Delete: the selection, else the grapheme (with the word modifier, the word)
+    /// before or after the caret. Consecutive deletions merge into one undo step.
+    fn deleteKey(ed: *Editor, e: Input.Event, r: *Result) void {
+        std.debug.assert(e.code == ed.keys.backspace or e.code == ed.keys.delete);
+        if (ed.mode.read_only) return;
         const sel = ed.selection();
-        const some = sel[0] < sel[1];
-        const vertical = c == ks.up or c == ks.down;
-        if (!vertical) ed.goal = std.math.nan(f32);
-        if (c == ks.backspace) {
-            if (ed.mode.read_only) return;
-            if (some) return ed.remove(sel[0], sel[1], false, r);
+        if (sel[0] < sel[1]) return ed.remove(sel[0], sel[1], false, r);
+        const t = ed.text();
+        const at = ed.caret;
+        const word = ed.wordKey(e);
+        if (e.code == ed.keys.backspace) {
             const from = if (word) ed.wordBefore(t, at) else moves.prevGrapheme(t, at);
             return ed.remove(from, at, ed.run == .deleting, r);
         }
-        if (c == ks.delete) {
-            if (ed.mode.read_only) return;
-            if (some) return ed.remove(sel[0], sel[1], false, r);
-            const to = if (word) ed.wordAfter(t, at) else moves.nextGrapheme(t, at);
-            return ed.remove(at, to, ed.run == .deleting, r);
-        }
-        if (c == ks.enter or c == ks.keypad_enter) {
-            if (ed.mode.read_only) return;
-            // Many lines: Enter is a newline and Ctrl+Enter (Cmd+Enter) submits.
-            if (!single and !e.mods.ctrl and !e.mods.cmd) return ed.insert("\n", r);
-            ed.run = .none;
-            r.submitted = true;
-            return;
-        }
+        const to = if (word) ed.wordAfter(t, at) else moves.nextGrapheme(t, at);
+        return ed.remove(at, to, ed.run == .deleting, r);
+    }
+
+    /// Enter: with many lines a newline, and Ctrl+Enter (Cmd+Enter) submits; one line submits.
+    fn enterKey(ed: *Editor, e: Input.Event, r: *Result) void {
+        if (ed.mode.read_only) return;
+        const single = ed.mode.single_line or ed.mode.password;
+        if (!single and !e.mods.ctrl and !e.mods.cmd) return ed.insert("\n", r);
         ed.run = .none;
-        const cmd = @as(u8, @bitCast(e.mods)) == @as(u8, @bitCast(ks.clipboard.mods));
+        r.submitted = true;
+    }
+
+    /// Undo, redo, select all, copy, cut and paste. Returns whether `e` was one of them.
+    fn commandKey(ed: *Editor, e: Input.Event, cx: Context, r: *Result) bool {
+        const ks = &ed.keys;
+        const c = e.code;
+        const mods: u8 = @bitCast(e.mods);
+        const cmd = mods == @as(u8, @bitCast(ks.clipboard.mods));
         var cmd_shift = ks.clipboard.mods;
         cmd_shift.shift = true;
-        const redo = (cmd and c == ks.redo) or (c == ks.undo and @as(u8, @bitCast(e.mods)) == @as(u8, @bitCast(cmd_shift)));
+        const redo = (cmd and c == ks.redo) or (c == ks.undo and mods == @as(u8, @bitCast(cmd_shift)));
         if ((cmd and c == ks.undo) or redo) {
-            if (ed.mode.read_only) return;
-            const s = (if (redo) ed.history.redo(&ed.b) else ed.history.undo(&ed.b)) orelse return;
+            if (ed.mode.read_only) return true;
+            const step = if (redo) ed.history.redo(&ed.b) else ed.history.undo(&ed.b);
+            const s = step orelse return true;
             ed.caret = s.caret;
             ed.anchor = s.anchor;
             r.changed = true;
-            return;
+            return true;
         }
-        if (cmd and c == ks.clipboard.select_all) {
+        if (!cmd) return false;
+        const sel = ed.selection();
+        std.debug.assert(sel[1] <= ed.b.len());
+        if (c == ks.clipboard.select_all) {
             ed.anchor = 0;
-            ed.caret = @intCast(t.len);
-            return;
-        }
-        if (cmd and (c == ks.clipboard.copy or c == ks.clipboard.cut)) {
-            if (ed.mode.read_only and c == ks.clipboard.cut) return;
-            const clip = cx.clipboard orelse return;
-            if (!some or ed.mode.password) return;
+            ed.caret = @intCast(ed.text().len);
+        } else if (c == ks.clipboard.copy or c == ks.clipboard.cut) {
+            if (ed.mode.read_only and c == ks.clipboard.cut) return true;
+            const clip = cx.clipboard orelse return true;
+            if (sel[0] >= sel[1] or ed.mode.password) return true;
             if (sel[1] - sel[0] > cx.copy_buf.len) {
                 r.copy_full = true;
-                return;
+                return true;
             }
             clip.copy(ed.b.copy(sel[0], sel[1], cx.copy_buf));
             if (c == ks.clipboard.cut) {
                 ed.remove(sel[0], sel[1], false, r);
                 ed.run = .none;
             }
-            return;
-        }
-        if (cmd and c == ks.clipboard.paste) {
-            if (ed.mode.read_only) return;
+        } else if (c == ks.clipboard.paste) {
+            if (ed.mode.read_only) return true;
             if (cx.clipboard) |clip| clip.requestPaste();
-            return;
-        }
-        // Left and Right without Shift collapse a selection to its edge.
+        } else return false;
+        return true;
+    }
+
+    /// Left, Right, Home, End, Up and Down; other keys do nothing. Left and Right without Shift
+    /// collapse a selection to its edge.
+    fn moveKey(ed: *Editor, e: Input.Event, laid_out: ?moves.View, cx: Context) void {
+        const ks = &ed.keys;
+        const c = e.code;
+        const single = ed.mode.single_line or ed.mode.password;
+        // One line has no lines to move between, and a password's layout is of its bullets.
+        const view = if (single) null else laid_out;
+        const t = ed.text();
+        const at = ed.caret;
+        const shift = e.mods.shift;
+        const word = ed.wordKey(e);
+        const sel = ed.selection();
+        std.debug.assert(sel[1] <= t.len);
+        const some = sel[0] < sel[1];
         const shown = if (ed.mode.password) null else cx.bidi;
         if (c == ks.left) {
             const v = if (shown) |b| moves.visual(t, at, -1, cx.direction, laid_out, b) else null;
@@ -398,7 +427,7 @@ pub const Editor = struct {
             ed.caret = if (word) 0 else if (view) |v| v.home(at) else moves.lineStart(t, at);
         } else if (c == ks.end) {
             ed.caret = if (word) @intCast(t.len) else if (view) |v| v.end(at) else moves.lineEnd(t, at);
-        } else if (vertical) {
+        } else if (c == ks.up or c == ks.down) {
             const down = c == ks.down;
             if (view) |v| {
                 if (std.math.isNan(ed.goal)) ed.goal = v.x(at);
