@@ -31,9 +31,11 @@ pub const Cache = struct {
     glyphs: shaping.Run,
 
     /// Carves a table of `slots` entries (a power of two) of up to `per_slot` glyphs each, all
-    /// empty. With a counting carver this sizes the buffer instead.
+    /// empty. With a counting carver this sizes the buffer instead. Asserts that `slots` is a
+    /// power of two and `per_slot` is positive.
     pub fn init(carver: *mem.Carver, slots: u32, per_slot: u32) Cache {
-        std.debug.assert(std.math.isPowerOfTwo(slots) and per_slot > 0);
+        std.debug.assert(std.math.isPowerOfTwo(slots));
+        std.debug.assert(per_slot > 0);
         const rows = @as(usize, slots) * per_slot;
         return .{
             .mask = slots - 1,

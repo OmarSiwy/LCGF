@@ -153,12 +153,14 @@ pub fn segments(o: *const Outline, scale: f32, dx: f32, b: Box, out: *Segments) 
 }
 
 /// SIMD. Coverage bytes of the image: the running sum of `acc`, |sum| clamped to 1, times 255,
-/// rounded. Writes `padded(n)` bytes for an `n`-pixel image; `acc` and `out` hold at least
-/// that many (`accLen` and `imageLen` size them). Each vector is prefix-summed in registers
-/// (log2(lanes) shift-and-add steps) and the running total is carried in from the last lane.
+/// rounded. Writes `padded(n)` bytes for an `n`-pixel image. Asserts that `acc` and `out` each
+/// hold at least `padded(n)` (`accLen` and `imageLen` size them).
 pub fn coverage(acc: []const f32, out: []u8, n: usize) void {
     const end = simd.padded(n);
-    std.debug.assert(acc.len >= end and out.len >= end);
+    std.debug.assert(acc.len >= end);
+    std.debug.assert(out.len >= end);
+    // Each vector is prefix-summed in registers (log2(lanes) shift-and-add steps) and the
+    // running total is carried in from the last lane.
     var carry: simd.F = @splat(0);
     var i: usize = 0;
     while (i < end) : (i += W) {

@@ -54,9 +54,11 @@ pub fn fill(o: *const Outline, scale: f32, dx: f32, spread: u32, b: Box, segs: *
 
 /// SIMD over the segments. For every pixel of the `w` x `h` image `img` (row-major), which
 /// holds its coverage on entry: the signed distance from its centre to the nearest of the
-/// first `n` segments (a whole number of vectors), as `128 + distance * levels`, clamped.
+/// first `n` segments, as `128 + distance * levels`, clamped. Asserts that `n` is a whole
+/// number of vectors and that `img` holds `w * h` bytes.
 pub fn distances(segs: *const raster.Segments, n: usize, w: u32, h: u32, img: []u8, levels: f32) void {
-    std.debug.assert(n % W == 0 and img.len >= @as(usize, w) * h);
+    std.debug.assert(n % W == 0);
+    std.debug.assert(img.len >= @as(usize, w) * h);
     // Pixel centres are counted in floats: converting the u32 counters would widen them to
     // u64, whose conversion to f32 branches on the sign bit (census).
     var row: u32 = 0;

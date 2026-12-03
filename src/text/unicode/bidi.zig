@@ -95,9 +95,14 @@ pub fn baseLevel(orig: []const Class, scratch: Scratch, d: Direction) u8 {
 /// Resolves the embedding level of every character of one paragraph (X1 to I2). Characters
 /// removed by X9 get the level of the character before them. `cps` gives the code points for
 /// bracket pairs (N0); pass an empty slice when only classes are known. L1 is `lineLevels`.
+/// Asserts that `levels` and every `scratch` column hold `orig.len` rows, and that `cps` is
+/// empty or `orig.len` long.
 pub fn resolve(orig: []const Class, cps: []const u21, para: u8, levels: []u8, scratch: Scratch) void {
     const n = orig.len;
-    std.debug.assert(levels.len >= n and scratch.cls.len >= n and scratch.next.len >= n and scratch.pair.len >= n);
+    std.debug.assert(levels.len >= n);
+    std.debug.assert(scratch.cls.len >= n);
+    std.debug.assert(scratch.next.len >= n);
+    std.debug.assert(scratch.pair.len >= n);
     std.debug.assert(cps.len == 0 or cps.len == n);
     const cls = scratch.cls;
     const next = scratch.next;
@@ -299,6 +304,7 @@ fn sequence(orig: []const Class, cps: []const u21, para: u8, levels: []const u8,
     var left = sos;
     var run: u32 = none;
     i = first;
+    // Bounded by the run's length: walks the acyclic `next` chain once, until `none`.
     while (true) : (i = next[i]) {
         const c: ?Class = if (i == none) eos else cls[i];
         if (i != none and neutral(c.?)) {

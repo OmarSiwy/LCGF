@@ -90,6 +90,7 @@ fn core(number: u64, system: System, writer: *Writer) Error!u64 {
             var digits: [64]usize = undefined;
             var count: usize = 0;
             var value = number;
+            // Bounded by 64 digits: `symbols.len` >= 2 here, so `value` shrinks until it is 0.
             while (true) {
                 if (alphabetic) value -= 1;
                 digits[count] = @intCast(value % symbols.len);

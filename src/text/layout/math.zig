@@ -282,6 +282,7 @@ pub const Font = struct {
         const overlap = @as(f32, @floatFromInt(try read(u16, font.data, font.variants))) * font.scale;
         var repetitions: usize = 0;
         var plan: AssemblyPlan = undefined;
+        // Bounded by `pieces.len` + 1 passes: each one either fits, fails, or adds a repetition.
         while (true) : (repetitions += 1) {
             plan = try assemblyPlan(data, count, repetitions, overlap, font.scale, pieces.len);
             if (plan.count > 0 and plan.length >= target) break;

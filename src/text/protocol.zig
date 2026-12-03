@@ -205,7 +205,8 @@ pub const Mono = struct {
     /// space (`Flow`), the same way `wrap` counted lines; a run flagged not to wrap
     /// (`TextRun.wrap`) stays on one line. `glyphs` (at least `d.run_len` long) gets each run's
     /// slice of `out`. Returns the number of quads written; stops quietly when `out` is full
-    /// (the last row is then overwritten in place, never past the end).
+    /// (the last row is then overwritten in place, never past the end). Asserts that `out` is
+    /// not empty.
     pub fn quads(font: Mono, d: *const DrawList, out: []Quad, glyphs: Glyphs) u32 {
         std.debug.assert(out.len >= 1);
         var n: u32 = 0;
@@ -270,9 +271,11 @@ pub const Mono = struct {
     /// non-submitted run gets an empty span. Repeated commands share one expansion.
     /// The host still draws every submitted command in its original paint order.
     /// This avoids constructing geometry for offscreen runs retained in the side list.
+    /// Asserts that `out` is not empty and both `glyphs` columns hold `d.run_len` rows.
     pub fn quadsForCommands(font: Mono, comptime Grid: type, d: *const DrawList, out: []Quad, glyphs: Glyphs) error{GlyphOutsideSubset}!u32 {
         std.debug.assert(out.len >= 1);
-        std.debug.assert(glyphs.first.len >= d.run_len and glyphs.count.len >= d.run_len);
+        std.debug.assert(glyphs.first.len >= d.run_len);
+        std.debug.assert(glyphs.count.len >= d.run_len);
         @memset(glyphs.first[0..d.run_len], 0);
         @memset(glyphs.count[0..d.run_len], 0);
         var n: u32 = 0;

@@ -66,16 +66,19 @@ pub const Buffer = struct {
         b.gap += @intCast(bytes.len);
     }
 
-    /// Removes the text in `[from, to)`.
+    /// Removes the text in `[from, to)`. Asserts that `from <= to <= len()`.
     pub fn delete(b: *Buffer, from: u32, to: u32) void {
-        std.debug.assert(from <= to and to <= b.len());
+        std.debug.assert(from <= to);
+        std.debug.assert(to <= b.len());
         b.moveGap(to);
         b.gap = from;
     }
 
-    /// Replaces `[from, to)` with `bytes`. Nothing changes on `error.NoSpace`.
+    /// Replaces `[from, to)` with `bytes`. Nothing changes on `error.NoSpace`. Asserts that
+    /// `from <= to <= len()`.
     pub fn replace(b: *Buffer, from: u32, to: u32, bytes: []const u8) Error!void {
-        std.debug.assert(from <= to and to <= b.len());
+        std.debug.assert(from <= to);
+        std.debug.assert(to <= b.len());
         if (bytes.len > b.free() + (to - from)) return error.NoSpace;
         b.delete(from, to);
         // tidy: allow(swallowed-error) the check above left room for `bytes` after the delete.
@@ -88,9 +91,12 @@ pub const Buffer = struct {
         return b.buf[0..b.gap];
     }
 
-    /// The text `[from, to)` copied to `out`, which must be large enough. The gap stays.
+    /// The text `[from, to)` copied to `out`. The gap stays. Asserts that `from <= to <= len()`
+    /// and that `out` holds `to - from` bytes.
     pub fn copy(b: *const Buffer, from: u32, to: u32, out: []u8) []u8 {
-        std.debug.assert(from <= to and to <= b.len());
+        std.debug.assert(from <= to);
+        std.debug.assert(to <= b.len());
+        std.debug.assert(out.len >= to - from);
         const n = to - from;
         const head = @min(to, b.gap) -| from; // bytes of the range before the gap
         const tail_from = @max(from, b.gap) - b.gap; // where the rest starts after the gap

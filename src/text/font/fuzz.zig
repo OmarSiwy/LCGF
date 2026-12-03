@@ -59,10 +59,12 @@ pub fn exercise(data: []const u8) void {
             _ = face.hMetrics(glyph);
             var out: opentype.Outline = .{ .x = &xs, .y = &ys, .on = &ons, .ends = &ends };
             if (face.outline(glyph, &out)) {
-                std.debug.assert(out.points <= xs.len and out.contours <= ends.len);
+                std.debug.assert(out.points <= xs.len);
+                std.debug.assert(out.contours <= ends.len);
                 for (ends[0..out.contours]) |e| std.debug.assert(e < out.points);
             } else |_| {
-                std.debug.assert(out.points == 0 and out.contours == 0);
+                std.debug.assert(out.points == 0);
+                std.debug.assert(out.contours == 0);
             }
             for (0..@min(glyphs, 16)) |right| _ = face.kerning(glyph, @intCast(right));
         }

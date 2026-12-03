@@ -332,9 +332,11 @@ pub const Face = struct {
 
     /// Appends the outline of `g` to `out`, in font units. A glyph without an outline appends
     /// nothing. Composite glyphs append their components, transformed and offset. Fails with
-    /// `error.NoSpace`, leaving `out` as it was, when the columns are full.
+    /// `error.NoSpace`, leaving `out` as it was, when the columns are full. Asserts that the
+    /// `x`, `y` and `on` columns are equally long.
     pub fn outline(face: Face, g: Glyph, out: *Outline) Error!void {
-        std.debug.assert(out.y.len == out.x.len and out.on.len == out.x.len);
+        std.debug.assert(out.y.len == out.x.len);
+        std.debug.assert(out.on.len == out.x.len);
         const points = out.points;
         const contours = out.contours;
         errdefer {
@@ -354,6 +356,7 @@ pub const Face = struct {
         if (depth == max_component_depth) return error.Malformed;
         const base = out.points;
         var at: usize = 10;
+        // Bounded by `budget`; ends at the component without `more_components` (or an error).
         while (true) {
             // Bounded work: components of empty glyphs add no points, so NoSpace alone would
             // not stop a wide, deep composite.

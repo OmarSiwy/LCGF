@@ -49,9 +49,15 @@ pub const Atlas = struct {
     pub const Rect = struct { x: u32, y: u32, w: u32, h: u32 };
 
     /// An empty atlas over the caller's `pixels` (`w * h`, cleared here) and skyline columns.
+    /// Asserts that `w` and `h` are positive, that `pixels` holds `w * h` bytes, and that the
+    /// three skyline columns are equally long and not empty.
     pub fn init(w: u32, h: u32, pixels: []u8, sky: Skyline) Atlas {
-        std.debug.assert(pixels.len >= @as(usize, w) * h and w > 0 and h > 0);
-        std.debug.assert(sky.y.len == sky.x.len and sky.w.len == sky.x.len and sky.x.len >= 1);
+        std.debug.assert(pixels.len >= @as(usize, w) * h);
+        std.debug.assert(w > 0);
+        std.debug.assert(h > 0);
+        std.debug.assert(sky.y.len == sky.x.len);
+        std.debug.assert(sky.w.len == sky.x.len);
+        std.debug.assert(sky.x.len >= 1);
         var a: Atlas = .{ .w = w, .h = h, .pixels = pixels[0 .. @as(usize, w) * h], .sky = sky };
         a.clear();
         return a;
@@ -71,7 +77,8 @@ pub const Atlas = struct {
     /// skyline rises over it. Glyphs sampled with bilinear filtering need a gap of a pixel
     /// between them; pack `w + 1` x `h + 1` and use the top-left `w` x `h`.
     pub fn pack(a: *Atlas, w: u32, h: u32) ?Rect {
-        std.debug.assert(w > 0 and h > 0);
+        std.debug.assert(w > 0);
+        std.debug.assert(h > 0);
         var best: u32 = std.math.maxInt(u32);
         var best_top: u32 = std.math.maxInt(u32);
         var best_y: u32 = 0;
@@ -149,9 +156,12 @@ pub const Atlas = struct {
         a.sky_len = n - 1;
     }
 
-    /// Copies a `r.w` x `r.h` image (row by row, `src.len >= r.w * r.h`) into the texture at `r`.
+    /// Copies a `r.w` x `r.h` image (row by row) into the texture at `r`. Asserts that `r` lies
+    /// inside the atlas and that `src` holds at least `r.w * r.h` bytes.
     pub fn put(a: *Atlas, r: Rect, src: []const u8) void {
-        std.debug.assert(r.x + r.w <= a.w and r.y + r.h <= a.h and src.len >= @as(usize, r.w) * r.h);
+        std.debug.assert(r.x + r.w <= a.w);
+        std.debug.assert(r.y + r.h <= a.h);
+        std.debug.assert(src.len >= @as(usize, r.w) * r.h);
         for (0..r.h) |row| {
             const to = (@as(usize, r.y) + row) * a.w + r.x;
             @memcpy(a.pixels[to..][0..r.w], src[row * r.w ..][0..r.w]);
@@ -207,9 +217,12 @@ pub const Atlas = struct {
 };
 
 /// Key of one glyph image: face (< 64), glyph id, pixel size (< 256) and subpixel bin (< 4),
-/// packed into 32 bits, so two different images never share a key.
+/// packed into 32 bits, so two different images never share a key. Asserts each of the three
+/// bounds.
 pub fn key(face: u32, glyph: u16, px: u32, bin: u32) u32 {
-    std.debug.assert(face < 64 and px < 256 and bin < 4);
+    std.debug.assert(face < 64);
+    std.debug.assert(px < 256);
+    std.debug.assert(bin < 4);
     return (face << 26) | (bin << 24) | (px << 16) | glyph;
 }
 
@@ -229,8 +242,11 @@ pub const Cache = struct {
         used: []u32,
     };
 
+    /// An empty cache over `atlas` and the caller's row columns. Asserts that the three columns
+    /// are equally long and hold at least one padded vector of rows (`simd.rows(1)`).
     pub fn init(atlas: Atlas, rows: Rows) Cache {
-        std.debug.assert(rows.rect.len == rows.key.len and rows.used.len == rows.key.len);
+        std.debug.assert(rows.rect.len == rows.key.len);
+        std.debug.assert(rows.used.len == rows.key.len);
         std.debug.assert(rows.key.len >= simd.rows(1));
         return .{ .atlas = atlas, .rows = rows };
     }
