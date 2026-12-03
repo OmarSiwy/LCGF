@@ -32,6 +32,7 @@ pub const Source = enum(u32) { quads, glyphs };
 /// One expected instanced draw: 4 vertices, `count` instances from `first`.
 pub const Draw = struct { source: Source, first: u32, count: u32 };
 
+/// One conformance scene: its draw-list rows, its commands, and the draws a back end makes.
 pub const Scene = struct {
     name: []const u8,
     /// Logical pixels; the golden image is this size at scale 1.
@@ -51,7 +52,11 @@ pub const max_customs = 2;
 pub const max_glyphs = 32;
 
 /// Copies a scene into a draw list carved with at least the `max_*` capacities.
+/// Asserts that the scene's quads, runs and customs fit the list's columns.
 pub fn fill(s: *const Scene, d: *DrawList) void {
+    std.debug.assert(s.quads.len <= d.quads.len);
+    std.debug.assert(s.runs.len <= d.runs.len);
+    std.debug.assert(s.customs.len <= d.customs.len);
     @memcpy(d.quads[0..s.quads.len], s.quads);
     @memcpy(d.runs[0..s.runs.len], s.runs);
     @memcpy(d.customs[0..s.customs.len], s.customs);
@@ -204,6 +209,8 @@ pub const canvas_scene = struct {
         return .{ @intCast(far + @as(i64, x) * 20), @intCast(-far + @as(i64, y) * 20) };
     }
 
+    /// Appends the scene's shapes to `s` and returns two ranges: every row before the
+    /// selection, and the selection.
     pub fn build(s: *canvas.Instances) [2]canvas.Range {
         // Caps: butt, square, round, 2 to 8 px wide (world widths: 20 units a pixel).
         const caps = [_]canvas.Cap{ .butt, .square, .round };
@@ -247,6 +254,8 @@ pub const canvas_scene = struct {
         // The selection: the second dashed edge's chain tinted, drawn as a second range.
         const selection_first = s.len;
         _ = s.polyline(&.{ w(420, 440), w(560, 520), w(700, 440) }, .{ .width = 120, .cap = .square });
+        // The capacities (`rows`) hold the whole scene: the selection got its rows.
+        std.debug.assert(s.len > selection_first);
         return .{ .{ .first = 0, .count = selection_first }, s.since(selection_first) };
     }
 
@@ -307,6 +316,7 @@ pub const CanvasStorage = struct {
         var b: mem.Carver = .{ .buf = &st.shape_buf };
         st.shapes = canvas.Instances.init(&b, sc.rows, sc.verts, 4, .{});
         st.ranges = sc.build(&st.shapes);
+        std.debug.assert(st.ranges[1].first + st.ranges[1].count == st.shapes.len);
         // Rows in their own colours: two caps' segments, a rect, a glyph, and a selection row
         // whose colour wins over the selection's override.
         for (sc.marked, sc.mark_colors) |i, color| {
@@ -355,6 +365,7 @@ pub const Storage = struct {
         st.glyph_len = font.quads(&st.draw, &st.glyph_quads, .{ .first = &st.first, .count = &st.count });
     }
 
+    /// The glyph quads `load` made, as a back end's `prepare` takes them; borrows `st`.
     pub fn glyphs(st: *const Storage) iface.Glyphs {
         return .{ .quads = st.glyph_quads[0..st.glyph_len], .first = st.first[0..st.draw.run_len], .count = st.count[0..st.draw.run_len] };
     }

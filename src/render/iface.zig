@@ -121,9 +121,11 @@ pub fn drawsCanvas(comptime B: type) bool {
 /// Consecutive text commands whose glyphs follow each other in the glyph buffer (the shaper
 /// writes runs in order) go to a back end that declares `drawGlyphSpan(pass, span: [2]u32)` as
 /// one draw: with `order.mergeAcrossText` most of a frame's text is then a draw or two.
+/// Asserts that `from` is at most `draw.cmd_len`.
 pub fn drawUntilCustom(b: anytype, pass: @TypeOf(b.*).Pass, draw: *const DrawList, from: u32) u32 {
     const B = @TypeOf(b.*);
     comptime check(B);
+    std.debug.assert(from <= draw.cmd_len);
     var i = from;
     while (i < draw.cmd_len) : (i += 1) switch (draw.command(i)) {
         .quads => |batch| b.drawBatch(pass, batch),
@@ -141,7 +143,9 @@ pub fn drawUntilCustom(b: anytype, pass: @TypeOf(b.*).Pass, draw: *const DrawLis
 /// Text command `i.*`'s glyphs (run `run`) and those of the text commands after it, while each
 /// run's glyphs start where the last one's end; `i.*` is left at the last command taken. `list`
 /// is a `DrawList` or anything with its `cmd_len` and `command`.
+/// Asserts that `i.*` is a command of `list`.
 pub fn glyphSpan(g: Glyphs, list: anytype, i: *u32, run: u32) [2]u32 {
+    std.debug.assert(i.* < list.cmd_len);
     var span = g.span(run);
     while (i.* + 1 < list.cmd_len) {
         const next = switch (list.command(i.* + 1)) {
@@ -155,7 +159,8 @@ pub fn glyphSpan(g: Glyphs, list: anytype, i: *u32, run: u32) [2]u32 {
     return span;
 }
 
-/// Diagonal: the whole list, skipping custom draws.
+/// Draws the whole list, skipping custom draws: the loop of `drawUntilCustom` for a host
+/// with nothing to draw between the UI's commands.
 pub fn render(b: anytype, pass: @TypeOf(b.*).Pass, draw: *const DrawList) void {
     var i = drawUntilCustom(b, pass, draw, 0);
     while (i < draw.cmd_len) i = drawUntilCustom(b, pass, draw, i + 1);

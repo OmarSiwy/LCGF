@@ -2,6 +2,12 @@
 //! earlier nodes and writes one caller-owned surface. There is no retained graph, allocator,
 //! surface cache, callback, or automatic scene capture. The host sequences drawRange, run,
 //! composite, and later scene draws. Every output is inspectable and reusable as an image.
+//!
+//! In -> out: a list of `Node`s (each reading external images or earlier outputs) and caller
+//! surfaces -> one filtered surface per node, the last one the graph's result (`run`); a
+//! `Backdrop` and the painted scene -> a blurred snapshot of the region behind a panel
+//! (`Backdrop.captureFiltered`). The operations follow the SVG/CSS filter primitives in
+//! src/draw/filter_primitives.zig and src/draw/compositor.zig, which cite their sources.
 
 const std = @import("std");
 const surface = @import("../draw/surface.zig");
@@ -12,8 +18,12 @@ const geometry = @import("../draw/geometry.zig");
 const color = @import("../draw/color_math.zig");
 const prepared = @import("prepared.zig");
 
+/// Every failure of `validate`, `run`, `changes` and `Backdrop`: each is returned before any
+/// output pixel changes, except a primitive's own numeric error from `run`.
 pub const Error = prepared.Error || primitives.Error || error{ InvalidGraph, InvalidReference };
+/// A node's input: external image `external`, or the output of an earlier node `node`.
 pub const Ref = union(enum) { external: u32, node: u32 };
+/// What a node computes from its inputs: none (`turbulence`), `a` alone, or `a` and `b`.
 pub const Operation = union(enum) {
     copy: struct { origin: [2]i32 = .{ 0, 0 }, edge: [2]brushes.Address = .{ .transparent, .transparent } },
     composite: compositor.Options,
@@ -31,14 +41,20 @@ pub const Operation = union(enum) {
     turbulence: primitives.Noise,
     lighting: primitives.Lighting,
 };
+/// One step of the graph: an operation over inputs `a` and `b`, the unused ones ignored.
 pub const Node = struct { a: Ref = .{ .external = 0 }, b: Ref = .{ .external = 0 }, operation: Operation };
+/// Budgets `validate` enforces before `run` writes a pixel.
 pub const Limits = struct {
     surfaces: prepared.Limits = .{},
     convolution_taps: usize = 4096,
     morphology_radius: u32 = 512,
     noise_octaves: u8 = 12,
 };
+/// The caller's memory for `run`: one output per node, two work surfaces and the blur kernel.
+/// Every surface has the size of `outputs[0]`; none may overlap another or an input.
 pub const Storage = struct { outputs: []const surface.Surface, work: [2]surface.Surface, kernel: []f32 };
+/// The result of `run`: the last node's image (it borrows `Storage.outputs`), the full-surface
+/// sweeps made, and the bytes of storage the graph used.
 pub const Report = struct { image: surface.Image, passes: u32, peak_bytes: usize };
 
 fn arity(operation: Operation) u2 {
@@ -56,8 +72,12 @@ fn reference(ref: Ref, before: usize, external: []const surface.Image, outputs: 
     };
 }
 
-/// Validate shape, references, resource budgets and aliasing before modifying any pixels.
-/// Primitive-specific numeric authoring errors are returned by the corresponding operation.
+/// Validates shape, references, resource budgets and aliasing before modifying any pixels,
+/// and returns the bytes of storage the graph uses. Primitive-specific numeric authoring
+/// errors are returned by the corresponding operation. Fails with `InvalidGraph` for no
+/// nodes, `InvalidReference` for a reference to a missing image or to this or a later
+/// node, `NoSpace` for too few outputs or kernel taps, `SizeMismatch`, `AliasedStorage` or
+/// `BudgetExceeded`.
 pub fn validate(nodes: []const Node, external: []const surface.Image, storage: Storage, limits: Limits) Error!usize {
     if (nodes.len == 0) return error.InvalidGraph;
     if (nodes.len > limits.surfaces.layers) return error.BudgetExceeded;
@@ -86,6 +106,7 @@ pub fn validate(nodes: []const Node, external: []const surface.Image, storage: S
     }
     bytes = std.math.add(usize, bytes, std.math.mul(usize, storage.kernel.len, @sizeOf(f32)) catch return error.BudgetExceeded) catch return error.BudgetExceeded;
     if (bytes > limits.surfaces.bytes) return error.BudgetExceeded;
+    std.debug.assert(storage.outputs.len >= nodes.len);
     for (nodes, 0..) |node, i| {
         if (arity(node.operation) > 0) _ = try reference(node.a, i, external, storage.outputs);
         if (arity(node.operation) > 1) _ = try reference(node.b, i, external, storage.outputs);
@@ -115,10 +136,15 @@ fn copy(dst: surface.Surface, src: surface.Image) Error!void {
     try compositor.capture(dst, src, .{ 0, 0 }, .{ .transparent, .transparent });
 }
 
-/// Execute in the supplied order; backward-only references make cycles impossible.
+/// Executes in the supplied order; backward-only references make cycles impossible.
 /// `passes` counts actual full-surface primitive sweeps (a blur has two convolution passes).
+/// Fails as `validate` does before any pixel changes; a primitive's numeric error leaves the
+/// outputs before the failing node written.
 pub fn run(nodes: []const Node, external: []const surface.Image, storage: Storage, limits: Limits) Error!Report {
     const bytes = try validate(nodes, external, storage, limits);
+    // `validate` rejected an empty graph and too few outputs.
+    std.debug.assert(nodes.len > 0);
+    std.debug.assert(storage.outputs.len >= nodes.len);
     var passes: u32 = 0;
     for (nodes, 0..) |node, i| {
         const out = storage.outputs[i];
@@ -205,6 +231,9 @@ pub fn run(nodes: []const Node, external: []const surface.Image, storage: Storag
 
 /// Propagate changed external resources through the graph into caller-owned flags. The host
 /// can reuse unchanged outputs with its own cache; no generations or dirty state are hidden.
+/// Fails with `InvalidGraph` when `node_changes` is neither empty nor one flag per node,
+/// `NoSpace` when `out` is shorter than `nodes`, and `InvalidReference` as `validate` does;
+/// `out` is then partly written.
 pub fn changes(nodes: []const Node, external: []const bool, node_changes: []const bool, out: []bool) Error!void {
     if (node_changes.len != 0 and node_changes.len != nodes.len) return error.InvalidGraph;
     if (out.len < nodes.len) return error.NoSpace;
@@ -231,6 +260,8 @@ pub const Backdrop = struct {
     sigma: f32,
     edge: [2]brushes.Address = .{ .clamp, .clamp },
 
+    /// Returns the world-space rect the snapshot reads: the region and its blur halo of
+    /// three sigma. Fails when `sigma` is not a usable blur radius.
     pub fn dependency(value: Backdrop) Error![4]f32 {
         _ = try compositor.gaussianKernelLength(value.sigma);
         const x: f32 = @floatFromInt(value.origin[0]);
@@ -238,6 +269,7 @@ pub const Backdrop = struct {
         return geometry.expand(.{ x, y, x + @as(f32, @floatFromInt(value.size[0])), y + @as(f32, @floatFromInt(value.size[1])) }, @splat(@ceil(value.sigma * 3)));
     }
 
+    /// Whether any rect of `damaged` reaches the region the snapshot reads, halo included.
     pub fn affected(value: Backdrop, damaged: []const [4]f32) Error!bool {
         const needed = try value.dependency();
         for (damaged) |rect| if (geometry.hasArea(geometry.intersect(needed, rect))) return true;
@@ -258,6 +290,8 @@ pub const Backdrop = struct {
 
     /// Capture before drawing this panel, blur including its halo, then let the caller mask
     /// to the intended panel shape and composite exactly once at the returned world origin.
+    /// Fails with `SizeMismatch` unless every surface has the size of `dimensions`, and with
+    /// `AliasedStorage` or `BudgetExceeded`, before any pixel changes.
     pub fn captureFiltered(value: Backdrop, scene: surface.Image, out: surface.Surface, captured: surface.Surface, scratch: surface.Surface, kernel_storage: []f32, limits: prepared.Limits) Error![2]i32 {
         const dims = try value.dimensions(limits);
         for ([_]surface.Surface{ out, captured, scratch }) |s| {
@@ -274,6 +308,9 @@ pub const Backdrop = struct {
         if (bytes > limits.bytes) return error.BudgetExceeded;
         if (surface.overlaps(out.pixels, captured.pixels) or surface.overlaps(out.pixels, scratch.pixels) or surface.overlaps(captured.pixels, scratch.pixels) or
             surface.overlaps(scene.pixels, out.pixels) or surface.overlaps(scene.pixels, captured.pixels) or surface.overlaps(scene.pixels, scratch.pixels)) return error.AliasedStorage;
+        // The checks above hold all three surfaces to the snapshot's size.
+        std.debug.assert(captured.width == out.width);
+        std.debug.assert(captured.height == out.height);
         const kernel = try compositor.gaussianKernel(value.sigma, kernel_storage);
         try compositor.capture(captured, scene, dims.origin, value.edge);
         try compositor.blur(captured, out, scratch, kernel, value.edge);

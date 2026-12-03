@@ -1,6 +1,10 @@
 //! Renderer support is a checked data contract. Exact means the declared model, within its
 //! documented raster precision; it does not mean CSS/SVG conformance. A portable preparation
 //! decision is explicit: the caller supplies the surfaces and uploads the resulting texture.
+//!
+//! In -> out: a back end's `Profile`, the host's `Policy` and the features a frame or a
+//! decoration needs -> a `Plan` (each feature direct, prepared or rejected), or an error from
+//! `checkDraw` before a back end sees a command. Cites nothing: the features are LCGF's own.
 
 const std = @import("std");
 const draw = @import("../draw/draw_list.zig");
@@ -13,6 +17,7 @@ const brushes = @import("../draw/brushes.zig");
 const prepared = @import("prepared.zig");
 const iface = @import("iface.zig");
 
+/// A rendering feature a frame or decoration may need, from plain fills to host-only scenes.
 pub const Feature = enum {
     solid,
     image,
@@ -48,13 +53,19 @@ pub const Feature = enum {
     inline_custom,
     canvas,
 };
+/// A set of features: what a frame needs, or what a plan routes one way.
 pub const Set = std.enums.EnumSet(Feature);
+/// How faithfully a route draws a feature: as declared, approximately, or not at all.
 pub const Support = enum { exact, approximation, unsupported };
+/// Where a feature is drawn: by the back end's own shader, or by CPU preparation
+/// (`prepared.zig`) into a texture the back end draws as an image.
 pub const Route = enum { direct, prepared };
+/// What the host accepts: CPU preparation at all, and which approximations.
 pub const Policy = struct {
     preparation: bool = true,
     approximations: Set = .{},
 };
+/// What a back end and its host can draw: the compiled shader features and host capabilities.
 pub const Profile = struct {
     /// The actual stock shader specialization; stripped features are rejected by checkDraw.
     native: features.Usage = .all,
@@ -74,7 +85,9 @@ pub const Profile = struct {
     pub const stock: Profile = .{};
     pub const portable_sdr: Profile = .{ .portable = true };
 };
+/// The route and support `support` found for one feature.
 pub const Finding = struct { feature: Feature, support: Support, route: Route };
+/// The routes `plan` chose for a set of requirements, and the first one it rejected.
 pub const Plan = struct {
     direct: Set = .{},
     prepared: Set = .{},
@@ -82,12 +95,19 @@ pub const Plan = struct {
     /// The first unsatisfied requirement, retaining its identity for an inspector.
     rejected: ?Finding = null,
 
+    /// Fails with `ApproximationRejected` when the first rejected feature is only approximated
+    /// and the policy did not accept it, else with `UnsupportedFeature`; succeeds when nothing
+    /// was rejected.
     pub fn require(value: Plan) Error!void {
         if (value.rejected) |failure| return if (failure.support == .approximation) error.ApproximationRejected else error.UnsupportedFeature;
     }
 };
+/// `prepared.Error` and the plan's rejections: `PreparationRequired` when a feature needs CPU
+/// preparation the caller must do, `InvalidDrawList` for a command outside its list.
 pub const Error = prepared.Error || error{ ApproximationRejected, PreparationRequired, InvalidDrawList };
 
+/// Returns how `profile` draws `feature`: directly when its shader or host can, else through
+/// preparation when the profile is portable and the feature is one preparation can make.
 pub fn support(profile: Profile, feature: Feature) Finding {
     const direct: Support = switch (feature) {
         .solid, .affine, .rectangle_clip, .rounded_clip => .exact,
@@ -109,6 +129,7 @@ pub fn support(profile: Profile, feature: Feature) Finding {
         .linear_hdr, .native_material, .custom_material, .inline_custom, .depth_scene, .canvas => false,
         else => profile.portable,
     };
+    std.debug.assert(!portable or profile.portable);
     return .{ .feature = feature, .support = if (portable) (if (feature == .analytic_box_shadow) .approximation else .exact) else .unsupported, .route = .prepared };
 }
 
@@ -143,6 +164,7 @@ fn brushRequirements(set: *Set, brush: brushes.Brush) void {
 }
 
 /// Requirements are derived from data that the actual rasterizer will consume.
+// tidy: allow-fn(missing-assertion) a total mapping from a description to a set: no bad input
 pub fn decorationRequirements(shape: decoration.RoundedRect, value: decoration.Description, clips: []const decoration.Clip) Set {
     var result: Set = .{};
     for (shape.radii, shape.corners) |r, corner| {
@@ -196,9 +218,12 @@ pub fn checkDraw(list: *const draw.DrawList, glyphs: iface.Glyphs, t: ?*const tr
             const rounded = @reduce(.Or, @as(@Vector(4, f32), extra.radii) > @as(@Vector(4, f32), @splat(0)));
             if (!rounded) continue;
             var exact_chain = !std.mem.eql(f32, &extra.world, &geometry.identity);
+            std.debug.assert(i < value.len);
             var p = i;
+            // Bound: the parent chain ends at the root, row 0, within `value.len` steps.
             while (p != 0) {
                 p = value.c.parent[p];
+                std.debug.assert(p < value.len);
                 exact_chain = exact_chain or value.c.clips[p] != 0;
             }
             if (exact_chain) {

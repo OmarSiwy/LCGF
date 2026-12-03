@@ -2,6 +2,11 @@
 //! callbacks, GPU objects or allocation: the host supplies pixels, uploads the returned
 //! straight-alpha image, and binds its existing Texture handle. Each helper expands into
 //! public decoration, software-renderer and compositor operations.
+//!
+//! In -> out: a decoration description and caller storage -> a straight RGBA8 image bound to a
+//! tree row (`bake`, `bind`); a range of a `DrawList` with its images -> premultiplied pixels
+//! composited into a caller `surface.Surface` (`drawRange`). Every check that can fail returns
+//! an error before the first pixel is written. Cites nothing beyond the files it calls.
 
 const std = @import("std");
 const types = @import("../core/types.zig");
@@ -18,6 +23,7 @@ const features = @import("../draw/features.zig");
 const software = @import("sw/sw.zig");
 const iface = @import("iface.zig");
 
+/// Every failure of this file's functions: each is returned before any caller pixel changes.
 pub const Error = decoration.Error || compositor.Error || error{
     BudgetExceeded,
     InvalidRange,
@@ -33,6 +39,7 @@ pub const Error = decoration.Error || compositor.Error || error{
     GeometryChanged,
 };
 
+/// Budgets a prepared surface may not exceed: size, bytes, clip depth, layers and blur.
 pub const Limits = struct {
     width: u32 = 8192,
     height: u32 = 8192,
@@ -41,6 +48,8 @@ pub const Limits = struct {
     layers: u32 = 256,
     blur_sigma: f32 = 128,
 
+    /// Returns the pixels a `width` x `height` surface needs, rows padded to whole vectors.
+    /// Fails with `BudgetExceeded` past `width`, `height` or `bytes`.
     pub fn pixels(limits: Limits, width: u32, height: u32) Error!usize {
         if (width > limits.width or height > limits.height) return error.BudgetExceeded;
         const count = try surface.requiredPixels(width, height);
@@ -50,6 +59,7 @@ pub const Limits = struct {
     }
 };
 
+/// The result of `bake`: the image borrows `bake`'s `rgba` buffer and lives as long as it.
 pub const Painted = struct {
     /// Straight RGBA8, ready for every stock backend's existing texture upload operation.
     image: surface.Image,
@@ -101,11 +111,16 @@ pub fn row(style: *const types.Style) tree.Template {
 
 /// Bind after layout and before Frame.finish/paint.emit. Reusing a texture handle with new
 /// pixels increments revision, so Damage.frame sees the resource edit. No GPU call occurs.
+/// Fails with `InvalidRange` for a node past the tree, `PaintRowRequired` for a node built
+/// without `row`, and `GeometryChanged` when layout moved the box since `bake`; the tree is
+/// unchanged then.
 pub fn bind(t: *tree.Tree, node: types.Node, painted: Painted, texture: types.Texture, revision: u32) Error!void {
     const n = node.ix();
     if (n >= t.len) return error.InvalidRange;
     const extra = t.c.extra[n];
     if (extra == 0) return error.PaintRowRequired;
+    // `Tree.push` hands out extras rows below `xlen` only.
+    std.debug.assert(extra < t.xlen);
     const actual = t.rect(n);
     if (!std.mem.eql(f32, &actual.array(), &painted.source.array())) return error.GeometryChanged;
     const bounds = painted.rect;
@@ -154,6 +169,8 @@ pub fn mapNodes(t: *const tree.Tree, text: *const Texts, list: *const draw.DrawL
 
 /// Caller-owned exact clips from the actual ancestor geometry, before raster antialiasing.
 /// A transformed rounded clip remains that transformed shape, not a radius on an AABB.
+/// Returns a prefix of `storage`, overwritten by the next call with it. Fails with
+/// `NoSpace` when `node` has more clipping ancestors than `storage` holds.
 pub fn treeClips(t: *const tree.Tree, node: u32, storage: []decoration.Clip) Error![]const decoration.Clip {
     if (node >= t.len) return error.InvalidRange;
     const c = &t.c;
@@ -161,6 +178,7 @@ pub fn treeClips(t: *const tree.Tree, node: u32, storage: []decoration.Clip) Err
     var count: u32 = 0;
     // Bound: the parent chain, which ends at the root (row 0), at most `t.len` steps.
     while (true) {
+        std.debug.assert(i < t.len);
         if (c.clips[i] != 0) {
             if (count == storage.len) return error.NoSpace;
             const extra = t.x.row[c.extra[i]];
@@ -182,6 +200,7 @@ pub fn treeClips(t: *const tree.Tree, node: u32, storage: []decoration.Clip) Err
     return storage[0..count];
 }
 
+/// What `drawRange` samples, borrowed for the call: images by texture, glyphs, custom images.
 pub const Resources = struct {
     /// Straight, tightly packed RGBA8; row 0 conventionally contains software.Image.white.
     images: []const software.Image = &.{software.Image.white},
@@ -191,7 +210,9 @@ pub const Resources = struct {
     customs: []const software.Image = &.{},
 };
 
+/// The tree, node map and clip scratch of `View.tree`; `scratch` is reused per primitive.
 pub const TreeInput = struct { value: *const tree.Tree, nodes: NodeMap, scratch: []decoration.Clip };
+/// Where and how `drawRange` draws: origin and scale of the surface, clips and node range.
 pub const View = struct {
     origin: [2]f32 = .{ 0, 0 },
     scale: f32 = 1,
@@ -268,6 +289,8 @@ pub fn drawRange(dst: surface.Surface, scratch: surface.Surface, list: *const dr
         // ponytail: no prepared route for a canvas yet; draw it with a back end that has one.
         .canvas => return error.UnsupportedFeature,
     };
+    // Validated above; the pass below writes pixels and cannot fail on these any more.
+    std.debug.assert(first + count <= list.cmd_len);
     for (first..first + count) |command| switch (list.command(@intCast(command))) {
         .quads => |batch| for (batch.first..batch.first + batch.count) |i| {
             const node = if (view.tree) |input| input.nodes.quads[i] else types.none;
@@ -294,6 +317,9 @@ pub fn drawRange(dst: surface.Surface, scratch: surface.Surface, list: *const dr
 }
 
 fn paintQuad(dst: surface.Surface, scratch: surface.Surface, source: draw.Quad, image: software.Image, view: View, clips: []const decoration.Clip) Error!void {
+    // `drawRange`, the only caller, rejected a scratch of another size.
+    std.debug.assert(dst.width == scratch.width);
+    std.debug.assert(dst.height == scratch.height);
     if (!geometry.hasArea(geometry.quadBounds(source)) or geometry.inverse(source.xform) == null) return;
     try surface.clear(scratch, @splat(0));
     var q = source;
@@ -315,11 +341,17 @@ fn paintQuad(dst: surface.Surface, scratch: surface.Surface, source: draw.Quad, 
 
 /// Applies the intersection at each coverage sample, avoiding double-darkening where two
 /// identical rounded edges meet. Useful directly for a host-rasterized custom surface too.
+/// Fails with `InvalidScale`, a `dst.validate` error or `AliasedStorage` (a clip reading
+/// `dst`) before any pixel changes.
 pub fn applyClips(dst: surface.Surface, clips: []const decoration.Clip, view: View) Error!void {
     if (!std.math.isFinite(view.scale) or view.scale <= 0 or !std.math.isFinite(view.origin[0]) or !std.math.isFinite(view.origin[1])) return error.InvalidScale;
     try dst.validate();
     try decoration.validateClipSources(dst.pixels, clips);
     try decoration.validateClipSources(dst.pixels, view.clips);
+    // `validate` holds the rows to whole vectors at least as wide as `width`: the loop below
+    // reads and writes whole vectors up to `simd.padded(width)`.
+    std.debug.assert(dst.stride % simd.lanes == 0);
+    std.debug.assert(dst.stride >= simd.padded(dst.width));
     const samples: u32 = switch (view.quality) {
         .one => 1,
         .four => 2,
