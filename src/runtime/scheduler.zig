@@ -646,9 +646,12 @@ const IdleScene = struct {
             _ = f.text("saved", .{});
             if (f.timer(id_toast, 3, .once)) s.toast = false;
         }
-        while (s.box.pop()) |v| s.results += v;
+        var results: u32 = 0;
+        while (s.box.pop()) |v| results += v;
+        s.results += results;
         f.close();
         const out = f.end(.{});
+        std.debug.assert(out.wake >= 0); // `wait` moves the clock forward by it
         s.wake = out.wake;
         s.pace = out.pace;
         s.frames += 1;
@@ -656,7 +659,10 @@ const IdleScene = struct {
 
     /// No input for `seconds` of clock time. Fails on a busy loop.
     fn wait(s: *IdleScene, seconds: f64) !void {
+        std.debug.assert(seconds >= 0);
         const until = s.in.time + seconds;
+        var wakeups: u32 = 0;
+        defer s.wakeups += wakeups;
         for (0..10_000) |_| {
             if (s.ctx.needsFrame(&s.in)) {
                 s.build();
@@ -668,7 +674,7 @@ const IdleScene = struct {
                 return;
             }
             s.in.time += s.wake;
-            s.wakeups += 1;
+            wakeups += 1;
         }
         return error.BusyLoop;
     }

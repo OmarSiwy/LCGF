@@ -323,20 +323,7 @@ fn copySubtree(f: *Frame, a: u32, b: u32, ks: [2]u32, cs: [2]u32, xs: [2]u32) vo
     rebaseNodes(cu.c.node, cu.len, cn, delta);
     cu.len += cn;
 
-    const xn = x1 - x0;
-    mem.copyRows(Tree.Extras, &t.x, t.xlen, &prev.x, x0, xn);
-    rebaseNodes(t.x.node, t.xlen, xn, delta);
-    // Paint references move with the copy, to the new parent, or to the node built this frame
-    // with the same id; selected, with the search over 0 rows when it is not the answer.
-    for (t.xlen..t.xlen + xn) |r| {
-        const source = t.x.row[r].paint_reference;
-        const inside = (source -% a) < count;
-        const to_parent = source == prev.c.parent[a];
-        const external = !orB(orB(source == none, inside), to_parent);
-        const found = simd.find(t.c.id[0..], t.len * @intFromBool(external), prev.c.id[@min(source, prev.cap - 1)]);
-        t.x.row[r].paint_reference = selU(inside, source +% delta, selU(to_parent, parent, selU(source == none, none, found)));
-    }
-    t.xlen += xn;
+    copyExtras(t, prev, a, count, xs, parent);
 
     keepAlive(ctx, a, count, delta);
 
@@ -350,6 +337,30 @@ fn copySubtree(f: *Frame, a: u32, b: u32, ks: [2]u32, cs: [2]u32, xs: [2]u32) vo
     m.kept_source[kept_slot] = a;
     const stays = andB(incremental.keepable(t, n), delta == 0);
     m.kept_len = @min(m.kept_len + @intFromBool(stays), m.cap);
+}
+
+/// Appends last frame's extras rows `xs` of the subtree copied from rows [a, a + count) of
+/// `prev` (already appended to `t`, under `parent`), and moves each link with the copy: a node
+/// by the copy's offset, a paint reference inside the copy too, one to the old parent to
+/// `parent`, and any other to the node built this frame with the same id.
+fn copyExtras(t: *Tree, prev: *const Tree, a: u32, count: u32, xs: [2]u32, parent: u32) void {
+    const x0, const x1 = xs;
+    std.debug.assert(x0 <= x1);
+    std.debug.assert(count <= t.len);
+    const delta = (t.len - count) -% a;
+    const xn = x1 - x0;
+    mem.copyRows(Tree.Extras, &t.x, t.xlen, &prev.x, x0, xn);
+    rebaseNodes(t.x.node, t.xlen, xn, delta);
+    // Selected, with the search over 0 rows when it is not the answer.
+    for (t.xlen..t.xlen + xn) |r| {
+        const source = t.x.row[r].paint_reference;
+        const inside = (source -% a) < count;
+        const to_parent = source == prev.c.parent[a];
+        const external = !orB(orB(source == none, inside), to_parent);
+        const found = simd.find(t.c.id[0..], t.len * @intFromBool(external), prev.c.id[@min(source, prev.cap - 1)]);
+        t.x.row[r].paint_reference = selU(inside, source +% delta, selU(to_parent, parent, selU(source == none, none, found)));
+    }
+    t.xlen += xn;
 }
 
 /// Appended side-list rows have a spare vector, as the tree columns do. Rebase that padded
@@ -561,7 +572,8 @@ fn runText(out: Output, ctx: *const Context, buf: []u8) []const u8 {
     var w = std.Io.Writer.fixed(buf);
     for (0..out.texts.len) |k| {
         const s = ctx.strings[ctx.cur].get(.{ .start = out.texts.c.start[k], .bytes = out.texts.c.bytes[k] });
-        w.print("{s}|", .{s}) catch {};
+        // A full buffer ends the list: what fits is what the test compares.
+        w.print("{s}|", .{s}) catch break;
     }
     return w.buffered();
 }
@@ -880,9 +892,12 @@ const KeyboardScene = struct {
             const button = f.leaf(id_item, .{ .size = .{ .px(80), .px(24) } });
             const response = f.interact(button, .button);
             f.setFill(button, if (response.focused) hot else cold);
+            var activated: u32 = 0;
             for (in.events) |event| {
-                if (response.focused and event.kind == .press and event.code == 40) s.activated += 1;
+                const press = event.kind == .press and event.code == 40;
+                activated += @intFromBool(response.focused and press);
             }
+            s.activated += activated;
             f.close();
         }
         _ = f.interact(f.leaf(.from("other-button"), .{ .size = .{ .px(80), .px(24) } }), .button);
