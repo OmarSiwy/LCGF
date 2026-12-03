@@ -127,6 +127,8 @@ pub fn main(init: std.process.Init) !void {
         try list.append(gpa, try synthetic(gpa, .bordered, size));
         try list.append(gpa, try synthetic(gpa, .translucent, size));
         try list.append(gpa, try synthetic(gpa, .glyphs, size));
+        try list.append(gpa, try synthetic(gpa, .shadow, size));
+        try list.append(gpa, try synthetic(gpa, .linear, size));
     }
 
     var buf: [4096]u8 = undefined;
@@ -286,10 +288,11 @@ fn runtimeScene(gpa: std.mem.Allocator, scene: scenes.Scene, size: [2]u32) !Scen
     };
 }
 
-const Synthetic = enum { rects, rounded, bordered, translucent, glyphs };
+const Synthetic = enum { rects, rounded, bordered, translucent, glyphs, shadow, linear };
 
 /// Isolated quad kinds over the frame: 10,000 boxes of 24x16 (or 40,000 glyph cells of 7x16.8 at
-/// fractional x, as `Mono` places 14 px text), in a fixed pseudo-random spread.
+/// fractional x, as `Mono` places 14 px text), in a fixed pseudo-random spread. `shadow` (sigma 2)
+/// and `linear` (a 30 degree gradient) take the shader loop (`sw.shade`), not the rect fast path.
 fn synthetic(gpa: std.mem.Allocator, kind: Synthetic, size: [2]u32) !Scene {
     var rng = std.Random.DefaultPrng.init(0x5eed);
     const r = rng.random();
@@ -309,11 +312,15 @@ fn synthetic(gpa: std.mem.Allocator, kind: Synthetic, size: [2]u32) !Scene {
         q.* = .{
             .rect = .{ x, y, x + qw, y + qh },
             .clip = .{ 0, 0, fw, fh },
-            .params = @splat(0),
+            .params = switch (kind) {
+                .shadow => .{ @bitCast(@as(u32, 3)), 2, 0, 0 },
+                .linear => .{ @bitCast(@as(u32, 1)), @bitCast(c ^ 0x00ffffff), 0.5236, 0 },
+                else => @splat(0),
+            },
             .uv = if (glyph) cellUv(byte) else .{ 0, 0, 1, 1 },
-            .radii = if (kind == .rounded or kind == .bordered) @splat(6) else @splat(0),
+            .radii = if (kind == .rounded or kind == .bordered or kind == .shadow) @splat(6) else @splat(0),
             .fill = switch (kind) {
-                .translucent => (c & 0x00ffffff) | 0x80000000,
+                .translucent, .shadow => (c & 0x00ffffff) | 0x80000000,
                 .glyphs => 0xffe8e8e8,
                 else => c,
             },

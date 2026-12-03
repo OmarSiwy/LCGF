@@ -241,12 +241,15 @@ pub fn Canvas(comptime gpu: type, comptime source: type) type {
             cv.placeAll(list);
             const s = &cv.slots[cv.slot];
             var uniforms: shader.Uniforms = undefined;
+            // Counted here and stored once after the loop (C1): `draw` reads `draw_len`, nothing
+            // the loop calls does.
+            var draw_len: u32 = 0;
             for (0..list.cmd_len) |i| {
                 const k = switch (list.command(@intCast(i))) {
                     .canvas => |k| k,
                     else => continue,
                 };
-                if (cv.draw_len == cv.cap.draws) {
+                if (draw_len == cv.cap.draws) {
                     cv.err = error.CanvasDraws;
                     break;
                 }
@@ -261,15 +264,17 @@ pub fn Canvas(comptime gpu: type, comptime source: type) type {
                 }
                 if (cv.batches[b].seen != cv.frame) cv.uploadBatch(up, b);
                 cv.batches[b].seen = cv.frame;
-                const j = cv.draw_len;
+                const j = draw_len;
                 if (!shader.fill(&uniforms, list, k, scale, .{ @floatFromInt(size[0]), @floatFromInt(size[1]) }, cv.batches[b].row_base, cv.batches[b].vert_base)) continue;
                 cv.write(up, s.uniforms[j], 0, std.mem.asBytes(&uniforms)[0..shader.Uniforms.headBytes(uniforms.layers)]);
                 const table = @offsetOf(shader.Uniforms, "override_rows");
                 const rows = uniforms.override_rows[0..uniforms.overrides];
                 cv.write(up, s.uniforms[j], table, std.mem.sliceAsBytes(rows));
                 cv.draws[j] = .{ .k = k, .batch = b };
-                cv.draw_len += 1;
+                draw_len += 1;
             }
+            std.debug.assert(draw_len <= cv.cap.draws);
+            cv.draw_len = draw_len;
         }
 
         /// Draws canvas command `k` of the last `prepare` into `pass`: one instanced draw per
@@ -481,6 +486,7 @@ pub fn Canvas(comptime gpu: type, comptime source: type) type {
         }
 
         fn writeVerts(cv: *C, up: ?*gpu.Upload, s: *const Slot, batch: *const Batch, shapes: *const Instances, from: u32, to: u32) void {
+            std.debug.assert(from < to);
             if (es) {
                 // Whole texture rows, from the one holding vertex `from` to the one holding
                 // `to - 1`, each through a row of scratch (a batch starts on a row: `vertAt`).
@@ -489,13 +495,16 @@ pub fn Canvas(comptime gpu: type, comptime source: type) type {
                 const first_row = batch.vert_base * 2 / w;
                 var row = 2 * from / w;
                 var scratch: [w]u32 = undefined;
+                // Counted here, added once after the loop (C1); a failed write ends the upload.
+                var uploaded: usize = 0;
                 while (row * w < 2 * to) : (row += 1) {
                     const hi = @min((row + 1) * w, 2 * to);
                     @memset(&scratch, 0);
                     @memcpy(scratch[0 .. hi - row * w], texels[row * w .. hi]);
-                    up.?.writeTextureRows(s.verts, first_row + row, 1, std.mem.sliceAsBytes(&scratch)) catch return;
-                    cv.uploaded += w * 4;
+                    up.?.writeTextureRows(s.verts, first_row + row, 1, std.mem.sliceAsBytes(&scratch)) catch break;
+                    uploaded += w * 4;
                 }
+                cv.uploaded += uploaded;
             } else cv.write(up, s.verts, 8 * @as(u64, batch.vert_base + from), std.mem.sliceAsBytes(shapes.verts[from..to]));
         }
     };

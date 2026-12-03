@@ -1428,7 +1428,9 @@ fn shadeFor(comptime use: features.Usage, comptime kind: features.Kind, comptime
     const red = t.fb.red();
     const inv_scale = 1 / scale;
     shadeRows(use, kind, encoding, t.fb, red, box, .{
-        .q = q,
+        .radii = q.radii,
+        .clip_radii = q.clip_radii,
+        .opacity = q.opacity,
         .img = img,
         .scale = scale,
         .inv_scale = inv_scale,
@@ -1463,9 +1465,14 @@ fn shadeFor(comptime use: features.Usage, comptime kind: features.Kind, comptime
     });
 }
 
-/// Per-quad constants of the shader loop, computed once by `shadeFor`.
+/// Per-quad constants of the shader loop, computed once by `shadeFor`. The quad's own fields the
+/// loop reads are copied here, not read through a pointer (C1): the loop stores pixels, which
+/// the compiler cannot tell apart from the quad's memory, so it would load them, and splat
+/// them, again for every vector.
 const Consts = struct {
-    q: *const Quad,
+    radii: [4]f32,
+    clip_radii: [4]f32,
+    opacity: f32,
     img: Image,
     scale: f32,
     inv_scale: f32,
@@ -1500,7 +1507,9 @@ const Consts = struct {
 };
 
 inline fn shadeRows(comptime use: features.Usage, comptime kind: features.Kind, comptime encoding: ImageEncoding, fb: *Framebuffer, red: u5, box: [4]u32, kc: Consts) void {
-    const q = kc.q;
+    const radii = kc.radii;
+    const clip_radii = kc.clip_radii;
+    const opacity = kc.opacity;
     const img = kc.img;
     const scale = kc.scale;
     const inv_scale = kc.inv_scale;
@@ -1554,7 +1563,7 @@ inline fn shadeRows(comptime use: features.Usage, comptime kind: features.Kind, 
             const lx = qx - simd.f(cx);
             const ly = qy - simd.f(cy);
 
-            const r = if (use.radius) cornerRadius(lx, ly, hx, hy, q.radii) else simd.f(0);
+            const r = if (use.radius) cornerRadius(lx, ly, hx, hy, radii) else simd.f(0);
             const dist = roundedBox(lx, ly, hx, hy, r) * simd.f(scale);
             const shape = sat(simd.f(0.5) - dist);
             const inner = sat(simd.f(0.5) - (dist + simd.f(border * scale)));
@@ -1623,10 +1632,10 @@ inline fn shadeRows(comptime use: features.Usage, comptime kind: features.Kind, 
             const rounded = if (use.radius) rounded: {
                 const tcx = sx - simd.f(ccx);
                 const tcy = sy - simd.f(ccy);
-                const clip_d = roundedBox(tcx, tcy, chx, chy, cornerRadius(tcx, tcy, chx, chy, q.clip_radii)) * simd.f(scale);
+                const clip_d = roundedBox(tcx, tcy, chx, chy, cornerRadius(tcx, tcy, chx, chy, clip_radii)) * simd.f(scale);
                 break :rounded @select(f32, rounded_clip, sat(simd.f(0.5) - clip_d), simd.f(1));
             } else simd.f(1);
-            const alpha = @select(f32, inside & geo, cover * rounded * simd.f(q.opacity), simd.f(0));
+            const alpha = @select(f32, inside & geo, cover * rounded * simd.f(opacity), simd.f(0));
 
             // Premultiplied source over the framebuffer.
             const old: U = row[x..][0..W].*;
