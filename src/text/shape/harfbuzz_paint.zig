@@ -128,6 +128,7 @@ pub fn raster(hb: anytype, glyph: u16, variations: anytype, options: Options, de
     }
     scratch.transforms[0] = options.transform;
     try surface.clear(destination, @splat(0));
+    // tidy: allow(swallowed-error) the same clear just succeeded; an errdefer cannot return.
     errdefer surface.clear(destination, @splat(0)) catch {};
     var state: Renderer = .{ .hb = hb, .variations = variations, .options = options, .destination = destination, .scratch = scratch, .pixel_count = pixel_count };
     hb_font_paint_glyph(hb.font, glyph, hb.painter.?, &state, options.palette, hbColor(options.foreground));

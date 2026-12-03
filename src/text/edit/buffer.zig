@@ -78,6 +78,7 @@ pub const Buffer = struct {
         std.debug.assert(from <= to and to <= b.len());
         if (bytes.len > b.free() + (to - from)) return error.NoSpace;
         b.delete(from, to);
+        // tidy: allow(swallowed-error) the check above left room for `bytes` after the delete.
         b.insert(from, bytes) catch unreachable;
     }
 

@@ -301,7 +301,9 @@ pub const Face = struct {
         const bearing = if (g <= last) row + 2 else (last + 1) * 4 + (g - last - 1) * 2;
         // parse sized hmtx for every glyph, so these reads cannot fail.
         return .{
+            // tidy: allow(swallowed-error) `parse` checked hmtx covers every glyph.
             .advance = read(u16, face.hmtx, row) catch unreachable,
+            // tidy: allow(swallowed-error) `parse` checked hmtx covers every glyph.
             .left_bearing = read(i16, face.hmtx, bearing) catch unreachable,
         };
     }

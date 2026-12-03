@@ -83,15 +83,19 @@ pub const Shaper = struct {
     }
 
     /// Shapes `text` into `run` (replacing what it held). Fails with `error.NoSpace`, `run.len`
-    /// then unspecified, when the run's columns are too short for the text's code points.
+    /// then unspecified, when the run's columns are too short for the text's code points. A
+    /// damaged ligature or mark lookup is applied up to the point where its data fails to read,
+    /// and shaping goes on: font damage degrades the run, it does not fail the call.
     pub fn shape(s: *const Shaper, text: []const u8, run: *Run, features: Features) error{NoSpace}!void {
         try map(&s.face, text, run);
+        // tidy: allow(swallowed-error) a damaged GSUB lookup stops where it fails; best effort.
         if (features.liga) for (s.liga.slice()) |index| s.ligatures(index, run) catch {};
         advances(&s.face, run);
         if (features.mark) for (run.glyph[0..run.len], run.advance[0..run.len]) |g, *a| {
             a.* = if (s.isMark(g)) 0 else a.*;
         };
         if (features.kern) s.kern(run);
+        // tidy: allow(swallowed-error) a damaged GPOS lookup stops where it fails; best effort.
         if (features.mark) for (s.marks.slice()) |index| s.attach(index, run) catch {};
     }
 

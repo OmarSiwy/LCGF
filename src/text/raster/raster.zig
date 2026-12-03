@@ -408,10 +408,12 @@ pub fn pixel(b: Box, px: []const u8, x: i32, y: i32) u8 {
     return px[@as(usize, @intCast(r)) * b.w + @as(usize, @intCast(c))];
 }
 
-/// Rasterises one reference glyph here, into the caller's buffers.
+/// Rasterises one reference glyph here, into the caller's buffers. Meant for the face the
+/// reference images came from: its outline of `r.cp` must load into `o`, or safe builds panic.
 pub fn render(face: opentype.Face, r: Ref, o: *Outline, acc: []f32, out: []u8) struct { Box, []u8 } {
     o.points = 0;
     o.contours = 0;
+    // tidy: allow(swallowed-error) a test helper over the reference face, whose outlines load.
     face.outline(face.cmap.glyph(r.cp), o) catch unreachable;
     const scale = @as(f32, @floatFromInt(r.px)) / @as(f32, @floatFromInt(face.units_per_em));
     const dx = @as(f32, @floatFromInt(r.offset)) / 64;

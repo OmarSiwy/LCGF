@@ -1,5 +1,7 @@
 //! The Unicode 16.0.0 conformance files, run against the package: `zig build conformance`.
 //! A separate test step because they take seconds, not milliseconds, in Debug.
+// tidy: allow-file(swallowed-error) a test step over the pinned UCD test files: a line that
+// does not parse is a broken fixture, and `catch unreachable` stops the Debug test run on it.
 
 const std = @import("std");
 const lcgf = @import("lcgf");

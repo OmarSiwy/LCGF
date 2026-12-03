@@ -259,12 +259,15 @@ pub const Stack = struct {
             const lead: usize = @intFromBool(list[0].start != 0);
             const m = lead + list.len;
             var sp: spans_.Spans = .{ .start = rows.start[used..][0..m], .font = rows.font[used..][0..m], .px = rows.px[used..][0..m], .color = rows.color[used..][0..m] };
+            // `sp` has exactly `m` rows: the lead span plus one per listed span.
+            // tidy: allow(swallowed-error) `m` rows fit the `m` pushes.
             if (lead == 1) _ = sp.push(0, tx.c.font[k], tx.c.px[k], tx.c.color[k]) catch unreachable;
             // Starts stay inside the leaf's stored text (`Strings` may have cut it) and ascend.
             var prev: u32 = 0;
             for (list) |x| {
                 prev = @max(prev, @min(x.start, tx.c.bytes[k]));
                 const ts = x.style;
+                // tidy: allow(swallowed-error) `m` rows fit the `m` pushes.
                 _ = sp.push(prev, @backingInt(ts.font), ts.px, ts.color.bitsOf()) catch unreachable;
             }
             rows.spans[r] = sp;

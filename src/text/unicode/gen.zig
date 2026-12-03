@@ -136,6 +136,10 @@ fn longBidi(comptime E: type, name: []const u8) ?E {
     return null;
 }
 
+fn badField(field: []const u8, err: anyerror) noreturn {
+    std.debug.panic("gen: bad code point field '{s}' in a UCD file: {s}", .{ field, @errorName(err) });
+}
+
 /// Data lines and `# @missing:` lines of a UCD file: a code point range and up to two fields.
 const Lines = struct {
     text: []const u8,
@@ -156,8 +160,12 @@ const Lines = struct {
             var f = std.mem.splitScalar(u8, ln, ';');
             const cps = std.mem.trim(u8, f.next().?, " ");
             const dots = std.mem.indexOf(u8, cps, "..");
-            const lo = std.fmt.parseInt(u21, if (dots) |d| cps[0..d] else cps, 16) catch unreachable;
-            const hi = if (dots) |d| std.fmt.parseInt(u21, cps[d + 2 ..], 16) catch unreachable else lo;
+            // A malformed UCD file stops the build with the offending field, in every mode.
+            const lo = std.fmt.parseInt(u21, if (dots) |d| cps[0..d] else cps, 16) catch |err| badField(cps, err);
+            const hi = if (dots) |d|
+                std.fmt.parseInt(u21, cps[d + 2 ..], 16) catch |err| badField(cps, err)
+            else
+                lo;
             var e: Entry = .{ .lo = lo, .hi = hi, .fields = .{ "", "" } };
             for (&e.fields) |*field| field.* = std.mem.trim(u8, f.next() orelse "", " ");
             return e;

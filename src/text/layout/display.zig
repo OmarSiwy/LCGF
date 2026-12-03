@@ -84,6 +84,8 @@ pub fn prepare(out: *Buffer, text: []const u8, options: Options) error{ NoSpace,
 
 fn append(out: *Buffer, cp: u21, source: u32) error{NoSpace}!void {
     var bytes: [4]u8 = undefined;
+    // Every `cp` is a scalar: `utf8.decode` output, the validated mask, or a table mapping.
+    // tidy: allow(swallowed-error) a scalar always encodes.
     const n: usize = std.unicode.utf8Encode(cp, &bytes) catch unreachable;
     if (out.bytes.len - out.len < n or out.source.len - out.len <= n) return error.NoSpace;
     @memcpy(out.bytes[out.len..][0..n], bytes[0..n]);

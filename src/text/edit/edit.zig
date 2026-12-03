@@ -284,6 +284,7 @@ pub const Editor = struct {
         r.full = r.full or n < c.text.len;
         if (n == 0) return;
         const at = ed.caret;
+        // tidy: allow(swallowed-error) `n` is at most `ed.b.free()`, so the insert has room.
         ed.b.insert(at, c.text[0..n]) catch unreachable;
         ed.preedit = .{ at, at + n };
         ed.preedit_sel = .{ at + @min(c.range[0], n), at + @min(c.range[1], n) };
@@ -453,6 +454,7 @@ pub const Editor = struct {
         r.full = r.full or n < bytes.len;
         if (n == 0) return;
         if (ed.history.push(.insert, ed.caret, @intCast(n), ed.caret, ed.anchor, join)) |d| @memcpy(d, bytes[0..n]);
+        // tidy: allow(swallowed-error) `n` is at most `ed.b.free()`, so the insert has room.
         ed.b.insert(ed.caret, bytes[0..n]) catch unreachable;
         ed.caret += @intCast(n);
         ed.anchor = ed.caret;

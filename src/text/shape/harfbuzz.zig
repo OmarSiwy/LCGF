@@ -429,6 +429,7 @@ pub const HarfBuzz = struct {
         const em: f32 = @floatFromInt(upem);
         const scale = options.px / em;
         try lcgf.surface.clear(destination, @splat(0));
+        // tidy: allow(swallowed-error) the same clear just succeeded; an errdefer cannot return.
         errdefer lcgf.surface.clear(destination, @splat(0)) catch {};
         try lcgf.svg.paint(document, destination, .{
             .viewport = .{ .x0 = 0, .y0 = 0, .x1 = em, .y1 = em },

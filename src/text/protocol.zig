@@ -207,7 +207,11 @@ pub const Mono = struct {
     /// slice of `out`. Returns the number of quads written; stops quietly when `out` is full
     /// (the last row is then overwritten in place, never past the end).
     pub fn quads(font: Mono, d: *const DrawList, out: []Quad, glyphs: Glyphs) u32 {
-        return font.quadsFor(FullGrid, d, out, glyphs) catch unreachable;
+        std.debug.assert(out.len >= 1);
+        var n: u32 = 0;
+        // `FullGrid.uv` has an empty error set, so the switch below has no prong to take.
+        for (0..d.run_len) |k| n = font.appendRun(FullGrid, d, @intCast(k), out, glyphs, n) catch |e| switch (e) {};
+        return n;
     }
 
     /// The same metrics and geometry, with UVs from a static atlas subset.
@@ -282,7 +286,12 @@ pub const Mono = struct {
         return n;
     }
 
-    fn appendRun(font: Mono, comptime Grid: type, d: *const DrawList, k: u32, out: []Quad, glyphs: Glyphs, start: u32) error{GlyphOutsideSubset}!u32 {
+    // The error set is inferred per `Grid`: empty for `FullGrid`, so its callers need no catch.
+    // tidy: allow(large-generic-function) `Grid` is a comptime UV table (two instantiations); a
+    // runtime table would put an indirect call in the per-glyph loop (A5).
+    fn appendRun(font: Mono, comptime Grid: type, d: *const DrawList, k: u32, out: []Quad, glyphs: Glyphs, start: u32) !u32 {
+        std.debug.assert(k < d.run_len);
+        std.debug.assert(start < out.len);
         const r = d.runs[k];
         const adv = @max(r.px * font.advance, 1e-6);
         const line = r.px * font.line;
@@ -475,7 +484,7 @@ pub fn MonoParagraphsOf(comptime with: Features) type {
             for (0..d.run_len) |k_| {
                 const k: u32 = @intCast(k_);
                 const listed = next < p.rows.len and p.rows[next] == k;
-                n = if (listed) p.appendStyled(d, tx, k, p.styles[next], out, glyphs, n) else p.mono.appendRun(FullGrid, d, k, out, glyphs, n) catch unreachable;
+                n = if (listed) p.appendStyled(d, tx, k, p.styles[next], out, glyphs, n) else p.mono.appendRun(FullGrid, d, k, out, glyphs, n) catch |e| switch (e) {};
                 next += @intFromBool(listed);
             }
             return n;
@@ -625,7 +634,7 @@ pub fn MonoParagraphsOf(comptime with: Features) type {
                 .rect = .{ x, y, x + adv, y + cell },
                 .clip = r.clip,
                 .params = .{ 0, 0, 0, 0 },
-                .uv = FullGrid.uv(b) catch unreachable,
+                .uv = FullGrid.uv(b) catch |e| switch (e) {},
                 .fill = color,
                 .border_color = 0,
                 .radii = @splat(0),

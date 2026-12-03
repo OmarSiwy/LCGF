@@ -120,6 +120,11 @@ fn read(comptime T: type, data: []const u8, at: usize) Error!T {
     if (at > data.len or data.len - at < @sizeOf(T)) return error.Truncated;
     return std.mem.readInt(T, data[at..][0..@sizeOf(T)], .big);
 }
+// A MathConstants value inside the 214 bytes `parse` bounds-checked, so it cannot fail.
+fn constant(comptime T: type, d: []const u8, at: usize) f32 {
+    std.debug.assert(at + @sizeOf(T) <= d.len);
+    return @floatFromInt(std.mem.readInt(T, d[at..][0..@sizeOf(T)], .big));
+}
 fn tail(data: []const u8, at: usize) Error![]const u8 {
     if (at > data.len) return error.Truncated;
     return data[at..];
@@ -173,16 +178,19 @@ pub const Font = struct {
         return .{ .data = data, .scale = px / @as(f32, @floatFromInt(units_per_em)), .constants = constants, .glyph_info = glyph_info, .variants = variants };
     }
 
+    /// Reads the face's MathConstants scaled to the font's pixel size. Asserts that the table
+    /// reaches the end of `degree_raise`, which `parse` checked.
     pub fn metrics(font: Font) Metrics {
         const d = font.data[font.constants..];
+        std.debug.assert(d.len >= 214);
         var m: Metrics = .{
-            .script_scale = @as(f32, @floatFromInt(read(i16, d, 0) catch unreachable)) * 0.01,
-            .scriptscript_scale = @as(f32, @floatFromInt(read(i16, d, 2) catch unreachable)) * 0.01,
-            .delimited_min_height = @as(f32, @floatFromInt(read(u16, d, 4) catch unreachable)) * font.scale,
-            .display_operator_min_height = @as(f32, @floatFromInt(read(u16, d, 6) catch unreachable)) * font.scale,
-            .degree_raise = @as(f32, @floatFromInt(read(i16, d, 212) catch unreachable)) * 0.01,
+            .script_scale = constant(i16, d, 0) * 0.01,
+            .scriptscript_scale = constant(i16, d, 2) * 0.01,
+            .delimited_min_height = constant(u16, d, 4) * font.scale,
+            .display_operator_min_height = constant(u16, d, 6) * font.scale,
+            .degree_raise = constant(i16, d, 212) * 0.01,
         };
-        for (&m.values, 0..) |*v, i| v.* = @as(f32, @floatFromInt(read(i16, d, 8 + i * 4) catch unreachable)) * font.scale;
+        for (&m.values, 0..) |*v, i| v.* = constant(i16, d, 8 + i * 4) * font.scale;
         return m;
     }
 

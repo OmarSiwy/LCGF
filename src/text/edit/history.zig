@@ -118,6 +118,7 @@ pub const History = struct {
             switch (c.kind[i]) {
                 .insert => b.delete(c.at[i], c.at[i] + c.len[i]),
                 // The text is back to how it was before row `i`, so its bytes fit again.
+                // tidy: allow(swallowed-error) see above: the insert has room.
                 .delete => b.insert(c.at[i], h.bytes[c.from[i]..][0..c.len[i]]) catch unreachable,
             }
         }
@@ -136,6 +137,7 @@ pub const History = struct {
             const i = h.top;
             switch (c.kind[i]) {
                 .insert => {
+                    // tidy: allow(swallowed-error) redo restores the text it fitted.
                     b.insert(c.at[i], h.bytes[c.from[i]..][0..c.len[i]]) catch unreachable;
                     after = c.at[i] + c.len[i];
                 },
