@@ -1,6 +1,11 @@
 //! Draw list: what a renderer consumes. Flat arrays and u32 indices only; every row type that
 //! crosses to the GPU is `extern` with `[4]f32` fields, because `@Vector` is not allowed in an
 //! extern struct. Tier 0. Ported from prototype/ui.zig ("Draw list").
+//!
+//! In: the caller's buffer, carved by `DrawList.init`. Out: the rows `paint.emit` writes and a
+//! renderer reads. The row sizes are pinned in `comptime` blocks beside the types: a renderer
+//! declares its vertex attributes at these offsets (src/render/shaders/quad.wgsl), so a change
+//! is a change to every back end. Cites nothing beyond the prototype.
 
 const std = @import("std");
 const mem = @import("../core/mem.zig");
@@ -32,6 +37,13 @@ pub const Quad = extern struct {
     xform: [6]f32 = .{ 1, 0, 0, 1, 0, 0 },
     /// Corner radii of `clip` (top-left, top-right, bottom-right, bottom-left); 0 is square.
     clip_radii: [4]f32 = .{ 0, 0, 0, 0 },
+
+    comptime {
+        // The quad pipeline's 136-byte instance row, with no padding: the field sizes sum to it.
+        std.debug.assert(@sizeOf(Quad) == 136);
+        std.debug.assert(@alignOf(Quad) == 4);
+        std.debug.assert(5 * 16 + 4 * 4 + 6 * 4 + 4 * 4 == @sizeOf(Quad));
+    }
 };
 
 /// One text node's run, for the renderer's text pass.
@@ -53,6 +65,13 @@ pub const TextRun = extern struct {
     /// Layout-to-screen geometry, shared with the surrounding box.
     xform: [6]f32 = .{ 1, 0, 0, 1, 0, 0 },
     clip_radii: [4]f32 = .{ 0, 0, 0, 0 },
+
+    comptime {
+        // 96 bytes with no padding: the field sizes sum to it.
+        std.debug.assert(@sizeOf(TextRun) == 96);
+        std.debug.assert(@alignOf(TextRun) == 4);
+        std.debug.assert(2 * 16 + 4 * 4 + 2 * 2 + 4 + 6 * 4 + 4 * 4 == @sizeOf(TextRun));
+    }
 };
 
 /// A rectangle handed back to the host, which draws it with its own pipeline.
@@ -67,6 +86,13 @@ pub const CustomDraw = extern struct {
     xform: [6]f32 = .{ 1, 0, 0, 1, 0, 0 },
     clip_radii: [4]f32 = .{ 0, 0, 0, 0 },
     opacity: f32 = 1,
+
+    comptime {
+        // 92 bytes of fields and 4 of tail padding (the last term): `data` aligns the row to 8.
+        std.debug.assert(@sizeOf(CustomDraw) == 96);
+        std.debug.assert(@alignOf(CustomDraw) == 8);
+        std.debug.assert(2 * 16 + 8 + 2 * 4 + 6 * 4 + 4 * 4 + 4 + 4 == @sizeOf(CustomDraw));
+    }
 };
 
 /// A canvas node's batch (`Frame.canvas`): `ranges` of `instances` under `camera`, coloured by
@@ -143,6 +169,9 @@ pub const DrawList = struct {
     /// whole rect with alpha 1, front to back.
     pub const Depth = struct { quad: []f32, cmd: []f32, opaques: []u32 };
 
+    /// An empty list carved from `carver` for `nodes` quads, `texts` runs and `customs` custom
+    /// draws, each table with one spare row (emitters write first and advance after). A counting
+    /// carver (`.buf = null`) sizes the buffer. `canvases` stays empty.
     pub fn init(carver: *mem.Carver, nodes: u32, texts: u32, customs: u32) DrawList {
         // One spare row everywhere: emitters write first and advance after.
         const ops = nodes + texts + customs + 4;
@@ -156,8 +185,10 @@ pub const DrawList = struct {
         };
     }
 
-    /// Command `i` as a tagged union, for a renderer's one switch per command.
+    /// Command `i` as a tagged union, for a renderer's one switch per command. Asserts that `i`
+    /// is less than `cmd_len`.
     pub fn command(d: *const DrawList, i: u32) Cmd {
+        std.debug.assert(i < d.cmd_len);
         const key = d.cmd.key[i];
         return switch (@as(Kind, @fromBackingInt(d.cmd.kind[i]))) {
             .quads => .{ .quads = .{
@@ -172,7 +203,8 @@ pub const DrawList = struct {
         };
     }
 
-    /// The instance data, ready for one buffer write.
+    /// The instance data, ready for one buffer write: a view of `quads[0..quad_len]`, valid
+    /// until the next paint rewrites the rows.
     pub fn quadBytes(d: *const DrawList) []const u8 {
         return std.mem.sliceAsBytes(d.quads[0..d.quad_len]);
     }
