@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### New
+
+- `widgets` (the kit, src/widgets/kit.zig) takes the forms zgui offers for loops, integers and disabled groups. An id may be a name with an index, `.{ .row, i }`, which is `Id.from("row").with(i)`, with no id stack to balance. `ui.slider` takes a pointer to any integer as well as a `*f32`. A drag rounds the integer to the nearest whole number, and on a range under 100 wide each arrow key moves it by one instead of a hundredth of the range, so a 0 to 10 slider is not stuck under the keys. Assistive technology reads the whole number too. `ui.disabled(off)` opens `base.disabled`'s group. A `*f32` slider and the other id forms are unchanged. Tests "kit: an integer slider moves in whole steps and reports the whole number", "kit: an unsigned slider clamps at its ends", "kit: a button in a disabled group takes no click", and `test idOf`.
+
 ## 0.3.4 — 2026-11-30
 
 [v0.3.4](https://github.com/OmarSiwy/LCGF/releases/tag/v0.3.4) ([v0.3.3...v0.3.4](https://github.com/OmarSiwy/LCGF/compare/v0.3.3...v0.3.4)): the Wayland GPU window without its 100 ms stalls and with a refresh less latency, and the software window instead of a CPU Vulkan device. No API breaks; `text.Options` gains `warm`, and a Vulkan window with only a CPU device now opens in software (see Changed).

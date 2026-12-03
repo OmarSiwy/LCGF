@@ -4104,7 +4104,7 @@ Kit: the runtime front end's common widgets behind one value that holds the fram
 ### Top level
 
 - `fn on(f: *Frame, th: *const Theme) Kit`: The kit over frame `f` with theme `th`, for this frame.
-- `fn idOf(id: anytype) Id`: `id` as an `Id`: an `Id` as it is, an enum literal hashed while compiling.
+- `fn idOf(id: anytype) Id`: `id` as an `Id`: an `Id` as it is, an enum literal hashed while compiling, and a pair `.{ name, index }` of either with an integer as `idOf(name).with(index)`.
 
 ### `Kit` (struct)
 
@@ -4118,7 +4118,8 @@ Fields: `f`, `theme`
 - `fn text(ui: Kit, comptime fmt: []const u8, args: anytype) Node`: Text of `args` formatted by `fmt` (`std.fmt`), written into the frame's strings: no buffer of the caller's.
 - `fn button(ui: Kit, id: anytype, o: ButtonOptions) Response`: A button; `clicked` is set the frame it fires.
 - `fn checkbox(ui: Kit, id: anytype, value: anytype, o: CheckboxOptions) Response`: A checkbox over `value` (a `*bool` or a `*Check`), toggled by a click or Space.
-- `fn slider(ui: Kit, id: anytype, value: *f32, o: SliderOptions) Response`: A slider over `value`, from `lo` at the left end to `hi` at the right.
+- `fn slider(ui: Kit, id: anytype, value: anytype, o: SliderOptions) Response`: A slider over `value`, from `lo` at the left end to `hi` at the right.
+- `fn disabled(ui: Kit, off: bool) Node`: Opens a group whose widgets take no input while `off` and are drawn at the theme's `disabled_opacity` (`base.disabled`; zgui's `beginDisabled`).
 - `fn textfield(ui: Kit, id: anytype, state: anytype, o: TextfieldOptions) Response`: A one-line text field over `state` (a `*textfield.Text(cap)`), showing `hint` while empty; what the input did to the text is `state.result`.
 
 ## `lcgf.widgets_label` (src/widgets/label.zig)

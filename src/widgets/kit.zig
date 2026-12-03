@@ -8,9 +8,10 @@
 //!     _ = ui.slider(.gain, &app.gain, .{ .lo = 0, .hi = 4 });
 //!     _ = ui.text("Gain {d:.1} dB", .{app.gain});
 //!
-//! An id is an enum literal (hashed while compiling, as `Id.from`) or an `Id` for one made at
-//! run time (`Id.from("row").with(i)`). Options are checked while compiling: a misspelt one is
-//! a compile error that names it.
+//! An id is an enum literal (hashed while compiling, as `Id.from`), an `Id` for one made at
+//! run time, or a pair of either with an index for widgets made in a loop: `.{ .row, i }` is
+//! `Id.from("row").with(i)` (zgui's `pushIntId`, without an id stack to balance). Options are
+//! checked while compiling: a misspelt one is a compile error that names it.
 
 const std = @import("std");
 const types = @import("../core/types.zig");
@@ -57,9 +58,59 @@ pub const Kit = struct {
 
     pub const SliderOptions = struct { lo: f32 = 0, hi: f32 = 1 };
 
-    /// A slider over `value`, from `lo` at the left end to `hi` at the right.
-    pub fn slider(ui: Kit, id: anytype, value: *f32, o: SliderOptions) Response {
-        return slider_zig.slider(ui.f, ui.theme, idOf(id), value, o.lo, o.hi);
+    /// A slider over `value`, from `lo` at the left end to `hi` at the right. `value` is a
+    /// `*f32`, or a pointer to an integer, which moves in whole steps (zgui's `sliderInt`): a
+    /// drag rounds it to the nearest integer, and on a range under 100 wide each arrow key
+    /// moves it by one (Page Up and Page Down by ten) instead of a hundredth of the range.
+    /// Asserts that an integer slider's ends are integers within 2^24 of zero, where `f32`
+    /// holds every integer exactly, and that its integer type holds both ends.
+    pub fn slider(ui: Kit, id: anytype, value: anytype, o: SliderOptions) Response {
+        const T = @typeInfo(@TypeOf(value)).pointer.child;
+        if (T == f32) return slider_zig.slider(ui.f, ui.theme, idOf(id), value, o.lo, o.hi);
+        if (@typeInfo(T) != .int) @compileError("a slider's value is a *f32 or a pointer to an " ++
+            "integer, not " ++ @typeName(@TypeOf(value)));
+        const min: f32 = @floatFromInt(std.math.minInt(T));
+        const max: f32 = @floatFromInt(std.math.maxInt(T));
+        std.debug.assert(@min(o.lo, o.hi) >= min);
+        std.debug.assert(@max(o.lo, o.hi) <= max);
+        var v: f32 = @floatFromInt(value.*);
+        const r = sliderWhole(ui, idOf(id), &v, o);
+        value.* = @intFromFloat(v);
+        return r;
+    }
+
+    /// The body of an integer `slider`, over `v` as a float holding a whole number: one copy
+    /// for every integer type (a thin generic shell over it, rule C3).
+    fn sliderWhole(ui: Kit, id: Id, v: *f32, o: SliderOptions) Response {
+        const exact: f32 = 1 << 24;
+        std.debug.assert(@abs(o.lo) <= exact);
+        std.debug.assert(@abs(o.hi) <= exact);
+        std.debug.assert(@round(o.lo) == o.lo);
+        std.debug.assert(@round(o.hi) == o.hi);
+        std.debug.assert(@round(v.*) == v.*);
+        const before = v.*;
+        const r = slider_zig.slider(ui.f, ui.theme, id, v, o.lo, o.hi);
+        const span = @abs(o.hi - o.lo);
+        // A key step is a hundredth of the range (`slider.keyed`). On a range under 100 wide
+        // that is under one, so the keys' move is counted in steps and each step is one whole
+        // number. A drag sets the value from the pointer, so it is only rounded.
+        const counted = !r.held and span < 100 and span > 0;
+        const whole = if (counted) before + @round((v.* - before) / (span / 100)) else @round(v.*);
+        v.* = std.math.clamp(whole, @min(o.lo, o.hi), @max(o.lo, o.hi));
+        // The slider opened its track and one thumb leaf: the track is the row before last.
+        // Assistive technology reads the value from it, so it gets the whole number too.
+        const t = ui.f.tree();
+        const track = t.len - 2;
+        std.debug.assert(t.c.id[track] == @backingInt(id));
+        t.c.value[track] = v.*;
+        return r;
+    }
+
+    /// Opens a group whose widgets take no input while `off` and are drawn at the theme's
+    /// `disabled_opacity` (`base.disabled`; zgui's `beginDisabled`). The caller closes it with
+    /// `ui.f.close()` and, for assistive technology, marks it with `base.disabledState`.
+    pub fn disabled(ui: Kit, off: bool) Node {
+        return base.disabled(ui.f, ui.theme, off);
     }
 
     pub const TextfieldOptions = struct { hint: []const u8 = "" };
@@ -76,12 +127,28 @@ pub fn on(f: *Frame, th: *const Theme) Kit {
     return .{ .f = f, .theme = th };
 }
 
-/// `id` as an `Id`: an `Id` as it is, an enum literal hashed while compiling.
+/// `id` as an `Id`: an `Id` as it is, an enum literal hashed while compiling, and a pair
+/// `.{ name, index }` of either with an integer as `idOf(name).with(index)`. Asserts that the
+/// index is not negative and fits in a `u32`.
 pub fn idOf(id: anytype) Id {
     const T = @TypeOf(id);
     if (T == Id) return id;
     if (T == @EnumLiteral()) return comptime Id.from(@tagName(id));
-    @compileError("an id is an enum literal (`.save`) or an `Id`, not " ++ @typeName(T));
+    if (comptime !isIndexed(T)) @compileError("an id is an enum literal (`.save`), an `Id`, " ++
+        "or one of them with an index (`.{ .row, i }`), not " ++ @typeName(T));
+    const name: Id = if (@TypeOf(id[0]) == Id) id[0] else comptime Id.from(@tagName(id[0]));
+    return name.with(@intCast(id[1]));
+}
+
+/// Whether `T` is a tuple of a name (an enum literal or an `Id`) and an integer index.
+fn isIndexed(comptime T: type) bool {
+    const info = @typeInfo(T);
+    if (info != .@"struct") return false;
+    const fields = info.@"struct".field_types;
+    if (!info.@"struct".is_tuple or fields.len != 2) return false;
+    const Name = fields[0];
+    const Index = @typeInfo(fields[1]);
+    return (Name == Id or Name == @EnumLiteral()) and (Index == .int or Index == .comptime_int);
 }
 
 const testing = std.testing;
@@ -175,6 +242,65 @@ const space_down: Input.Event = .{ .kind = .press, .code = route_keys.space };
 const space_up: Input.Event = .{ .kind = .release, .code = route_keys.space };
 const ctrl: Input.Mods = .{ .ctrl = true };
 const ctrl_enter: Input.Event = .{ .kind = .press, .code = route_keys.enter, .mods = ctrl };
+
+test idOf {
+    // A name with an index is the name's id `with` the index, at compile time or at run time.
+    try testing.expectEqual(Id.from("row").with(3), idOf(.{ .row, 3 }));
+    var i: usize = 7;
+    _ = &i;
+    try testing.expectEqual(Id.from("row").with(7), idOf(.{ .row, i }));
+    try testing.expectEqual(Id.from("row").with(7).with(2), idOf(.{ idOf(.{ .row, i }), 2 }));
+    try testing.expect(idOf(.{ .row, 0 }) != idOf(.{ .row, 1 }));
+}
+
+test "kit: an integer slider moves in whole steps and reports the whole number" {
+    const S = struct {
+        const Seen = struct { value: i32, reported: f32 };
+        value: i32 = 0,
+        fn build(s: *@This(), f: *Frame) Seen {
+            _ = on(f, &Theme.default).slider(.w, &s.value, .{ .lo = -3, .hi = 3 });
+            return .{ .value = s.value, .reported = f.tree().c.value[f.tree().find(.from("w"))] };
+        }
+    };
+    const right: Input.Event = .{ .kind = .press, .code = route_keys.right };
+    const left: Input.Event = .{ .kind = .press, .code = route_keys.left };
+    // The press at the middle of the track set 0; a hundredth of the range rounds back to 0,
+    // so Right takes one whole step instead.
+    try testing.expectEqual(S.Seen{ .value = 1, .reported = 1 }, try atKey(S, &.{right}));
+    try testing.expectEqual(S.Seen{ .value = -2, .reported = -2 }, try atKey(S, &.{ left, left }));
+    const end: Input.Event = .{ .kind = .press, .code = route_keys.end };
+    try testing.expectEqual(S.Seen{ .value = 3, .reported = 3 }, try atKey(S, &.{ end, right }));
+}
+
+test "kit: an unsigned slider clamps at its ends" {
+    const S = struct {
+        const Seen = u8;
+        value: u8 = 0,
+        fn build(s: *@This(), f: *Frame) u8 {
+            _ = on(f, &Theme.default).slider(.w, &s.value, .{ .lo = 0, .hi = 10 });
+            return s.value;
+        }
+    };
+    const home: Input.Event = .{ .kind = .press, .code = route_keys.home };
+    const left: Input.Event = .{ .kind = .press, .code = route_keys.left };
+    try testing.expectEqual(@as(u8, 5), try atKey(S, &.{}));
+    try testing.expectEqual(@as(u8, 0), try atKey(S, &.{ home, left }));
+}
+
+test "kit: a button in a disabled group takes no click" {
+    const B = struct {
+        const Seen = bool;
+        off: bool = true,
+        fn build(b: *@This(), f: *Frame) bool {
+            const ui = on(f, &Theme.default);
+            _ = ui.disabled(b.off);
+            const clicked = ui.button(.w, .{ .label = "Go" }).clicked;
+            f.close();
+            return clicked;
+        }
+    };
+    try testing.expect(!try atKey(B, &.{enter_down}));
+}
 
 test "button: the production widget fires on Enter and Space's release only" {
     const B = struct {

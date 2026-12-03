@@ -63,7 +63,10 @@ _ = ui.slider(.gain, &app.gain, .{ .lo = 0, .hi = 4 });
 ```
 
 `ui.text` formats straight into the frame's string storage, so a temporary buffer is never
-needed.
+needed. A widget made in a loop takes its name with an index, `.{ .row, i }`, which is
+`Id.from("row").with(i)`. `ui.slider` also takes a pointer to an integer, which moves in whole
+steps, and `ui.disabled(off)` opens a group that takes no input while `off`; close it with
+`f.close()`.
 
 ## Write your own widget
 
