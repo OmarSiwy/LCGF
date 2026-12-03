@@ -2,9 +2,32 @@
 
 ## Unreleased
 
+## 0.5.0 — 2026-12-03
+
+[v0.5.0](https://github.com/OmarSiwy/LCGF/releases/tag/v0.5.0) ([v0.3.4...v0.5.0](https://github.com/OmarSiwy/LCGF/compare/v0.3.4...v0.5.0)): the kit's loop ids, integer sliders and disabled groups; a faster software renderer, text breaking, shaping and distance fields; four crashes fixed; and the contracts of the public API stated in its doc comments. No API breaks: `kit.slider` takes `value: anytype` instead of `*f32`, which every existing call still passes.
+
 ### New
 
 - `widgets` (the kit, src/widgets/kit.zig) takes the forms zgui offers for loops, integers and disabled groups. An id may be a name with an index, `.{ .row, i }`, which is `Id.from("row").with(i)`, with no id stack to balance. `ui.slider` takes a pointer to any integer as well as a `*f32`. A drag rounds the integer to the nearest whole number, and on a range under 100 wide each arrow key moves it by one instead of a hundredth of the range, so a 0 to 10 slider is not stuck under the keys. Assistive technology reads the whole number too. `ui.disabled(off)` opens `base.disabled`'s group. A `*f32` slider and the other id forms are unchanged. Tests "kit: an integer slider moves in whole steps and reports the whole number", "kit: an unsigned slider clamps at its ends", "kit: a button in a disabled group takes no click", and `test idOf`.
+- `zig build text-bench` (bench/micro/textbench.zig): the text passes over 4,480 bytes of Latin, CJK, Hangul, Arabic and emoji, in ns per byte, glyph or pixel, with a digest of the raster and distance images. bench/micro/drawpaths.zig (path building and SVG path data) and bench/micro/bandsbench.zig (the software renderer's band pool) are run as their headers say.
+
+### Changed
+
+Measured in ReleaseFast for `-Dcpu=x86_64_v3` with Zig 0.18.0-dev.1151+8dfb7a7cc on a shared 4-vCPU Xeon at 2.30 GHz, the fastest of many runs. Every fast path keeps its first version beside it and a test that the two agree; no pixel changes (`ci/run.sh sw-golden`, and the image digests of the text bench).
+
+- Software renderer: a translucent span or rounded frame is masked once rather than per vector, `swbench`'s translucent scene from 3132 to 2430 µs (rounded 5% faster, bordered 4%). The band pool's atomics sit on their own cache lines: at 4 threads a band costs 28.5 ns instead of 46.6 (1,024 bands).
+- Text: the line, word and script break iterators look each code point up once, 13.10 to 10.61, 5.20 to 4.92 and 3.22 to 2.52 ns per byte. Kerning reads each glyph's GDEF class once, 58.5 to 56.1 ns per glyph. `sdf.distances` computes each segment's direction and length once per call instead of once per pixel, 43.7 to 38.2 ns per pixel; its branch census baseline rises by the check and setup loop before the pixel loop.
+- Draw: `Path.add` and SVG path data keep their counts in locals, 2.95 to 2.65 ns per verb and 2.38 to 2.01 ns per byte.
+- Doc comments of the public API state what each function asserts, invalidates and leaves to its caller, and assertions check those preconditions in Debug and ReleaseSafe builds. A call that broke one was already wrong; it now stops at the assertion instead of misbehaving later. The perf_tidy baseline falls from 9,691 findings to 9,074.
+- `datepicker.title` and `valueText` assert that their buffer holds `text_capacity` (32) bytes and the day is `first_day` (0001-01-01) or later; a release build given less writes empty text.
+
+### Fixed
+
+- A number field holding 1e24 or more, or less than about 1e-14, panicked: its text was longer than the 24-byte buffer. Those values are written in e notation. Test "format: a value whose decimal text is longer than the buffer is written in e notation".
+- A decoration whose shadow spread, blur, offset or padding overflowed f32 panicked in `decoration.bounds` and `paint` ("attempt to unwrap error: InvalidGeometry"). Its insets are clamped to the finite range. Test "an inset, spread or blur that overflows f32 paints and bounds without failing".
+- A scroll area given a NaN or infinite offset panicked while building its rows; it now reports the failure through `ui.fail` and builds them at offset 0.
+- A date picker's title or value text for a buffer too short for it, or for a day before year 1, reached a `catch unreachable` or a negative year's cast (see Changed). Test `text_capacity`.
+- tools/stylegen/stylegen.py writes its generated file's header as a `//!` module comment, as the committed file has it.
 
 ## 0.3.4 — 2026-11-30
 
