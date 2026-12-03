@@ -61,15 +61,22 @@ var chain: [1 << 17]u8 = undefined;
 /// the image decoded.
 pub fn exercise(data: []const u8) bool {
     const i = png.info(data) catch return false;
-    std.debug.assert(i.w > 0 and i.h > 0 and i.w <= png.max_side and i.h <= png.max_side);
+    std.debug.assert(i.w > 0);
+    std.debug.assert(i.h > 0);
+    std.debug.assert(i.w <= png.max_side);
+    std.debug.assert(i.h <= png.max_side);
     // A header may claim up to max_side squared; only small claims are decoded here.
     if (i.pixelBytes() > pixels.len or i.scratchBytes() > scratch.len) return false;
     const got = png.decode(data, &pixels, &scratch) catch return false;
-    std.debug.assert(got.w == i.w and got.h == i.h);
+    std.debug.assert(got.w == i.w);
+    std.debug.assert(got.h == i.h);
     // Premultiplied: no channel exceeds alpha.
     var k: usize = 0;
-    while (k < i.pixelBytes()) : (k += 4)
-        std.debug.assert(pixels[k] <= pixels[k + 3] and pixels[k + 1] <= pixels[k + 3] and pixels[k + 2] <= pixels[k + 3]);
+    while (k < i.pixelBytes()) : (k += 4) {
+        std.debug.assert(pixels[k] <= pixels[k + 3]);
+        std.debug.assert(pixels[k + 1] <= pixels[k + 3]);
+        std.debug.assert(pixels[k + 2] <= pixels[k + 3]);
+    }
     if (mipmaps.chainBytes(i.w, i.h) <= chain.len) {
         @memcpy(chain[0..i.pixelBytes()], pixels[0..i.pixelBytes()]);
         mipmaps.generate(i.w, i.h, &chain);

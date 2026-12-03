@@ -32,6 +32,16 @@ fn get(v: Json, keys: []const []const u8) Json {
     return at;
 }
 
+/// A decimal integer of CLDR's text; malformed CLDR data stops the run, as `get` does.
+fn int(text: []const u8) u64 {
+    return std.fmt.parseInt(u64, text, 10) catch |e| std.debug.panic("CLDR number '{s}': {s}", .{ text, @errorName(e) });
+}
+
+/// `std.fmt.bufPrint` into a buffer sized for every message this file prints.
+fn printed(buf: []u8, comptime format: []const u8, args: anytype) []const u8 {
+    return std.fmt.bufPrint(buf, format, args) catch std.debug.panic("cldr: a {d}-byte buffer is too small", .{buf.len});
+}
+
 fn parse(bytes: []const u8) !std.json.Parsed(Json) {
     return std.json.parseFromSlice(Json, testing.allocator, bytes, .{});
 }
@@ -57,7 +67,7 @@ fn holds(condition: []const u8, n: plural.Operands) bool {
             var word = words.next().?;
             var modulus: ?u64 = null;
             if (std.mem.eql(u8, word, "%")) {
-                modulus = std.fmt.parseInt(u64, words.next().?, 10) catch unreachable;
+                modulus = int(words.next().?);
                 word = words.next().?;
             }
             const negate = std.mem.eql(u8, word, "!=");
@@ -79,8 +89,8 @@ fn holds(condition: []const u8, n: plural.Operands) bool {
             var items = std.mem.tokenizeScalar(u8, ranges, ',');
             while (items.next()) |item| {
                 var bounds = std.mem.splitSequence(u8, item, "..");
-                const lo = std.fmt.parseInt(u64, bounds.next().?, 10) catch unreachable;
-                const hi = if (bounds.next()) |h| std.fmt.parseInt(u64, h, 10) catch unreachable else lo;
+                const lo = int(bounds.next().?);
+                const hi = if (bounds.next()) |h| int(h) else lo;
                 in = in or (integral and x >= lo and x <= hi);
             }
             all = all and (in != negate);
@@ -102,18 +112,18 @@ fn cldrCategory(rules: Json, n: plural.Operands) plural.Category {
 const rule_keys = [_][]const u8{ "pluralRule-count-zero", "pluralRule-count-one", "pluralRule-count-two", "pluralRule-count-few", "pluralRule-count-many", "pluralRule-count-other" };
 
 fn decimal(text: []const u8) plural.Operands {
-    const dot = std.mem.indexOfScalar(u8, text, '.') orelse return .int(std.fmt.parseInt(u64, text, 10) catch unreachable);
+    const dot = std.mem.indexOfScalar(u8, text, '.') orelse return .int(int(text));
     const frac = text[dot + 1 ..];
     return .{
-        .i = std.fmt.parseInt(u64, text[0..dot], 10) catch unreachable,
+        .i = int(text[0..dot]),
         .v = @intCast(frac.len),
-        .f = std.fmt.parseInt(u64, frac, 10) catch unreachable,
+        .f = int(frac),
     };
 }
 
 fn operandsText(buf: []u8, n: plural.Operands) []const u8 {
-    if (n.v == 0) return std.fmt.bufPrint(buf, "{d}", .{n.i}) catch unreachable;
-    return std.fmt.bufPrint(buf, "{d}.{d:0>[2]}", .{ n.i, n.f, n.v }) catch unreachable;
+    if (n.v == 0) return printed(buf, "{d}", .{n.i});
+    return printed(buf, "{d}.{d:0>[2]}", .{ n.i, n.f, n.v });
 }
 
 fn checkSample(tag: []const u8, locale: plural.Locale, want: plural.Category, n: plural.Operands) void {
@@ -121,7 +131,7 @@ fn checkSample(tag: []const u8, locale: plural.Locale, want: plural.Category, n:
     if (got == want) return;
     var key: [64]u8 = undefined;
     var shown: [32]u8 = undefined;
-    mismatch("plural.zig", std.fmt.bufPrint(&key, "{s} sample {s}", .{ tag, operandsText(&shown, n) }) catch unreachable, @tagName(got), @tagName(want));
+    mismatch("plural.zig", printed(&key, "{s} sample {s}", .{ tag, operandsText(&shown, n) }), @tagName(got), @tagName(want));
 }
 
 test "plural rules: every CLDR sample, and the rule text over a grid" {

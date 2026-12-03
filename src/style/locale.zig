@@ -87,8 +87,10 @@ pub const Numbers = struct {
         try numbers.emit(ascii, first, dot, out, &written);
         return out[0..written];
     }
+    /// `value` in decimal, written by `format`: the written prefix of `out`.
     pub fn integer(numbers: Numbers, value: i64, out: []u8) NumberError![]const u8 {
         var ascii: [24]u8 = undefined;
+        // tidy: allow(swallowed-error) an i64 is at most 20 bytes in decimal, `ascii` holds 24
         const bytes = std.fmt.bufPrint(&ascii, "{d}", .{value}) catch unreachable;
         return numbers.format(bytes, out);
     }

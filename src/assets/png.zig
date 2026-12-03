@@ -158,6 +158,7 @@ pub fn info(png: []const u8) Error!Info {
     if (i.w > max_side or i.h > max_side) return error.TooLarge;
 
     var seen_idat = false;
+    // Bound: each pass consumes a chunk of `png`, until IEND; `next` fails at the end of the data.
     while (true) {
         const c = try chunks.next();
         switch (c.type) {
@@ -192,6 +193,8 @@ pub fn info(png: []const u8) Error!Info {
         const ph = passLen(i.h, p[1], p[3]);
         if (pw != 0) i.raw_len += (1 + rowBytes(i, pw)) * ph;
     }
+    std.debug.assert(i.w > 0);
+    std.debug.assert(i.h > 0);
     return i;
 }
 
@@ -205,13 +208,17 @@ pub fn decode(png: []const u8, pixels: []u8, scratch: []u8) Error!Info {
 
     var chunks: Chunks = .{ .png = png };
     var at: usize = 0;
+    // Bound: the chunks `info` walked, until IEND.
     while (true) {
-        const c = chunks.next() catch unreachable; // `info` walked these already
+        // tidy: allow(swallowed-error) `info` walked these chunks already and they parsed
+        const c = chunks.next() catch unreachable;
         if (c.type == tag("IEND")) break;
         if (c.type != tag("IDAT")) continue;
         @memcpy(zlib[at..][0..c.data.len], c.data);
         at += c.data.len;
     }
+    // `info` summed the same IDAT chunks into `zlib_len`.
+    std.debug.assert(at == i.zlib_len);
 
     var in: std.Io.Reader = .fixed(zlib);
     var z: flate.Decompress = .init(&in, .zlib, &.{});

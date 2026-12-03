@@ -64,8 +64,14 @@ pub fn months(locale: plural.Locale) [12][]const u8 {
 
 /// Writes `date` in the locale's pattern for `style` and returns the written part. The year must
 /// be 1 or later (CLDR writes earlier years with an era, which no pattern here has).
+/// Fails with `NoSpaceLeft` when `out` is too short, leaving its contents unspecified.
+/// Asserts that the year is 1 or later, the month 1 to 12 and the day 1 to 31.
 pub fn format(out: []u8, locale: plural.Locale, style: Style, date: Date) error{NoSpaceLeft}![]u8 {
-    std.debug.assert(date.year >= 1 and date.month >= 1 and date.month <= 12 and date.day >= 1 and date.day <= 31);
+    std.debug.assert(date.year >= 1);
+    std.debug.assert(date.month >= 1);
+    std.debug.assert(date.month <= 12);
+    std.debug.assert(date.day >= 1);
+    std.debug.assert(date.day <= 31);
     const p = pattern(locale, style);
     const digits = number.symbols(locale).digits;
     var n: usize = 0;

@@ -54,8 +54,10 @@ pub fn format(out: []u8, locale: plural.Locale, value: i64, frac_digits: u8) err
 }
 
 /// The plural operands of `value / 10^frac_digits`, for `Catalogue.plural`.
+/// Asserts that `frac_digits` is below 20.
 pub fn operands(value: i64, frac_digits: u8) plural.Operands {
     std.debug.assert(frac_digits < 20);
+    // tidy: allow(swallowed-error) 10^19, the largest power asserted above, fits a u64
     const scale = std.math.powi(u64, 10, frac_digits) catch unreachable;
     const mag = @abs(value);
     return .{ .i = mag / scale, .v = frac_digits, .f = mag % scale };

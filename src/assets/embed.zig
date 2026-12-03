@@ -51,7 +51,9 @@ fn premultiplied(c: [4]u8) [4]u8 {
 test "an embedded image is decoded by the compiler" {
     const icon = comptime embed(@embedFile("testdata/icon16.png"));
     // Known at compile time: no decode runs in the program.
-    comptime std.debug.assert(icon.w == 16 and icon.h == 16 and icon.pixels.len == 16 * 16 * 4);
+    comptime std.debug.assert(icon.w == 16);
+    comptime std.debug.assert(icon.h == 16);
+    comptime std.debug.assert(icon.pixels.len == 16 * 16 * 4);
     comptime std.debug.assert(icon.pixels[4 * 17 + 3] == 255);
     for (0..16) |y| for (0..16) |x| {
         const want = premultiplied(icon16Pixel(@intCast(x), @intCast(y)));

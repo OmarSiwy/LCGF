@@ -35,9 +35,16 @@ pub const Atlas = struct {
 
     /// An empty atlas over the caller's `pixels` (`w * h * 4`, cleared here) and skyline
     /// columns (capacity `w` is always enough). Images with a side over `max_side` are refused.
+    /// The atlas borrows `pixels` and `sky`, which must outlive it.
+    /// Asserts that `pixels` holds `w * h * 4` bytes, that `w` and `h` are above 2, and that the
+    /// skyline's three columns have one length of at least 1.
     pub fn init(w: u32, h: u32, pixels: []u8, sky: Skyline, max_side: u32) Atlas {
-        std.debug.assert(pixels.len >= @as(usize, w) * h * 4 and w > 2 and h > 2);
-        std.debug.assert(sky.y.len == sky.x.len and sky.w.len == sky.x.len and sky.x.len >= 1);
+        std.debug.assert(pixels.len >= @as(usize, w) * h * 4);
+        std.debug.assert(w > 2);
+        std.debug.assert(h > 2);
+        std.debug.assert(sky.y.len == sky.x.len);
+        std.debug.assert(sky.w.len == sky.x.len);
+        std.debug.assert(sky.x.len >= 1);
         var a: Atlas = .{
             .w = w,
             .h = h,
@@ -60,8 +67,11 @@ pub const Atlas = struct {
     /// Copies a `w` x `h` premultiplied RGBA8 image (`src`, row by row) into the atlas and
     /// returns where it is, border excluded; `uv` turns that into a quad's `uv`. Null when the
     /// image is over `max_side` or the atlas is full: draw it from a texture of its own.
+    /// Asserts that `w` and `h` are above 0 and `src` holds `w * h * 4` bytes.
     pub fn add(a: *Atlas, w: u32, h: u32, src: []const u8) ?Rect {
-        std.debug.assert(w > 0 and h > 0 and src.len >= @as(usize, w) * h * 4);
+        std.debug.assert(w > 0);
+        std.debug.assert(h > 0);
+        std.debug.assert(src.len >= @as(usize, w) * h * 4);
         if (w > a.max_side or h > a.max_side) return null;
         const slot = a.packer.pack(w + 2, h + 2) orelse return null;
         // Rows of the padded slot: the image's rows, with the first and last repeated.

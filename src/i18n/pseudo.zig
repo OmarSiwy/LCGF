@@ -59,6 +59,7 @@ pub fn catalogue(comptime Key: type, comptime reference: *const catalogues.Catal
         var c: catalogues.Catalogue(Key) = .{ .locale = .pseudo, .texts = undefined };
         for (reference.texts, 0..) |ts, k| for (ts, 0..) |t, f| {
             var buf: [maxLen(t.len)]u8 = undefined;
+            // tidy: allow(swallowed-error) comptime; `buf` is `maxLen`, the bound
             const done = transform(&buf, t) catch unreachable;
             const frozen: [done.len]u8 = done[0..done.len].*;
             c.texts[k][f] = &frozen;

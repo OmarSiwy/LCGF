@@ -4,13 +4,32 @@
 //! properties (underscores or hyphens), a few documented aliases and padding shorthand are
 //! supported. Descendant selectors, specificity, @rules, custom property definitions,
 //! !important, URLs and unsupported CSS values fail explicitly instead of being ignored.
+// tidy: allow-file(member-accumulator) a parser's cursor, which every helper reads and advances
 
 const std = @import("std");
 const types = @import("../core/types.zig");
 const resolution = @import("resolve.zig");
 const properties = @import("properties.zig");
 
-pub const Error = error{ NoSpace, Syntax, UnexpectedEnd, UnsupportedSelector, UnsupportedProperty, UnsupportedValue, InvalidValue, TooDeep };
+/// Why `compile` refused a sheet; `Diagnostic` says where.
+pub const Error = error{
+    /// A rule, declaration, variant or location buffer is full.
+    NoSpace,
+    /// A character where a name or `:` belongs, or an unbalanced `)`.
+    Syntax,
+    /// The source ends inside a comment, a selector or a rule body.
+    UnexpectedEnd,
+    /// A selector form outside the subset: a descendant, an attribute, an unknown state.
+    UnsupportedSelector,
+    /// A property name the subset does not know.
+    UnsupportedProperty,
+    /// A value form outside the subset (`!important`, strings, an unknown keyword).
+    UnsupportedValue,
+    /// A value of a supported form that is empty, malformed or out of the property's range.
+    InvalidValue,
+    /// Parentheses nested more than four deep in a value.
+    TooDeep,
+};
 pub const Location = struct { byte: usize = 0, line: usize = 1, column: usize = 1 };
 pub const Diagnostic = struct { kind: ?Error = null, location: Location = .{} };
 pub const Buffers = struct {
@@ -83,6 +102,7 @@ const Parser = struct {
         try p.skip();
         while (p.pos < p.source.len) {
             const first_rule = p.rule_count;
+            // Bound: each pass consumes a selector or fails, until `{` or the end of the source.
             while (true) {
                 try p.selector();
                 try p.skip();
@@ -94,6 +114,7 @@ const Parser = struct {
                 try p.skip();
             }
             const first_declaration = p.declaration_count;
+            // Bound: each pass consumes a declaration or fails, until `}` or the end of the source.
             while (true) {
                 try p.skip();
                 if (p.pos == p.source.len) return p.fail(error.UnexpectedEnd, p.pos);
@@ -106,6 +127,7 @@ const Parser = struct {
             for (p.buffers.rules[first_rule..p.rule_count]) |*rule| rule.declarations = p.buffers.declarations[first_declaration..p.declaration_count];
             try p.skip();
         }
+        std.debug.assert(p.pos == p.source.len);
     }
 
     fn selector(p: *Parser) Error!void {
@@ -359,6 +381,7 @@ fn split(value: []const u8, out: [][]const u8) Error!usize {
         comma = false;
     }
     if (comma) return error.InvalidValue;
+    std.debug.assert(count <= out.len);
     return count;
 }
 fn vector(comptime len: usize, value: []const u8, fractions: bool) Error![len]f32 {

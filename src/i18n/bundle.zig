@@ -62,6 +62,7 @@ pub fn check(comptime Key: type, comptime catalogues: []const catalogue.Catalogu
 
 fn used(comptime forms: anytype) u10 {
     var mask: u10 = 0;
+    // tidy: allow(swallowed-error) comptime only: a malformed template stops the compile here
     for (forms) |t| mask |= catalogue.placeholders(t) catch unreachable;
     return mask;
 }

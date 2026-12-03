@@ -11,9 +11,10 @@
 
 const std = @import("std");
 
-/// Number of levels down to 1 x 1, level 0 included.
+/// Number of levels down to 1 x 1, level 0 included. Asserts that `w` and `h` are above 0.
 pub fn levels(w: u32, h: u32) u32 {
-    std.debug.assert(w > 0 and h > 0);
+    std.debug.assert(w > 0);
+    std.debug.assert(h > 0);
     return @as(u32, 32) - @clz(@max(w, h));
 }
 
@@ -38,7 +39,8 @@ pub fn chainBytes(w: u32, h: u32) usize {
 }
 
 /// Fills levels 1 and down of `chain` (`chainBytes(w, h)`), whose first `w * h * 4` bytes
-/// hold level 0.
+/// hold level 0. Asserts that `chain` holds `chainBytes(w, h)` bytes.
+// tidy: allow-fn(fixed-vector-width) one RGBA texel's four channels, not lanes
 pub fn generate(w: u32, h: u32, chain: []u8) void {
     std.debug.assert(chain.len >= chainBytes(w, h));
     const V = @Vector(4, u16);
