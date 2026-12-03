@@ -310,9 +310,9 @@
     "short_fwd": 0
   },
   "p_sdf_distances": {
-    "back": 9,
-    "jcc": 15,
-    "short_fwd": 2
+    "back": 10,
+    "jcc": 20,
+    "short_fwd": 3
   },
   "p_shortcut_fire": {
     "back": 2,

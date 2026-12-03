@@ -60,6 +60,80 @@ pub fn fill(o: *const Outline, scale: f32, dx: f32, spread: u32, b: Box, segs: *
 pub fn distances(segs: *const raster.Segments, n: usize, w: u32, h: u32, img: []u8, levels: f32) void {
     std.debug.assert(n % W == 0);
     std.debug.assert(img.len >= @as(usize, w) * h);
+    // rare: an outline of more than `edge_cap` edges takes the plain loop.
+    if (n > edge_cap) {
+        @branchHint(.cold);
+        return distancesObvious(segs, n, w, h, img, levels);
+    }
+    // Each segment's direction and squared length, computed once instead of once per pixel.
+    // The values are the ones the plain loop computes, so every distance is bit for bit the
+    // same (`distancesObvious`, tested below).
+    var ex_buf: [edge_cap]f32 = undefined;
+    var ey_buf: [edge_cap]f32 = undefined;
+    var len2_buf: [edge_cap]f32 = undefined;
+    var k: usize = 0;
+    while (k < n) : (k += W) {
+        const ex = simd.loadF(segs.x1, k) - simd.loadF(segs.x0, k);
+        const ey = simd.loadF(segs.y1, k) - simd.loadF(segs.y0, k);
+        simd.storeF(&ex_buf, k, ex);
+        simd.storeF(&ey_buf, k, ey);
+        simd.storeF(&len2_buf, k, @max(ex * ex + ey * ey, simd.f(1e-12)));
+    }
+    // Pixel centres are counted in floats: converting the u32 counters would widen them to
+    // u64, whose conversion to f32 branches on the sign bit (census).
+    var row: u32 = 0;
+    var py: f32 = 0.5;
+    while (row < h) : ({
+        row += 1;
+        py += 1;
+    }) {
+        var col: u32 = 0;
+        var px: f32 = 0.5;
+        while (col < w) : ({
+            col += 1;
+            // A pixel centre stepped by 1, exact below 2^24.
+            // tidy: allow(float-reduction-single-chain) a counter, not a sum
+            px += 1;
+        }) {
+            var best = simd.f(std.math.inf(f32));
+            var j: usize = 0;
+            while (j < n) : (j += W) {
+                const ex = simd.loadF(&ex_buf, j);
+                const ey = simd.loadF(&ey_buf, j);
+                const len2 = simd.loadF(&len2_buf, j);
+                const qx = simd.f(px) - simd.loadF(segs.x0, j);
+                const qy = simd.f(py) - simd.loadF(segs.y0, j);
+                // The exact quotient: a reciprocal rounds t differently and can move a distance
+                // byte.
+                // tidy: allow(division-in-hot-loop) exact quotient, see above
+                const t = std.math.clamp((qx * ex + qy * ey) / len2, simd.f(0), simd.f(1));
+                const rx = qx - ex * t;
+                const ry = qy - ey * t;
+                best = @min(best, rx * rx + ry * ry);
+            }
+            const at = @as(usize, row) * w + col;
+            img[at] = signedByte(@sqrt(@reduce(.Min, best)), img[at], levels);
+        }
+    }
+}
+
+/// Segments `distances` takes its fast path for (an outline flattened into this many edges,
+/// padded to whole vectors): 6 KB of stack for the per-segment columns.
+const edge_cap = 512;
+
+/// The distance byte of a pixel `d` from the outline whose coverage byte is `cov`.
+inline fn signedByte(d: f32, cov: u8, levels: f32) u8 {
+    // Inside (coverage >= 128) is +1, outside -1, as arithmetic: the optimizer turned a bit
+    // select here back into a jump.
+    const sign: f32 = @floatFromInt(@as(i32, cov >> 7) * 2 - 1);
+    return @intFromFloat(std.math.clamp(128 + d * sign * levels + 0.5, 0, 255));
+}
+
+/// `distances` as first written: every segment's direction and length again for every pixel.
+/// The reference the fast path is tested against, and the path past `edge_cap` segments.
+noinline fn distancesObvious(segs: *const raster.Segments, n: usize, w: u32, h: u32, img: []u8, levels: f32) void {
+    std.debug.assert(n % W == 0);
+    std.debug.assert(img.len >= @as(usize, w) * h);
     // Pixel centres are counted in floats: converting the u32 counters would widen them to
     // u64, whose conversion to f32 branches on the sign bit (census).
     var row: u32 = 0;
@@ -86,9 +160,8 @@ pub fn distances(segs: *const raster.Segments, n: usize, w: u32, h: u32, img: []
                 const qx = simd.f(px) - ax;
                 const qy = simd.f(py) - ay;
                 const len2 = @max(ex * ex + ey * ey, simd.f(1e-12));
-                // The exact quotient: a reciprocal rounds t differently, so no distance byte is
-                // guaranteed to stay, and hoisting it out of the pixel loop needs per-segment
-                // columns `Segments` does not have.
+                // The exact quotient: a reciprocal rounds t differently and can move a distance
+                // byte, and hoisting it needs per-segment columns `Segments` does not have.
                 // tidy: allow(division-in-hot-loop) exact quotient, see above
                 const t = std.math.clamp((qx * ex + qy * ey) / len2, simd.f(0), simd.f(1));
                 const rx = qx - ex * t;
@@ -194,4 +267,31 @@ test "distances around a square" {
     try std.testing.expectEqual(255, decode(223, 2));
     try std.testing.expectEqual(255, decode(160, 2));
     try std.testing.expectEqual(0, decode(96, 2));
+}
+
+test "distances matches the obvious version" {
+    // Pseudo-random segments (some of zero length) over a 9 x 7 image of random coverage, for
+    // every whole number of vectors up to a few and around `edge_cap`: the precomputed
+    // columns of `distances` against `distancesObvious`, byte for byte.
+    var ts: TestSegs = .{};
+    const segs = ts.segs();
+    var prng: std.Random.DefaultPrng = .init(0x5d_f0);
+    const r = prng.random();
+    for (segs.x0, segs.y0, segs.x1, segs.y1) |*x0, *y0, *x1, *y1| {
+        x0.* = r.float(f32) * 12 - 1;
+        y0.* = r.float(f32) * 10 - 1;
+        const zero = r.uintLessThan(u8, 8) == 0;
+        x1.* = if (zero) x0.* else r.float(f32) * 12 - 1;
+        y1.* = if (zero) y0.* else r.float(f32) * 10 - 1;
+    }
+    var cov: [9 * 7]u8 = undefined;
+    r.bytes(&cov);
+    const counts = [_]usize{ 0, W, 2 * W, 3 * W, 4 * W, edge_cap - W, edge_cap, edge_cap + W };
+    for (counts) |n| {
+        var fast = cov;
+        var slow = cov;
+        distances(&segs, n, 9, 7, &fast, 31.75);
+        distancesObvious(&segs, n, 9, 7, &slow, 31.75);
+        try std.testing.expectEqualSlices(u8, &slow, &fast);
+    }
 }
