@@ -65,6 +65,8 @@ pub fn rasterize(dst: surface.Surface, layers: []const Layer, view: decoration.V
                     var source = compositor.maskCoverage(brushes.sample(layer.brush, xy[0], xy[1]), layer.mode);
                     if (layer.invert) source = simd.f(1) - source;
                     source *= simd.f(layer.opacity);
+                    // `validateLayer` normalized every region above, before the first write.
+                    // tidy: allow(swallowed-error) the region was validated by `validateLayer`
                     if (layer.region) |region| source *= @as(F, @floatFromInt(@intFromBool(decoration.contains(decoration.normalize(region) catch unreachable, px, py))));
                     accumulated = switch (layer.operator) {
                         .add => source + accumulated - source * accumulated,

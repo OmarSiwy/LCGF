@@ -7,7 +7,7 @@ const std = @import("std");
 const types = @import("../core/types.zig");
 const features = @import("features.zig");
 const simd = @import("../core/simd.zig");
-const V4 = @Vector(4, f32);
+const V4 = @Vector(4, f32); // tidy: allow(fixed-vector-width) a rect's four edges, not lanes
 
 pub const identity: [6]f32 = .{ 1, 0, 0, 1, 0, 0 };
 pub const empty: [4]f32 = .{ 0, 0, 0, 0 };
@@ -101,11 +101,12 @@ fn transformRectIn(rect: [4]f32, m: [6]f32) [4]f32 {
 
 /// `m` equals the identity (as `==`: -0 counts as 0), as one vector compare.
 pub inline fn isIdentity(m: [6]f32) bool {
-    const V6 = @Vector(6, f32);
+    const V6 = @Vector(6, f32); // tidy: allow(fixed-vector-width) the six matrix entries
     return @reduce(.And, @as(V6, m) == @as(V6, identity));
 }
 
 /// `.{ min of x, min of y }` over four lanes with `minnum`'s NaN rule, without a jump.
+// tidy: allow-fn(fixed-vector-width) two four-edge rects side by side, not a target width
 inline fn lanesMin(x: V4, y: V4) @Vector(2, f32) {
     const V8 = @Vector(8, f32);
     const v: V8 = std.simd.join(x, y);
@@ -157,6 +158,8 @@ pub fn nodeRect(t: anytype, i: usize) [4]f32 {
 pub fn worldFromColumns(t: anytype, node: usize) [6]f32 {
     var result = identity;
     var i = node;
+    // Ends at the root, row 0: a parent's row comes before its child's, so each turn moves to
+    // a lower row: bounded by `node` turns.
     while (true) {
         const x = t.x.row[t.c.extra[i]];
         const rect: [4]f32 = .{ t.c.rect[0][i], t.c.rect[1][i], t.c.rect[2][i], t.c.rect[3][i] };
@@ -286,8 +289,10 @@ pub fn needsExactHit(t: anytype) bool {
 }
 
 /// Maps a logical edge to a physical pixel boundary without changing layout measurements.
+/// Asserts that `device_scale` is positive and finite.
 pub fn snap(value: f32, device_scale: f32) f32 {
-    std.debug.assert(device_scale > 0 and std.math.isFinite(device_scale));
+    std.debug.assert(device_scale > 0);
+    std.debug.assert(std.math.isFinite(device_scale));
     return @round(value * device_scale) / device_scale;
 }
 

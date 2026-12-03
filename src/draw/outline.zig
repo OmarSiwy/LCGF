@@ -23,10 +23,13 @@ pub fn append(t: *tree.Tree, parent: u32, target: types.Node, options: Outline) 
         return .none;
     }
     std.debug.assert(target.ix() < t.len);
-    std.debug.assert(std.math.isFinite(options.width) and options.width >= 0 and std.math.isFinite(options.offset));
+    std.debug.assert(std.math.isFinite(options.width));
+    std.debug.assert(options.width >= 0);
+    std.debug.assert(std.math.isFinite(options.offset));
     const source = target.ix();
     const radii = options.radii orelse tree.radiiOf(t.x.row[t.c.extra[source]].radii, t.c.look[source].radius);
     const growth = options.width + options.offset;
+    // tidy: allow(fixed-vector-width) the four corner radii, not lanes
     const expanded: [4]f32 = @max(@as(@Vector(4, f32), radii) + @as(@Vector(4, f32), @splat(growth)), @as(@Vector(4, f32), @splat(0)));
     const n = t.push(parent, .none, &.{
         .float = true,

@@ -195,11 +195,16 @@ pub inline fn transformed(matrix: [6]f32, x: F, y: F) [2]F {
     return .{ simd.f(matrix[0]) * x + simd.f(matrix[2]) * y + simd.f(matrix[4]), simd.f(matrix[1]) * x + simd.f(matrix[3]) * y + simd.f(matrix[5]) };
 }
 
+/// Coverage of the sample points (x, y), one per lane: the product of every clip's coverage
+/// (0 or 1 for a rounded clip, the mask's value for a coverage clip). The clips must have
+/// passed `validateClips`, as every public entry that rasterizes checks them before its first
+/// write; a rounded clip that fails to normalize is unreachable.
 pub fn clipCoverage(clips: []const Clip, x: F, y: F) F {
     var result = simd.f(1);
     for (clips) |clip| switch (clip) {
         .rounded => |c| {
             const xy = transformed(c.inverse, x, y);
+            // tidy: allow(swallowed-error) `validateClips` normalized this shape (doc comment)
             const shape = normalize(c.shape) catch unreachable;
             result *= @as(F, @floatFromInt(@intFromBool(contains(shape, xy[0], xy[1]))));
         },
