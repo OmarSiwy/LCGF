@@ -61,6 +61,9 @@ pub fn dock(box: Rect, items: []const Item, sides: []const Dock, gap: f32, out: 
             .fill => {}, // Multiple fill rows intentionally form an overlapping stack.
         }
     }
+    // Each side gives up at most what is left, so the rest is never inside out.
+    std.debug.assert(remaining.x0 <= remaining.x1);
+    std.debug.assert(remaining.y0 <= remaining.y1);
     return remaining;
 }
 
@@ -98,6 +101,7 @@ pub fn masonry(box: Rect, items: []const Item, columns: u32, gap: [2]f32, height
                 lowest = top;
             }
         }
+        std.debug.assert(best + item.span <= columns); // the window fits in the columns
         p.* = make(box.x0 + @as(f32, @floatFromInt(best)) * (width + gap[0]), lowest, @as(f32, @floatFromInt(item.span)) * width + @as(f32, @floatFromInt(item.span - 1)) * gap[0], item.size[1]);
         @memset(heights[best..][0..item.span], p.rect.y1 + gap[1]);
         bottom = @max(bottom, p.rect.y1);
@@ -126,6 +130,7 @@ pub fn flow(box: Rect, items: []const Item, options: Flow, out: []Placement) Err
             used = next;
             height = @max(height, items[end].size[b]);
         }
+        std.debug.assert(end > line); // a line takes its first item even when it overflows
         const space = distribute(@max(extent[a] - used, 0), end - line, options.distribution);
         var main = space.before;
         for (line..end) |i| {
@@ -216,6 +221,9 @@ pub fn flex(box: Rect, items: []const FlexItem, options: Flex, sizes: []f32, out
     const spaces = distribute(if (auto > 0) 0 else @max(free, 0), items.len, options.distribution);
     var cursor = spaces.before;
     for (items, sizes[0..items.len], out[0..items.len]) |item, main_size, *p| {
+        // Water filling clamps every step: a size stays inside its item's limits.
+        std.debug.assert(main_size >= item.min[a]);
+        std.debug.assert(main_size <= item.max[a]);
         cursor += if (item.auto_margin[a]) auto_space else item.margin[a];
         var size = item.size;
         size[a] = main_size;

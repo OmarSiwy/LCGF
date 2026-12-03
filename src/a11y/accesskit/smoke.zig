@@ -77,6 +77,7 @@ pub fn main(init: std.process.Init) !void {
             // A second to settle (the screen reader reads the window first), then round and round.
             const ms = (tick - t0) * tick_ms;
             if (ms >= 1000 and ms % 1000 == 0) {
+                std.debug.assert(n < acts_buf.len); // the drain leaves the tour's slot
                 acts_buf[n] = .{ .kind = .focus, .target = @backingInt(tour[(ms / 1000 - 1) % tour.len]) };
                 n += 1;
             }
@@ -109,7 +110,9 @@ pub fn main(init: std.process.Init) !void {
         };
         seen = app;
         seen_focus = ctx.inter.focus;
-        try w.flush();
+        // The test reads each state line as it happens, so a tick (10 ms) flushes what it wrote.
+        // tidy: allow(flush-in-loop) the test reads each line as it happens, once a tick
+        if (w.buffered().len > 0) try w.flush();
         try io.sleep(.fromMilliseconds(tick_ms), .awake);
     }
 }

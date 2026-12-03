@@ -718,6 +718,29 @@ test "update: no marks, no work" {
     try testing.expectEqual(0, d.c.mark[0][0]);
 }
 
+/// A random tree of `n` nodes for `keptFrames`, with more relayout boundaries than random
+/// styles give (some nodes px on both axes) and random text sizes on some leaves.
+fn randomKeptTree(t: *Tree, tx: *Texts, r: std.Random, n: u32) void {
+    std.debug.assert(n <= t.cap);
+    check.randomTree(t, r, n);
+    for (1..n) |i| {
+        if (r.uintLessThan(u32, 4) != 0) continue;
+        inline for (0..2) |a| {
+            const v: f32 = @floatFromInt(20 + r.uintLessThan(u32, 200));
+            t.c.min[a][i] = v;
+            t.c.max[a][i] = v;
+        }
+    }
+    tx.reset();
+    for (0..n) |i| {
+        if (t.c.end[i] != i + 1 or r.uintLessThan(u32, 3) != 0) continue;
+        const node: u32 = @intCast(i);
+        t.c.text[node] = tx.push(node, .{}, &.{});
+        tx.c.w[tx.len - 1] = @floatFromInt(r.uintLessThan(u32, 300));
+        tx.c.h[tx.len - 1] = @floatFromInt(r.uintLessThan(u32, 40));
+    }
+}
+
 /// Random trees laid out in full, then a "next frame": a copy of the laid-out columns in which
 /// some keepable subtrees are kept, random changes land outside them (and sometimes a new
 /// viewport), and `runKept` lays the copy out. `layout.run` over the same changes is the
@@ -737,24 +760,7 @@ fn keptFrames(seed: u64, trees: u32, changes: u32) ![2]u32 {
     var kept_buf: [600]u32 = undefined;
     for (0..trees) |_| {
         const n = 2 + r.uintLessThan(u32, full.cap - 1);
-        check.randomTree(&full, r, n);
-        // More boundaries than random styles give: some nodes px on both axes.
-        for (1..n) |i| {
-            if (r.uintLessThan(u32, 4) != 0) continue;
-            inline for (0..2) |a| {
-                const v: f32 = @floatFromInt(20 + r.uintLessThan(u32, 200));
-                full.c.min[a][i] = v;
-                full.c.max[a][i] = v;
-            }
-        }
-        full_tx.reset();
-        for (0..n) |i| {
-            if (full.c.end[i] != i + 1 or r.uintLessThan(u32, 3) != 0) continue;
-            const node: u32 = @intCast(i);
-            full.c.text[node] = full_tx.push(node, .{}, &.{});
-            full_tx.c.w[full_tx.len - 1] = @floatFromInt(r.uintLessThan(u32, 300));
-            full_tx.c.h[full_tx.len - 1] = @floatFromInt(r.uintLessThan(u32, 40));
-        }
+        randomKeptTree(&full, &full_tx, r, n);
         var vp: [2]f32 = .{ 1280, 800 };
         layout.run(&full, &full_tx, vp);
 

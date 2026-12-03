@@ -75,6 +75,7 @@ pub const Error = error{ Indefinite, NonFinite, NoSpace, InvalidExpression };
 pub fn resolve(value: Value, cx: Context) Error!f32 {
     if (!std.math.isFinite(value.amount)) return error.NonFinite;
     if (value.amount == 0) return 0;
+    std.debug.assert(std.math.isFinite(value.amount)); // a nonzero finite amount from here
     const small = cx.small_viewport orelse cx.viewport;
     const large = cx.large_viewport orelse cx.viewport;
     const dynamic = cx.dynamic_viewport orelse cx.viewport;
@@ -147,6 +148,7 @@ pub const Op = union(enum) { value: Value, add, subtract, min, max, clamp, scale
 pub fn evaluate(program: []const Op, cx: Context, scratch: []f32) Error!f32 {
     var n: usize = 0;
     for (program) |op| {
+        std.debug.assert(n <= scratch.len); // the stack never grows past its storage
         switch (op) {
             .value => |v| {
                 if (n == scratch.len) return error.NoSpace;

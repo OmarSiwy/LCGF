@@ -43,6 +43,7 @@ pub const Recorder = struct {
     }
 
     fn write(r: *const Recorder, w: *std.Io.Writer, in: *const Input) std.Io.Writer.Error!void {
+        std.debug.assert(w.end == 0); // a fresh writer over the free tail: `frame` adds `w.end`
         const was = &r.last;
         try w.print("frame\ntime {d}\n", .{in.time});
         if (in.dt != was.dt) try w.print("dt {d}\n", .{in.dt});

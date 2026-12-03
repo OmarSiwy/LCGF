@@ -50,6 +50,8 @@ pub const EventLog = struct {
     /// Logs what changed in frame `frame`. `prev` is the tree `inter` was stepped against,
     /// to name targets by row.
     pub fn record(log: *EventLog, frame: u32, in: *const Input, inter: *const Interaction, prev: *const Tree) void {
+        const before = log.count;
+        defer std.debug.assert(log.count >= before); // lines are only added
         if (!std.meta.eql(in.viewport, log.viewport)) log.add("{d} viewport {d:.0}x{d:.0}", .{ frame, in.viewport[0], in.viewport[1] });
         inline for (.{ "left", "right", "middle" }) |b| {
             const was = @field(log.buttons, b);

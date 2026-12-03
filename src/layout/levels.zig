@@ -128,6 +128,9 @@ pub fn resolve(t: *Tree, lv: *const Levels, axis: Axis, viewport: f32) void {
     resolveGroups(t, lv, axis, viewport, true);
 }
 
+// Forced inline measured: out of line, resolve.x goes from 21.7 to 22.1 us (`zig build bench`,
+// rows scene, ReleaseFast, x86_64_v3, minimum of 3 medians).
+// tidy: allow(inline-always-large) one production caller; out of line measured slower
 inline fn resolveGroups(t: *Tree, lv: *const Levels, axis: Axis, viewport: f32, comptime shortcuts: bool) void {
     const a = @backingInt(axis);
     if (t.len == 0) return;

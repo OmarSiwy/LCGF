@@ -109,11 +109,13 @@ pub const Inspector = struct {
         for (f.in.events) |e| insp.open = insp.open != (e.kind == .press and e.code == toggle_key);
         const prev = f.prevTree();
         insp.rows = @min(insp.own_first, prev.len);
+        std.debug.assert(insp.rows <= prev.len); // only last frame's application rows are read
         insp.log.record(f.ctx.frame, f.in, &f.ctx.inter, prev);
         // Paint has not run yet: the context's draw list and last generation are last frame's.
         const ctx = f.ctx;
         insp.draw = batches.stats(&ctx.draw, prev, insp.rows, ctx.texts[ctx.cur ^ 1].c.node, ctx.customs[ctx.cur ^ 1].c.node, f.in.viewport);
         insp.hovered = under(prev, insp.rows, f.in.pointer);
+        std.debug.assert(insp.hovered == none or insp.hovered < insp.rows);
         // The outline follows the pointer over any row, sensing or not.
         f.ctx.track_pointer = insp.open;
         insp.own_first = f.tree().len;
@@ -461,6 +463,8 @@ const RolesApp = struct {
     pub fn build(app: *RolesApp, f: *Frame, _: *const iface.Events) void {
         const lcgf = @import("lcgf");
         const th = w.Theme.default;
+        const depth = f.ctx.depth;
+        defer std.debug.assert(f.ctx.depth == depth); // every open is closed
         _ = f.open(.from("page"), .{ .dir = .y, .size = .{ .fill, .fill }, .gap = 4 });
         lcgf.widgets_tabs.open(f, &th, &.{.from("tab-a")}, &app.tab, &.{"A"});
         _ = lcgf.widgets_tabs.panel(f, &th, app.tab, 0);

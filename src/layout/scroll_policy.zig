@@ -73,6 +73,8 @@ pub fn measure(outer: Rect, content: [2]f32, offset: [2]f32, options: Options) E
     inline for (0..2) |axis| {
         result.maximum[axis] = if (options.axes[axis]) @max(0, content[axis] - view[axis]) else 0;
         result.offset[axis] = std.math.clamp(offset[axis], 0, result.maximum[axis]);
+        std.debug.assert(result.offset[axis] >= 0);
+        std.debug.assert(result.offset[axis] <= result.maximum[axis]);
         result.shown[axis] = shown[axis] and (options.gutter != .overlay or options.show_overlay);
         if (result.shown[axis]) {
             const side = if (axis == 1) options.vertical_side else options.horizontal_side;
@@ -131,6 +133,9 @@ pub fn snap(current: f32, proposed: f32, maximum: f32, points: []const Point, mo
     for ([_]f32{ current, proposed, maximum, proximity }) |v| if (!std.math.isFinite(v)) return error.InvalidGeometry;
     if (maximum < 0 or proximity < 0) return error.InvalidGeometry;
     const want = std.math.clamp(proposed, 0, maximum);
+    // Every result below is `want` or a clamped point: an offset on the content.
+    std.debug.assert(want >= 0);
+    std.debug.assert(want <= maximum);
     if (mode == .none or points.len == 0) return want;
     var nearest = want;
     var distance = std.math.inf(f32);
@@ -220,6 +225,9 @@ pub fn fixed(t: *Tree, node: u32, viewport_origin: [2]f32, inset: [2]f32) Error!
 pub fn sticky(t: *Tree, node: u32, scroller: u32, start: [2]?f32, end: [2]?f32) Error!void {
     if (node >= t.len or scroller >= node or node >= t.c.end[scroller]) return error.InvalidNode;
     const parent = t.c.parent[node];
+    // The node is in the scroller's subtree, so its parent is the scroller or inside it.
+    std.debug.assert(parent >= scroller);
+    std.debug.assert(parent < node);
     var delta: [2]f32 = @splat(0);
     inline for (0..2) |axis| {
         if (start[axis] == null and end[axis] == null) continue;

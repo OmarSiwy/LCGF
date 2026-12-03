@@ -159,6 +159,8 @@ pub const Anchors = struct {
 ///
 /// `viewport` is the area flipping rows must stay inside, usually the window: (0, 0, w, h). The
 /// flip is one test per axis, not a search: if neither side fits, the first side is kept.
+///
+/// Asserts that every anchored node is a row of `t`.
 pub fn anchor(t: *Tree, an: *const Anchors, viewport: Rect) void {
     const vp = viewport.array();
     const pos = t.c.pos;
@@ -168,8 +170,10 @@ pub fn anchor(t: *Tree, an: *const Anchors, viewport: Rect) void {
     const parent = t.c.parent;
     const end = t.c.end;
     const c = &an.c;
+    std.debug.assert(an.len <= an.cap);
     for (0..an.len) |k| {
         const n = c.node[k];
+        std.debug.assert(n < t.len); // anchored this frame, in this tree
         const p = parent[n];
         const rel = c.rel[k];
         inline for (0..2) |a| {
@@ -243,6 +247,7 @@ pub fn order(t: *const Tree, ly: *Layers) void {
         s.* = sum;
         sum += count;
     }
+    std.debug.assert(sum == t.len); // every row is in one layer: the scatter fills `order`
     for (layer[0..t.len], 0..) |l, i| {
         ly.c.order[start[l]] = @intCast(i);
         start[l] += 1;
