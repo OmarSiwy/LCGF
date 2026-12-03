@@ -130,15 +130,50 @@ const day_texts = blk: {
 };
 const weekday_texts = [7][]const u8{ "Su", "Mo", "Tu", "We", "Th", "Fr", "Sa" };
 
+/// The buffer length `title` and `valueText` need for any day they accept: the longest English
+/// text is "September 30, 5881579" (21 bytes): an `i32` day count ends in July 5881580.
+pub const text_capacity = 32;
+
+/// The first day `title` and `valueText` accept, 0001-01-01: CLDR writes earlier years with an
+/// era, which the long pattern has not.
+pub const first_day = daysFromCivil(1, 1, 1);
+
 /// "November 2026": the month the grid shows, in `out`.
+/// Asserts that `out` holds `text_capacity` bytes and that `day` is `first_day` or later.
+/// A release build that breaks the first gets the empty text instead.
 pub fn title(out: []u8, day: i32) []const u8 {
+    std.debug.assert(out.len >= text_capacity);
+    std.debug.assert(day >= first_day);
     const d = civil(day);
-    return std.fmt.bufPrint(out, "{s} {d}", .{ date.months(.en)[d.month - 1], @as(u32, @intCast(d.year)) }) catch unreachable;
+    const year: u32 = @intCast(d.year);
+    return std.fmt.bufPrint(out, "{s} {d}", .{ date.months(.en)[d.month - 1], year }) catch |err| switch (err) {
+        // Unreachable while the assertion holds; the empty text keeps a release build drawing.
+        error.NoSpaceLeft => out[0..0],
+    };
 }
 
 /// "November 16, 2026": the chosen date in the CLDR long pattern, in `out`.
+/// Asserts that `out` holds `text_capacity` bytes and that `day` is `first_day` or later.
+/// A release build that breaks the first gets the empty text instead.
 pub fn valueText(out: []u8, day: i32) []const u8 {
-    return date.format(out, .en, .long, civil(day)) catch unreachable;
+    std.debug.assert(out.len >= text_capacity);
+    std.debug.assert(day >= first_day);
+    return date.format(out, .en, .long, civil(day)) catch |err| switch (err) {
+        // Unreachable while the assertion holds; the empty text keeps a release build drawing.
+        error.NoSpaceLeft => out[0..0],
+    };
+}
+
+test text_capacity {
+    var buf: [text_capacity]u8 = undefined;
+    // The longest month name in the last year an i32 day count reaches still fits
+    // (`daysFromCivil` itself overflows that far out, so the day is counted back from the end).
+    try std.testing.expectEqualStrings("July 11, 5881580", valueText(&buf, std.math.maxInt(i32)));
+    const last = std.math.maxInt(i32) - 285;
+    try std.testing.expectEqualStrings("September 30, 5881579", valueText(&buf, last));
+    try std.testing.expectEqualStrings("September 5881579", title(&buf, last));
+    try std.testing.expectEqualStrings("January 1, 1", valueText(&buf, first_day));
+    try std.testing.expectEqualStrings("January 1", title(&buf, first_day));
 }
 
 // ---- building: one sequence of rows for both front ends ---------------------------------------
@@ -371,6 +406,7 @@ pub fn advance(st: DateState, hits: Hits, evs: []const Input.Event) DateState {
         }
     }
     if (!s.open) s.hover = no_target;
+    std.debug.assert(s.open or s.hover == no_target);
     return s;
 }
 
@@ -510,6 +546,8 @@ pub fn Comptime(comptime th: Theme, comptime name: [:0]const u8, comptime field:
                     .down = in.buttons.left,
                     .target = if (ui.built) targetAt(t, .from(name), in.pointer) else no_target,
                 };
+                // A day cell, an arrow, the dialog, or nothing (`targetAt`).
+                std.debug.assert(hits.target <= Target.dialog or hits.target == no_target);
                 ui.signals.set(
                     comptime U.field(field),
                     advance(@field(ui.signals.state, field), hits, in.events),

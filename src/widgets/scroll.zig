@@ -193,7 +193,8 @@ pub const ct = struct {
     /// Scroll area `name` at `bounds` over content of `extent`, bound to the `State` field
     /// `field`, holding `children` (any spec nodes) in its content box; `spec.styled` restyles
     /// its outer box as `openAreaFace` does. Its runtime twin is `openArea`, the children,
-    /// `close`.
+    /// `close`. An offset in the state that is not finite fails the frame with
+    /// `error.InvalidGeometry` (`Output.failure`); its rows are then built at offset 0.
     pub fn scrollArea(comptime name: @EnumLiteral(), comptime field: @EnumLiteral(), comptime bounds: Rect, comptime extent: [2]f32, comptime appearance: Appearance, comptime behavior: Behavior, comptime children: anytype) Spec {
         const id = @tagName(name);
         comptime _ = policy.measure(bounds, extent, .{ 0, 0 }, behavior.geometry) catch @compileError("scroll area '" ++ id ++ "': invalid bounds or extent");
@@ -212,6 +213,9 @@ pub const ct = struct {
             };
         }
         kids = kids ++ &[_]Spec{.{ .kind = .col }};
+        // The view, four parts per axis, the corner: `AreaWidget.push` counts the thumbs' rows
+        // from this order.
+        std.debug.assert(kids.len == 1 + 2 * 4 + 1);
         var s = spec_zig.col(outer_style, kids);
         s.id = id;
         s.bind = @tagName(field);
@@ -351,6 +355,8 @@ pub fn openAreaFace(f: *Frame, id: Id, state: *State, bounds: Rect, extent: [2]f
     const moved = try advance(state, bounds, extent, behavior, hitsFrom(f.prevTree(), id, r, f.in.pointer, inter.delta), f.in);
     const geometry = try policy.measure(bounds, extent, state.offset, behavior.geometry);
     state.offset = geometry.offset;
+    std.debug.assert(state.offset[0] <= geometry.maximum[0]);
+    std.debug.assert(state.offset[1] <= geometry.maximum[1]);
     const outer = f.open(id, placed(face, bounds, .{ 0, 0 }));
     var viewport_style = placed(appearance.viewport, geometry.viewport, .{ bounds.x0, bounds.y0 });
     viewport_style.clip = true;
@@ -409,6 +415,7 @@ pub fn hitsFrom(prev: anytype, id: Id, r: Responses, pointer: [2]f32, delta: [2]
                 }
             }
         }
+        std.debug.assert(@abs(h.page[axis]) <= 1); // a page back, none, or a page on
     }
     return h;
 }
@@ -450,6 +457,9 @@ pub fn advance(state: *State, bounds: Rect, extent: [2]f32, behavior: Behavior, 
         state.offset[axis] = try policy.snap(old, consumed.offset, geometry.maximum[axis], behavior.snaps[axis], behavior.snap_mode[axis], behavior.snap_distance);
         out.remainder[axis] = consumed.remaining;
         out.overshoot[axis] = consumed.overshoot;
+        // `snap` keeps the offset on the content.
+        std.debug.assert(state.offset[axis] >= 0);
+        std.debug.assert(state.offset[axis] <= geometry.maximum[axis]);
     }
     return out;
 }
@@ -474,6 +484,7 @@ fn closeArea(f: *Frame, handle: AreaHandle) void {
     const m = handle.metrics;
     const origin = [2]f32{ m.outer.x0, m.outer.y0 };
     inline for (0..2) |axis| {
+        std.debug.assert(m.offset[axis] <= m.maximum[axis]); // `measure` clamped it
         const shown = m.shown[axis];
         const track = f.leaf(handle.id.with(@intCast(6 + axis)), part(placed(handle.appearance.tracks[axis], m.tracks[axis], origin), shown));
         f.tree().c.role[track.ix()] = @backingInt(a11y.Role.scroll_bar);
@@ -497,6 +508,39 @@ fn closeArea(f: *Frame, handle: AreaHandle) void {
     f.close();
 }
 
+/// The bars of a comptime scroll area under its outer box's row `outer`, the rows `closeArea`
+/// builds in the same order: per axis the track, the thumb looking `thumbs[axis]`, the two
+/// arrows with their captions; then the corner.
+fn pushBars(
+    tb: anytype,
+    outer: u32,
+    id: Id,
+    m: policy.Metrics,
+    appearance: Appearance,
+    thumbs: [2]Style,
+) void {
+    const t = &tb.t;
+    std.debug.assert(outer < t.len);
+    const origin = [2]f32{ m.outer.x0, m.outer.y0 };
+    inline for (0..2) |axis| {
+        const shown = m.shown[axis];
+        const track = t.push(outer, id.with(@intCast(6 + axis)), &part(placed(appearance.tracks[axis], m.tracks[axis], origin), shown));
+        t.c.role[track] = @backingInt(a11y.Role.scroll_bar);
+        t.c.value[track] = m.offset[axis] / @max(1e-20, m.maximum[axis]);
+        _ = t.push(outer, id.with(@intCast(4 + axis)), &part(placed(thumbs[axis], m.thumbs[axis], origin), shown));
+        const boxes = [_]Rect{ m.start_buttons[axis], m.end_buttons[axis] };
+        inline for (0..2) |end| {
+            const box = boxes[end];
+            const arrow = t.push(outer, id.with(@intCast(8 + axis * 2 + end)), &part(placed(appearance.arrows[axis], box, origin), shown and box.w() > 0 and box.h() > 0));
+            t.c.role[arrow] = @backingInt(a11y.Role.button);
+            const label = t.push(arrow, .none, &.{ .role = .label });
+            t.c.text[label] = tb.tx.push(label, tb.strings.add(marks[axis][end]), &appearance.arrow_text);
+            t.seal(arrow);
+        }
+    }
+    _ = t.push(outer, .none, &part(placed(appearance.corner, m.corner, origin), m.corner.w() > 0 and m.corner.h() > 0));
+}
+
 /// A thumb's look by its response: held, hovered, at rest.
 pub fn areaThumbStyle(appearance: Appearance, comptime axis: usize, r: types.Response) Style {
     return if (r.held) appearance.held_thumbs[axis] else if (r.hovered) appearance.hovered_thumbs[axis] else appearance.thumbs[axis];
@@ -508,6 +552,10 @@ pub fn areaThumbStyle(appearance: Appearance, comptime axis: usize, r: types.Res
 fn AreaWidget(comptime name: [:0]const u8, comptime field: []const u8, comptime bounds: Rect, comptime extent: [2]f32, comptime appearance: Appearance, comptime behavior: Behavior) type {
     return struct {
         pub const holds_content = true;
+
+        /// The metrics at offset 0, which `ct.scrollArea` checked at compile time.
+        const at_rest = policy.measure(bounds, extent, .{ 0, 0 }, behavior.geometry) catch
+            @compileError("scroll area '" ++ name ++ "': invalid bounds or extent");
 
         pub fn bindError(comptime S: type, comptime bound: []const u8) ?[]const u8 {
             return base.fieldError(S, "scroll area '" ++ name ++ "'", bound, State);
@@ -537,6 +585,8 @@ fn AreaWidget(comptime name: [:0]const u8, comptime field: []const u8, comptime 
             _ = advance(&st, bounds, extent, behavior, hits, in) catch |e| return ui.fail(e);
             const geometry = policy.measure(bounds, extent, st.offset, behavior.geometry) catch |e| return ui.fail(e);
             st.offset = geometry.offset;
+            std.debug.assert(st.offset[0] <= geometry.maximum[0]);
+            std.debug.assert(st.offset[1] <= geometry.maximum[1]);
             ui.signals.set(comptime U.field(field), st);
         }
 
@@ -544,14 +594,22 @@ fn AreaWidget(comptime name: [:0]const u8, comptime field: []const u8, comptime 
             const start = next.*;
             const tb = &ui.tables;
             const t = &tb.t;
+            std.debug.assert(parent < t.len); // pushed this frame
             const st: State = @field(ui.signals.state, field);
-            // The step left an offset the metrics accept.
-            const m = policy.measure(bounds, extent, st.offset, behavior.geometry) catch unreachable;
+            // The step left an offset the metrics accept, but the app may have set the state
+            // since (a non-finite offset): that fails the frame as the step does, and the rows
+            // are built at offset 0 so the tree keeps its shape.
+            var offset = st.offset;
+            const m = policy.measure(bounds, extent, offset, behavior.geometry) catch |e| blk: {
+                ui.fail(e);
+                offset = at_rest.offset;
+                break :blk at_rest;
+            };
             const id = Id.hash(name);
             const outer = t.push(parent, id, &placed(n.style, bounds, .{ 0, 0 }));
             var vs = placed(appearance.viewport, m.viewport, .{ bounds.x0, bounds.y0 });
             vs.clip = true;
-            vs.scroll = st.offset;
+            vs.scroll = offset;
             const view = t.push(outer, id.with(1), &vs);
             t.c.role[view] = @backingInt(a11y.Role.scroll_view);
             const content = t.push(view, id.with(2), &.{ .size = .{ .px(extent[0]), .px(extent[1]) } });
@@ -559,25 +617,14 @@ fn AreaWidget(comptime name: [:0]const u8, comptime field: []const u8, comptime 
             inline for (n.children[0].children[0].children) |c| ui.push(c, content, next, in);
             t.seal(content);
             t.seal(view);
-            const origin = [2]f32{ m.outer.x0, m.outer.y0 };
+            // Each axis's bar is 6 rows (track, thumb, two arrows and their captions) after the
+            // view's subtree: the thumb is the second.
+            var thumbs: [2]Style = undefined;
             inline for (0..2) |axis| {
-                const shown = m.shown[axis];
-                const track = t.push(outer, id.with(@intCast(6 + axis)), &part(placed(appearance.tracks[axis], m.tracks[axis], origin), shown));
-                t.c.role[track] = @backingInt(a11y.Role.scroll_bar);
-                t.c.value[track] = m.offset[axis] / @max(1e-20, m.maximum[axis]);
                 const thumb_row: u32 = start + comptime @as(u32, @intCast(1 + @import("../comptime/flatten.zig").count(n.children[0]) + axis * 6 + 1));
-                _ = t.push(outer, id.with(@intCast(4 + axis)), &part(placed(areaThumbStyle(appearance, axis, ui.response(thumb_row, in)), m.thumbs[axis], origin), shown));
-                const boxes = [_]Rect{ m.start_buttons[axis], m.end_buttons[axis] };
-                inline for (0..2) |end| {
-                    const box = boxes[end];
-                    const arrow = t.push(outer, id.with(@intCast(8 + axis * 2 + end)), &part(placed(appearance.arrows[axis], box, origin), shown and box.w() > 0 and box.h() > 0));
-                    t.c.role[arrow] = @backingInt(a11y.Role.button);
-                    const label = t.push(arrow, .none, &.{ .role = .label });
-                    t.c.text[label] = tb.tx.push(label, tb.strings.add(marks[axis][end]), &appearance.arrow_text);
-                    t.seal(arrow);
-                }
+                thumbs[axis] = areaThumbStyle(appearance, axis, ui.response(thumb_row, in));
             }
-            _ = t.push(outer, .none, &part(placed(appearance.corner, m.corner, origin), m.corner.w() > 0 and m.corner.h() > 0));
+            pushBars(tb, outer, id, m, appearance, thumbs);
             t.seal(outer);
             next.* = start + comptime @import("../comptime/flatten.zig").count(n);
         }
@@ -891,6 +938,8 @@ const restyled = struct {
         area: State = .{},
         pub fn build(app: *App, f: *Frame) void {
             _ = f.open(.none, .{});
+            // The bounds and extent are constants `ct.scrollArea` measures at compile time.
+            // tidy: allow(swallowed-error) constant, valid geometry; finite test input
             const handle = openAreaFace(f, .from("canvas"), &app.area, bounds, extent, .{}, .{}, face) catch unreachable;
             _ = f.leaf(.none, .{ .size = .{ .px(250), .px(300) }, .fill = .white });
             close(f, handle);
@@ -938,6 +987,26 @@ test "ct.scrollArea restyled: the same frames as openAreaFace, wheel, drag, trac
     _ = try h.frame(&in);
     try testing.expectEqual(@as(f32, 0), h.app.area.offset[1]);
     try testing.expectEqual(h.app.area, h.ui.signals.state.area);
+}
+
+test "ct.scrollArea: a non-finite offset the app set fails the frame, rows at offset 0" {
+    const Ui = base.ComptimeUi(restyled.PageState, restyled.spec, .default);
+    var ui: Ui = .{};
+    var in: Input = .{ .viewport = .{ 200, 200 } };
+    const fine = ui.frame(&in, .{});
+    try testing.expectEqual(@as(?anyerror, null), fine.failure);
+    const count = fine.tree.len;
+    ui.signals.set(.area, .{ .offset = .{ std.math.nan(f32), 0 } });
+    // The step fails first; the push measures the same offset and fails the same way.
+    const out = ui.frame(&in, .{});
+    try testing.expectEqual(@as(?anyerror, error.InvalidGeometry), out.failure);
+    try testing.expectEqual(count, out.tree.len);
+    const view = out.tree.find(Id.from("canvas").with(1));
+    try testing.expectEqual(@as(f32, 0), out.tree.c.scroll[0][view]);
+    try testing.expectEqual(@as(f32, 0), out.tree.c.scroll[1][view]);
+    // A rebuild runs no step: only the push sees the offset.
+    const again = ui.rebuild(&in, .{});
+    try testing.expectEqual(@as(?anyerror, error.InvalidGeometry), again.failure);
 }
 
 test "openAreaFace: the theme's styles draw as openArea" {
