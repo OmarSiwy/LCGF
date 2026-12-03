@@ -203,6 +203,8 @@ pub const Context = struct {
         // The generations are never laid out at once, so they share layout scratch.
         const first = Tree.init(carver, limits.nodes);
         const depth = @max(limits.depth, 2);
+        // Root plus one: `Frame.close` relies on it to never pop the root.
+        std.debug.assert(depth >= 2);
         var lim = limits;
         lim.depth = depth;
         return .{
@@ -334,6 +336,7 @@ pub const Context = struct {
             }
         }
         const d = &ctx.draw;
+        std.debug.assert(d.canvases.len == ctx.limits.customs);
         const custom = @backingInt(DrawList.Kind.custom);
         const canvas = @backingInt(DrawList.Kind.canvas);
         const top = d.canvases.len - 1;
@@ -362,7 +365,11 @@ pub const Context = struct {
         return counter.off;
     }
 
-    /// The buffer is the only memory the library will ever use.
+    /// Carves every table of the context from `buffer`, which it borrows: the buffer must stay
+    /// alive and unmoved, and unused by anything else, as long as the context is used. The
+    /// buffer is the only memory the library will ever use. Clears what it carves. Returns
+    /// `error.BufferTooSmall`, with nothing written, when `buffer` is shorter than
+    /// `requiredBytes(limits)`.
     pub fn init(buffer: []align(mem.column_align) u8, limits: Limits) error{BufferTooSmall}!Context {
         if (buffer.len < requiredBytes(limits)) return error.BufferTooSmall;
         var carver: mem.Carver = .{ .buf = buffer };
@@ -396,7 +403,12 @@ pub const Context = struct {
     }
 
     /// Starts a frame: swaps generations, empties the new one, steps interaction against last
-    /// frame's geometry and opens the root, sized to the viewport.
+    /// frame's geometry and opens the root, sized to the viewport. `in` must outlive the frame.
+    ///
+    /// Invalidates the frame before last: its tree, texts, customs and strings are reset and
+    /// become this frame's, so a row, span or slice read from them is stale. Last frame's
+    /// tree stays readable (`Frame.prevTree`). Asserts that `in.viewport` is finite and not
+    /// negative and that `in.scale` is finite and positive.
     pub fn begin(ctx: *Context, in: *const Input) Frame {
         return ctx.beginWithHit(in, @import("../interact/hit.zig").at(&ctx.trees[ctx.cur], in.pointer[0], in.pointer[1], .any));
     }
@@ -404,6 +416,7 @@ pub const Context = struct {
     /// Starts the ordinary frame with a caller-computed row in the previous completed tree
     /// (`ctx.trees[ctx.cur]` before this call). Use hit_targets.at, hit.atLayered or a custom
     /// scene query; `types.none` means nothing hit. Invalid/ineligible rows are ignored.
+    /// Invalidates and asserts as `begin`.
     pub fn beginWithHit(ctx: *Context, in: *const Input, node: u32) Frame {
         // Cleared before the app drains its mailboxes, so a result posted after this point
         // wakes the next frame instead of being missed.
@@ -483,6 +496,7 @@ pub const Context = struct {
     }
 };
 
+/// The id of every frame's root, row 0, which `Context.begin` opens.
 pub const root_id = types.Id.from("ui.root");
 
 const testing = std.testing;

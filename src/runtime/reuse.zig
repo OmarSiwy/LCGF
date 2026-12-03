@@ -105,6 +105,7 @@ pub fn reuse(f: *Frame, id: Id, deps: []const Signal) bool {
     const slot = selU(is_new, append, found);
     m.len = @min(m.len + @intFromBool(is_new), m.cap);
     m.next = slot + 1;
+    std.debug.assert(m.len <= m.cap);
 
     // Candidate source rows in last frame's tree. Clamped so the reads are in bounds even when
     // the memo is new or stale; `ok` decides whether they are used.
@@ -130,9 +131,12 @@ pub fn reuse(f: *Frame, id: Id, deps: []const Signal) bool {
     const text_input = (ctx.text_input_node -% a) < count;
     // Key handlers and shortcuts are application code: skipping their build would swallow
     // input. A conservative coarse guard also handles raw held-key and gesture consumers.
+    // tidy: allow(fixed-vector-width) the key set's four words, not lanes
     const held: @Vector(4, u64) = f.in.keys.bits;
     const events = orB(f.in.events.len | f.in.text.len | f.in.contacts.len != 0, @reduce(.Or, held) != 0);
+    // tidy: allow(fixed-vector-width) two wheel and two scroll values, not lanes
     const scroll: @Vector(4, f32) = .{ f.in.wheel[0], f.in.wheel[1], f.in.scroll[0], f.in.scroll[1] };
+    // tidy: allow(fixed-vector-width) the same four values
     const touched = orB(orB(pointer, text_input), orB(events, @reduce(.Or, scroll != @as(@Vector(4, f32), @splat(0)))));
     // Written as "need <= room" so a stale, oversized `count` cannot overflow.
     const fits = andB(andB(count <= t.cap - t.len, (x1 -% x0) <= t.cap + 1 - t.xlen), andB(
@@ -263,7 +267,9 @@ fn copySubtree(f: *Frame, a: u32, b: u32, ks: [2]u32, cs: [2]u32, xs: [2]u32) vo
     const ptx = &ctx.texts[ctx.cur ^ 1];
     const pcu = &ctx.customs[ctx.cur ^ 1];
     const n = t.len;
+    std.debug.assert(a < b);
     const count = b - a;
+    std.debug.assert(count <= t.cap - n);
     const delta = n -% a;
 
     // Not the layout scratch: both generations share it, and layout rewrites it.
@@ -360,6 +366,7 @@ inline fn rebaseNodes(nodes: []u32, first: u32, count: u32, delta: u32) void {
 /// is exhausted. Public columns can also describe noncontiguous spans, which retain the
 /// original per-run copy path. Padding is masked when checking adjacency.
 fn copyTextBytes(ctx: *Context, tx: *Texts, count: u32, delta: u32) void {
+    std.debug.assert(count <= tx.cap - tx.len);
     if (count == 0) return;
     const first = tx.len;
     const end = first + count;

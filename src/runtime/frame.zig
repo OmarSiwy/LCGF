@@ -66,24 +66,34 @@ const label_rows = [2]Template{
     .from(&.{ .role = .label, .shrink = true }),
 };
 
-/// One frame under construction. Cheap to copy: two pointers.
 const style_call = @import("../core/tree.zig").style_call;
 
+/// One frame under construction. Cheap to copy: two pointers, both borrowed. Valid from
+/// `Context.begin` until the next `begin` on the same context; `in` must outlive it.
+///
+/// Building calls never fail: a table that fills up (nodes, texts, strings, customs, the open
+/// stack, animations) reuses its last row, cuts what does not fit or settles at once, and the
+/// frame reports it in `Output.status` instead.
 pub const Frame = struct {
     ctx: *Context,
     in: *const Input,
 
+    /// This frame's tree. The next `Context.begin` makes it `prevTree`; the one after that
+    /// resets it, which invalidates every row read from it.
     pub fn tree(f: *const Frame) *Tree {
         return &f.ctx.trees[f.ctx.cur];
     }
+    /// This frame's text runs, in the same two generations as `tree`.
     pub fn texts(f: *const Frame) *Texts {
         return &f.ctx.texts[f.ctx.cur];
     }
+    /// Last frame's laid-out tree: what interaction stepped against and `lastRect` reads. The
+    /// next `Context.begin` resets it.
     pub fn prevTree(f: *const Frame) *const Tree {
         return &f.ctx.trees[f.ctx.cur ^ 1];
     }
 
-    /// Paint an outside ring at this point in the command order. It follows `node` after
+    /// Paints an outside ring at this point in the command order. It follows `node` after
     /// layout without reserving space or replacing the control's border/selected appearance.
     pub fn outline(f: *Frame, node: Node, options: outlines.Outline) Node {
         return outlines.append(f.tree(), f.ctx.stack[f.ctx.depth - 1], node, options);
@@ -91,7 +101,10 @@ pub const Frame = struct {
 
     // ---- building -----------------------------------------------------------
 
-    /// Starts a node. Everything created until the matching `close` is its child.
+    /// Starts a node under the innermost open one. Everything created until the matching
+    /// `close` is its child; the tree is well formed only when every `open` has its `close`.
+    /// A full tree rewrites its last row (`Output.status.nodes`) and an open stack past
+    /// `Limits.depth` reuses its deepest slot (`Output.status.depth`).
     pub fn open(f: *Frame, id: Id, style: Style) callconv(style_call) Node {
         const ctx = f.ctx;
         return f.enter(f.tree().push(ctx.stack[ctx.depth - 1], id, &style));
@@ -107,6 +120,8 @@ pub const Frame = struct {
         return @fromBackingInt(i);
     }
 
+    /// Ends the innermost open node: its subtree is the rows pushed since its `open`. An
+    /// unbalanced `close` never pops the root.
     pub fn close(f: *Frame) void {
         const ctx = f.ctx;
         // Never pops the root, even if calls are unbalanced.
@@ -115,7 +130,7 @@ pub const Frame = struct {
         ctx.depth = d;
     }
 
-    /// A node with no children. Same as `open` then `close`.
+    /// A node with no children. Same as `open` then `close`, and full in the same way.
     pub fn leaf(f: *Frame, id: Id, style: Style) callconv(style_call) Node {
         const ctx = f.ctx;
         return f.leafNode(f.tree().push(ctx.stack[ctx.depth - 1], id, &style));
@@ -153,7 +168,8 @@ pub const Frame = struct {
         return n;
     }
 
-    /// A text leaf. The bytes are copied, so `str` may be a temporary.
+    /// A text leaf. The bytes are copied into the frame's strings, so `str` may be a
+    /// temporary; what does not fit is cut off and reported (`Output.status.strings`).
     pub fn text(f: *Frame, str: []const u8, ts: TextStyle) Node {
         const ctx = f.ctx;
         const i = f.tree().pushRow(ctx.stack[ctx.depth - 1], .none, &label_rows[@intFromBool(ts.wrap)]);
@@ -172,8 +188,8 @@ pub const Frame = struct {
     }
 
     /// The free end of the frame's strings, to write text into before `textWritten`: how a
-    /// caller with its own formatter puts
-    /// formatted text in the frame without a buffer of its own.
+    /// caller with its own formatter puts formatted text in the frame without a buffer of its
+    /// own. Any call that adds text to the frame writes over it.
     pub fn room(f: *const Frame) []u8 {
         const s = &f.ctx.strings[f.ctx.cur];
         return s.buf[s.len..];
@@ -257,7 +273,8 @@ pub const Frame = struct {
     /// `Cmd.custom`, in paint order, with `data` attached. Asserts it does not float sized by
     /// a share (`.fill`): it would have no area (`Style.float`).
     pub fn custom(f: *Frame, id: Id, style: Style, data: u64) Node {
-        std.debug.assert(!(style.float and (style.size[0].kind == .grow or style.size[1].kind == .grow)));
+        std.debug.assert(!style.float or style.size[0].kind != .grow);
+        std.debug.assert(!style.float or style.size[1].kind != .grow);
         const row: Template = .from(&style);
         return f.customRow(id, &row, data);
     }
@@ -271,7 +288,8 @@ pub const Frame = struct {
     }
 
     /// A node that draws `o.ranges` of `shapes` under `o.camera` with `o.palette`: a `canvas`
-    /// command in paint order, clipped to the node. Needs `Context.enableCanvas`. It is a
+    /// command in paint order, clipped to the node. Asserts that `Context.enableCanvas` was
+    /// called. It is a
     /// custom row, so it takes a `Limits.customs` row, orders, layers and damages like a
     /// custom node; its damage covers the camera, the palette, the ranges, the overrides and
     /// `shapes.revision`, so a pan, a recolour or an edit redraws it; not the batch's address, so
@@ -339,6 +357,7 @@ pub const Frame = struct {
         return rowRect(f.prevTree(), f.ctx.inter.active_node);
     }
 
+    /// Sets `node`'s fill for this frame, in place of the one its style gave it.
     pub fn setFill(f: *Frame, node: Node, color: Color) void {
         f.tree().c.look[node.ix()].fill = color.bitsOf();
     }
@@ -404,6 +423,7 @@ pub const Frame = struct {
     /// themselves apply it through `finalizeLayout` after placement.
     /// Exhaustion keeps settled layout and reports Output.status.flips or .anims.
     pub fn animateLayout(f: *Frame, node: Node, spring: Spring) void {
+        // tidy: allow(swallowed-error) a full table sets `flips.overflow`, reported in `Output.status`
         f.ctx.flips.reserve(node.ix(), @fromBackingInt(f.tree().c.id[node.ix()]), spring) catch {};
     }
 
@@ -509,6 +529,10 @@ pub const Frame = struct {
     ///
     /// The body is three public calls, `arrange`, `finalizeLayout` and `finish`: call them
     /// yourself to put a pass of your own between two of them.
+    ///
+    /// Call once per frame, after the last build call. Overwrites the context's draw list; the
+    /// `Output`'s draw list, tree and texts are the context's, valid until the next
+    /// `Context.begin`. On an error nothing is painted.
     pub fn end(f: *Frame, with: anytype) Result(@TypeOf(with), Output) {
         if (comptime Result(@TypeOf(with), void) == void) f.layout(with) else try f.layout(with);
         return f.finish(with);
@@ -524,7 +548,8 @@ pub const Frame = struct {
         if (comptime @hasField(W, "rounding")) {
             try f.finalizeLayout(with.rounding);
         } else {
-            f.finalizeLayout(.{}) catch unreachable; // the default grid always validates
+            // tidy: allow(swallowed-error) the default grid (scale 1, origin 0) always validates
+            f.finalizeLayout(.{}) catch unreachable;
         }
     }
 
@@ -716,8 +741,10 @@ pub const Frame = struct {
         if (fx) |x| for (0..t.len) |i| x.set(@intCast(i), &.{});
     }
 
-    /// Apply layout transitions after all placement passes, then snap, transform and clip.
+    /// Applies layout transitions after all placement passes, then snaps, transforms and clips.
     /// Calling this once preserves FLIP's comparison with the previous final arrangement.
+    /// Returns `error.InvalidScale`, with the tree untouched, when `options` has a scale that
+    /// is not finite and positive or an origin that is not finite.
     pub fn finalizeLayout(f: *Frame, options: rounding.Options) error{InvalidScale}!void {
         try options.validate();
         const t = f.tree();
@@ -750,6 +777,7 @@ pub const Frame = struct {
         const tx = f.texts();
         const strings = &ctx.strings[ctx.cur];
         t.seal(0);
+        std.debug.assert(t.c.end[0] == t.len);
         const cu = &ctx.customs[ctx.cur];
         overlay.order(t, layers);
         paint.emitLayered(t, tx, cu, strings.buf[0..strings.len], layers, &ctx.draw);
@@ -787,6 +815,7 @@ pub const Frame = struct {
         const tx = f.texts();
         const strings = &ctx.strings[ctx.cur];
         t.seal(0);
+        std.debug.assert(t.c.end[0] == t.len);
         const cu = &ctx.customs[ctx.cur];
         paint.emit(t, tx, cu, strings.buf[0..strings.len], &ctx.draw);
         if (ctx.canvas_hook) |mark| mark(ctx);

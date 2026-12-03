@@ -143,6 +143,7 @@ pub fn timer(f: *Frame, id: Id, seconds: f32, mode: TimerMode) bool {
     const found = simd.find(t.c.id, t.len, k);
     const missing = found == none;
     const i = simd.selU(missing, @min(t.len, t.cap - 1), found);
+    std.debug.assert(i < t.cap);
     t.len = @min(t.len + @intFromBool(missing), t.cap);
     // A one-shot that fired earlier this frame has no deadline left: asked again, it starts over.
     const is_new = simd.orB(missing, t.c.at[i] == inf);
@@ -215,7 +216,8 @@ pub fn Mailbox(comptime T: type) type {
 
         /// `buf.len` must be a power of two, so the free-running u32 counters wrap cleanly.
         pub fn init(buf: []T) Self {
-            std.debug.assert(std.math.isPowerOfTwo(buf.len) and buf.len <= 1 << 31);
+            std.debug.assert(std.math.isPowerOfTwo(buf.len));
+            std.debug.assert(buf.len <= 1 << 31);
             return .{ .buf = buf };
         }
 
