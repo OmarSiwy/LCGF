@@ -179,7 +179,7 @@ pub const Kept = struct {
             const h = std.hash.Wyhash.hash(0, text);
             // Last frame's run of this key, if not yet overwritten (those from `i` on are
             // not): the widget read it, so another width or line count moves the run.
-            const widened = for (i..old_len) |j| {
+            const widened = for (@min(i, old_len)..old_len) |j| {
                 if (k.key[j] != key or k.hash[j] != h) continue;
                 const old = k.width[j];
                 const same = old == width or (std.math.isNan(old) and std.math.isNan(width));
@@ -275,6 +275,40 @@ test "lineOf: the last line starting at or before a byte" {
     try std.testing.expectEqual(@as(u32, 0), lineOf(&starts, 4));
     try std.testing.expectEqual(@as(u32, 1), lineOf(&starts, 5));
     try std.testing.expectEqual(@as(u32, 2), lineOf(&starts, 12));
+}
+
+test "a frame that keeps more runs than the last one kept has nothing older to compare" {
+    const golden = @import("../text/layout/golden.zig");
+    const shape = @import("../text/shape/shape.zig");
+    const face = try @import("../text/font/opentype.zig").Face.parse(golden.font, 0);
+    const shapers = [_]shape.Shaper{.init(face)};
+    var buf: [16 * 1024]u8 align(mem.column_align) = undefined;
+    var carver: mem.Carver = .{ .buf = &buf };
+    var tx: Texts = .init(&carver, 3);
+    var bytes: [64]u8 = undefined;
+    var strings: Strings = .{ .buf = &bytes };
+    var text_of: [3]u32 = undefined;
+    for (&text_of) |*row| row.* = tx.push(0, strings.add("one"), &.{ .px = 20, .wrap = true });
+    var p: golden.Para = .{};
+    p.bind();
+    var cols: golden.RunCols = .{};
+    var st: text_stack.Stack = .{ .shapers = &shapers, .run = cols.run(), .g = p.g, .l = p.l };
+    var k: Kept = .init(&carver, 3, 16, 64);
+    var pos: [2][3]f32 = .{ @splat(0), @splat(0) };
+    var size: [2][3]f32 = .{ @splat(0), @splat(0) };
+    const laid: Laid = .{
+        .tx = &tx,
+        .strings = &strings,
+        .text_of = &text_of,
+        .pos = .{ &pos[0], &pos[1] },
+        .size = .{ &size[0], &size[1] },
+    };
+    // None, then three, then one, then three again.
+    for ([_]u32{ 0, 3, 1, 3 }) |n| {
+        for (0..n) |i| k.ask(i, @intCast(i), null);
+        k.record(&st, laid);
+        try std.testing.expectEqual(n, k.len);
+    }
 }
 
 test "a kept run read back after its width changed is moved, and a frame is asked for" {
