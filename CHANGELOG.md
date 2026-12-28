@@ -11,6 +11,7 @@
 
 - A click whose press and release arrived between two polls was lost: the held state never showed it. The first click on a window that was still starting, and any click during a slow frame, did nothing. A press followed by a move in one poll also landed where the pointer had gone, not where the button went down. The X11, Wayland, Win32, macOS and web shells now hand out the changes one step a poll, each at its place (`Input.Clicks`, src/core/input.zig), and do not sleep while more is owed; Android and iOS already did so for taps. A frame's input is the same as before when no button went both ways and the pointer did not move after it.
 - A frame that kept more text runs than the frame before it (`lcgf.kept`, a text area that appears) panicked in a safe build: the search for last frame's run began past its end. Test "a frame that keeps more runs than the last one kept has nothing older to compare".
+- A frame whose key events, typed text or wheel read the same as the frame before's was skipped, and the input with it: a held Backspace or arrow, a letter typed twice and a steady wheel lost every other step. `needsFrame` says yes whenever something was typed or turned. Test "needsFrame: the same key or wheel step twice in a row is two frames".
 
 ## 0.5.0 — 2026-12-03
 

@@ -19,7 +19,8 @@ const none = types.none;
 /// False when a frame built from `in` would be identical to the last one: the input is unchanged
 /// (its stamp leaves out the clock, and the pointer position where it changes nothing: see
 /// `stamp`), nothing moves, no settle frame is owed and no signal changed. The host can then
-/// sleep until the next event.
+/// sleep until the next event. What happened since the last poll (keys, typed text, the wheel) is
+/// always new, though it may read the same as the frame before's: a held key's repeats do.
 pub fn needsFrame(ctx: *const Context, in: *const Input) bool {
     const t = &ctx.trees[ctx.cur];
     const node = hit.at(t, in.pointer[0], in.pointer[1], .any);
@@ -28,7 +29,36 @@ pub fn needsFrame(ctx: *const Context, in: *const Input) bool {
     const pending = simd.orB(ctx.motion > 0, simd.orB(ctx.settle > 0, ctx.signals.dirty));
     const due = in.time >= deadline(ctx);
     const woken = ctx.waker.flag.load(.acquire);
-    return simd.orB(simd.orB(simd.orB(changed, woken), simd.orB(pending, due)), in.redraw);
+    const typed = simd.orB(in.events.len != 0, in.text.len != 0);
+    const wheel = simd.orB(in.wheel[0] != 0, in.wheel[1] != 0);
+    const turned = simd.orB(wheel, simd.orB(in.scroll[0] != 0, in.scroll[1] != 0));
+    const new = simd.orB(simd.orB(typed, turned), in.redraw);
+    return simd.orB(simd.orB(simd.orB(changed, woken), simd.orB(pending, due)), new);
+}
+
+test "needsFrame: the same key or wheel step twice in a row is two frames" {
+    const limits: Limits = .{ .nodes = 16, .texts = 4 };
+    const S = struct {
+        const n = Context.requiredBytes(limits);
+        var bytes: [n]u8 align(@import("../core/mem.zig").column_align) = undefined;
+    };
+    var ctx = try Context.init(&S.bytes, limits);
+    const again = [_]Input.Event{.{ .kind = .repeat, .code = 0x2a }};
+    const steps = [_]Input{
+        .{ .events = &again }, .{ .wheel = .{ 0, 1 } }, .{ .scroll = .{ 0, 3 } },
+    };
+    for (steps) |in| for (0..8) |_| {
+        try std.testing.expect(needsFrame(&ctx, &in));
+        var f = ctx.begin(&in);
+        _ = f.end(.{});
+    };
+    // Nothing more: the settle frame, then none.
+    const idle: Input = .{};
+    for (0..3) |_| if (needsFrame(&ctx, &idle)) {
+        var f = ctx.begin(&idle);
+        _ = f.end(.{});
+    };
+    try std.testing.expect(!needsFrame(&ctx, &idle));
 }
 
 /// Seconds until a frame is due with no new input: 0 while a settle frame is owed, a spring
