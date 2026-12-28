@@ -36,6 +36,9 @@ pub const Seat = struct {
     mask: u32 = 0,
     /// Held state, in `Input`'s form.
     held: Input = .{},
+    /// The button changes not handed out yet, and this poll's pointer and buttons (`step`).
+    clicks: Input.Clicks = .{},
+    now_at: Input = .{},
     /// This poll's wheel in 1/120 notches and scroll in pixels, x and y, as Wayland signs
     /// them (positive is down and right).
     v120: [2]i32 = .{ 0, 0 },
@@ -76,11 +79,17 @@ pub const Seat = struct {
     /// Which devices' input goes to the window being filled.
     pub const Route = struct { pointer: bool, keyboard: bool, touch: bool };
 
-    /// This poll's input for one window: held state plus what arrived since `begin`, of the
-    /// devices routed to it; the others report nothing (no pointer, no keys).
+    /// The pointer and buttons of this poll: the next step of `clicks`.
+    pub fn step(s: *Seat) void {
+        s.now_at = s.held;
+        s.clicks.step(&s.now_at);
+    }
+
+    /// This poll's input for one window (after `step`): held state plus what arrived since
+    /// `begin`, of the devices routed to it; the others report nothing (no pointer, no keys).
     pub fn fill(s: *const Seat, in: *Input, to: Route) void {
         const none: Input = .{};
-        const p = if (to.pointer) &s.held else &none;
+        const p = if (to.pointer) &s.now_at else &none;
         const k = if (to.keyboard) &s.held else &none;
         in.pointer = p.pointer;
         in.buttons = p.buttons;
@@ -103,6 +112,7 @@ pub const Seat = struct {
                 s.enter_serial = a.uint();
                 s.pointer_focus = a.uint();
                 s.held.pointer = .{ a.fixed(), a.fixed() };
+                s.clicks.len = 0; // on the surface it left: not clicks on this one
             },
             1 => { // leave
                 s.pointer_focus = 0;
@@ -122,8 +132,9 @@ pub const Seat = struct {
                     btn_left => s.held.buttons.left = down,
                     btn_right => s.held.buttons.right = down,
                     btn_middle => s.held.buttons.middle = down,
-                    else => {},
+                    else => return,
                 }
+                s.clicks.note(&s.held);
             },
             4 => { // axis: time, axis, value (pixels)
                 _ = a.uint();

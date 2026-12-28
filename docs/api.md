@@ -88,6 +88,15 @@ Fields: `id`, `kind`, `down`, `_pad`, `pos`, `pressure`, `tilt`
 
 - `Kind = enum(u8) { touch, pen, eraser }`
 
+### `Input.Clicks` (struct)
+The mouse button changes since the last poll, for a shell whose polls may be further apart than a click is long.
+
+Fields: `rows`, `len`, `shown`, `behind`
+
+- `max = 16`: Changes kept between two polls: past them the last one is written over, so what is held in the end is always right.
+- `fn note(c: *Clicks, held: *const Input) void`: A button changed: `held` has the state after it, and where the pointer was.
+- `fn step(c: *Clicks, in: *Input) void`: Sets the pointer and the buttons of `in`, a copy of the held state, to the next step: the oldest changes at one place that turn no button twice, or, when none is kept, what is held.
+
 ### `Replay` (struct)
 Recorded input, replayed one frame per `next` call, so tests can drive the core with input captured from a host.
 
@@ -7854,7 +7863,7 @@ The web shell: a `<canvas>` in a browser page.
 
 ### `Web(..)` (generic struct)
 
-Fields: `in`, `last`, `open`, `woken`, `polls`, `wakes`, `cursor`, `ime`, `composing`, `composition`, `pixels`, `text`, `text_len`, `events`, `event_len`, `contacts`, `contact_len`, `lifting`, `gone`, `dropped`
+Fields: `in`, `clicks`, `last`, `open`, `woken`, `polls`, `wakes`, `cursor`, `ime`, `composing`, `composition`, `pixels`, `text`, `text_len`, `events`, `event_len`, `contacts`, `contact_len`, `lifting`, `gone`, `dropped`
 
 - `max_text = 256`
 - `max_events = 64`
@@ -8214,7 +8223,7 @@ The window messages the translator reads, by their winuser.h values.
 
 ### `Translator` (struct)
 
-Fields: `in`, `client`, `closed`, `text`, `events`, `n_text`, `n_events`, `dropped`, `high`, `preedit`, `composition`, `names`, `ends`, `n_names`, `n_files`, `dropped_files`, `drop_at`, `out`
+Fields: `in`, `clicks`, `client`, `closed`, `text`, `events`, `n_text`, `n_events`, `dropped`, `high`, `preedit`, `composition`, `names`, `ends`, `n_names`, `n_files`, `dropped_files`, `drop_at`, `out`
 
 - `Buffers = struct { text: []u8, events: []Input.Event, preedit: []u8 = &.{}, names: []u8 = &.{}, ends: []u32 = &.{} }`: Each buffer is split in two halves: the messages arriving, and the frame handed out.
 - `fn init(buf: Buffers) Translator`
@@ -8378,7 +8387,7 @@ Fields: `event`, `insert`, `mark`, `drag`, `drop`, `file`, `resize`, `scale`
 
 ### `Translator` (struct)
 
-Fields: `in`, `closed`, `text`, `events`, `n_text`, `n_events`, `dropped`, `preedit`, `composition`, `out`, `names`, `ends`, `n_names`, `n_files`, `dragging`, `dropped_files`, `drag_at`
+Fields: `in`, `clicks`, `closed`, `text`, `events`, `n_text`, `n_events`, `dropped`, `preedit`, `composition`, `out`, `names`, `ends`, `n_names`, `n_files`, `dragging`, `dropped_files`, `drag_at`
 
 - `Buffers = struct { text: []u8, events: []Input.Event, preedit: []u8 = &.{}, names: []u8 = &.{}, ends: []u32 = &.{} }`: Each buffer is split in two halves: the events arriving, and the frame handed out.
 - `fn init(buf: Buffers) Translator`

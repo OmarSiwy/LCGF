@@ -748,6 +748,7 @@ pub const Macos = struct {
     /// frame meanwhile. Live resizing needs frames built from inside that loop (GPUI draws
     /// from the display link there), which breaks "the host owns the loop"; add it if asked.
     pub fn wait(m: *Macos, seconds: f32, pace: Pace) void {
+        if (m.t.clicks.behind) return;
         const s = translate.waitSeconds(seconds, pace, m.hz());
         if (s != null and !(s.? > 0)) return;
         const pool = objc.Pool.push();

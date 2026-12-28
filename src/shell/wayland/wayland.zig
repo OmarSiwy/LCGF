@@ -417,6 +417,7 @@ pub const Wayland = struct {
         w.drainWake();
         w.polls += 1;
         const s = &w.seat;
+        s.step();
         for (evs, w.windows[0..evs.len]) |*ev, *win| {
             const in = &win.in;
             in.viewport = win.size;
@@ -765,6 +766,7 @@ pub const Wayland = struct {
     /// `display_limit` seconds, in case the window is hidden and no callback comes.
     pub fn wait(w: *Wayland, seconds: f32, pace: Pace) void {
         w.flush();
+        if (w.seat.clicks.behind) return;
         const start = w.clock();
         const display = pace == .display and w.framePending();
         const limit: f64 = if (display) @max(seconds, display_limit) else seconds;

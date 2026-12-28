@@ -385,6 +385,19 @@ test "wayland: pointer events replay the example's recording" {
     try testing.expectEqual(@as(u32, 4), app.layers);
     try testing.expectApproxEqAbs(@as(f32, 3), app.exposure, 0.01);
 
+    // Reset again, press and release in one batch: two frames, and the click counts.
+    fake.send(p, 2, .{ @as(u32, 0), wire.Fixed.from(37), wire.Fixed.from(25) });
+    for ([_]u32{ 1, 0 }) |state| {
+        fake.send(p, 3, .{ fake.nextSerial(), @as(u32, 0), btn_left, state });
+    }
+    fake.flush();
+    for ([_]bool{ true, false }) |down| {
+        _ = turn(&shell, &ctx, &app, &ev).?;
+        try testing.expectEqual(down, ev.in.buttons.left);
+        try testing.expectEqual(down, shell.seat.clicks.behind);
+    }
+    try testing.expectEqual(@as(u32, 2), app.resets);
+
     // Leave the window: no pointer, and the frame after settles to idle.
     fake.send(p, 1, .{ fake.nextSerial(), shell.windows[0].surface });
     fake.flush();

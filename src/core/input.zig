@@ -113,6 +113,61 @@ pub const Input = struct {
         pub const Kind = enum(u8) { touch, pen, eraser };
     };
 
+    /// The mouse button changes since the last poll, for a shell whose polls may be further apart
+    /// than a click is long. A press and its release that arrived together would leave no trace in
+    /// the held state, and a press followed by a move would land where the pointer went; so each
+    /// change is kept with where it happened, and a poll hands out one step of them.
+    pub const Clicks = struct {
+        rows: [max]Row = undefined,
+        len: u8 = 0,
+        /// The buttons of the last poll.
+        shown: Buttons = .{},
+        /// The last poll handed out less than what is held now.
+        behind: bool = false,
+
+        const Row = struct { pointer: [2]f32, buttons: Buttons };
+        /// Changes kept between two polls: past them the last one is written over, so what is
+        /// held in the end is always right.
+        pub const max = 16;
+
+        /// A button changed: `held` has the state after it, and where the pointer was.
+        pub fn note(c: *Clicks, held: *const Input) void {
+            c.len = @min(c.len + 1, max);
+            c.rows[c.len - 1] = .{ .pointer = held.pointer, .buttons = held.buttons };
+            std.debug.assert(c.len > 0);
+        }
+
+        /// Sets the pointer and the buttons of `in`, a copy of the held state, to the next step:
+        /// the oldest changes at one place that turn no button twice, or, when none is kept, what
+        /// is held. After it, `behind` says whether the next poll has more: a shell's `wait` then
+        /// returns at once.
+        pub fn step(c: *Clicks, in: *Input) void {
+            std.debug.assert(c.len <= max);
+            const held: Row = .{ .pointer = in.pointer, .buttons = in.buttons };
+            var row = if (c.len > 0) c.rows[0] else held;
+            var turned = bits(row.buttons) ^ bits(c.shown);
+            var n: u8 = @min(c.len, 1);
+            for (c.rows[n..c.len]) |next| {
+                const turns = bits(next.buttons) ^ bits(row.buttons);
+                if (turns & turned != 0 or !std.meta.eql(next.pointer, row.pointer)) break;
+                turned |= turns;
+                row = next;
+                n += 1;
+            }
+            std.mem.copyForwards(Row, &c.rows, c.rows[n..c.len]);
+            c.len -= n;
+            c.shown = row.buttons;
+            c.behind = c.len > 0 or !std.meta.eql(row, held);
+            in.pointer = row.pointer;
+            in.buttons = row.buttons;
+        }
+
+        // tidy: allow-fn(missing-assertion) a bit cast
+        fn bits(b: Buttons) u8 {
+            return @bitCast(b);
+        }
+    };
+
     /// No contact has the id (`contact` result).
     pub const none = types.none;
 
@@ -619,4 +674,70 @@ test "Replay: errors name the line, buffers bound the frame" {
 
     var empty: Replay = .{ .src = "" };
     try std.testing.expectEqual(null, try empty.next(buf));
+}
+
+test "Clicks: a click between two polls is a press, a release, then where the pointer went" {
+    const eql = std.testing.expectEqual;
+    var held: Input = .{ .pointer = .{ 10, 10 } };
+    var c: Input.Clicks = .{};
+    held.buttons.left = true;
+    c.note(&held);
+    held.buttons.left = false;
+    c.note(&held);
+    held.pointer = .{ 90, 90 }; // moved on before the poll
+    const want = [_]struct { [2]f32, bool, bool }{
+        .{ .{ 10, 10 }, true, true }, .{ .{ 10, 10 }, false, true }, .{ .{ 90, 90 }, false, false },
+    };
+    for (want) |w| {
+        var in = held;
+        c.step(&in);
+        try eql(w[0], in.pointer);
+        try eql(w[1], in.buttons.left);
+        try eql(w[2], c.behind);
+    }
+}
+
+test "Clicks: buttons that change together are one step, a double click is four" {
+    const eql = std.testing.expectEqual;
+    var held: Input = .{};
+    var c: Input.Clicks = .{};
+    held.buttons = .{ .left = true };
+    c.note(&held);
+    held.buttons = .{ .left = true, .right = true };
+    c.note(&held);
+    var in = held;
+    c.step(&in);
+    try eql(held.buttons, in.buttons);
+    try eql(false, c.behind);
+    held.buttons = .{};
+    c.note(&held);
+    c.step(&in);
+    for ([_]bool{ true, false, true, false }) |down| {
+        held.buttons.left = down;
+        c.note(&held);
+    }
+    for ([_]bool{ true, false, true, false }, 0..) |down, k| {
+        in = held;
+        c.step(&in);
+        try eql(down, in.buttons.left);
+        try eql(k < 3, c.behind);
+    }
+}
+
+test "Clicks: more changes than are kept still end in what is held" {
+    var held: Input = .{};
+    var c: Input.Clicks = .{};
+    for (0..3 * Input.Clicks.max + 1) |k| {
+        held.buttons.left = k % 2 == 0;
+        c.note(&held);
+    }
+    var in = held;
+    var polls: u32 = 0;
+    c.step(&in);
+    while (c.behind) : (polls += 1) {
+        in = held;
+        c.step(&in);
+    }
+    try std.testing.expect(polls < Input.Clicks.max);
+    try std.testing.expectEqual(held.buttons, in.buttons);
 }

@@ -179,6 +179,8 @@ pub const Translator = struct {
     /// Held state, kept from event to event: viewport, scale, pointer, buttons, keys, mods.
     /// The per-frame part (wheel, scroll, text, events) collects the events since the last `frame`.
     in: Input = .{},
+    /// The button changes `frame` has yet to hand out.
+    clicks: Input.Clicks = .{},
     /// windowShouldClose: arrived.
     closed: bool = false,
     /// Caller-owned storage for the typed text and key events arriving (`frame` copies them to
@@ -303,6 +305,7 @@ pub const Translator = struct {
         switch (e.kind) {
             .left_down, .left_up, .right_down, .right_up, .moved, .left_dragged, .right_dragged, .other_down, .other_up, .other_dragged, .entered => {
                 t.in.pointer = t.flip(e.at);
+                const was = b.*;
                 switch (e.kind) {
                     .left_down, .left_up => b.left = e.kind == .left_down,
                     .right_down, .right_up => b.right = e.kind == .right_down,
@@ -312,6 +315,7 @@ pub const Translator = struct {
                     },
                     else => {},
                 }
+                if (b.* != was) t.clicks.note(&t.in);
             },
             .exited => t.in.pointer = .{ -1, -1 },
             // Positive deltas scroll toward the start (up, left), as `Input.wheel` counts; AppKit
@@ -454,6 +458,7 @@ pub const Translator = struct {
         @memcpy(o.names[0..t.n_names], t.names[0..t.n_names]);
         @memcpy(o.ends[0..t.n_files], t.ends[0..t.n_files]);
         ev.in = t.in;
+        t.clicks.step(&ev.in);
         ev.in.text = o.text[0..t.n_text];
         ev.in.events = o.events[0..t.n_events];
         ev.composition = .{ .text = o.preedit[0..t.composition.len], .range = t.composition.range };
@@ -780,13 +785,30 @@ test "translate: keys, modifiers, typed text, wheel and leaving the window" {
     _ = t.frame(&ev);
     try testing.expectEqual(Input.Keys{}, ev.in.keys);
     try testing.expectEqual(Input.Mods{}, ev.in.mods);
-    try testing.expectEqual([2]f32{ -1, -1 }, ev.in.pointer);
     try testing.expectEqual(Input.Buttons{}, ev.in.buttons);
+    // The middle button went up before the pointer left: that is the next frame.
+    try testing.expect(t.clicks.behind);
+    _ = t.frame(&ev);
+    try testing.expectEqual([2]f32{ -1, -1 }, ev.in.pointer);
 
     // Real line ends and control characters, as `insertText:` can deliver them.
     t.insert("two\r\nlines\x07\rend\t");
     _ = t.frame(&ev);
     try testing.expectEqualStrings("two\nlines\nend\t", ev.in.text);
+}
+
+test "translate: a click between two frames is a press, a release, then the move after it" {
+    var t: Translator = .init(.{ .text = &.{}, .events = &.{} });
+    var ev: Events = .{};
+    t.feed(.{ .event = .{ .kind = .left_down, .at = .{ 10, 100 } } });
+    t.feed(.{ .event = .{ .kind = .left_up, .at = .{ 10, 100 } } });
+    t.feed(.{ .event = .{ .kind = .moved, .at = .{ 300, 100 } } });
+    for ([_]f32{ 10, 10, 300 }, 0..) |x, k| {
+        try testing.expect(t.frame(&ev));
+        try testing.expectEqual(x, ev.in.pointer[0]);
+        try testing.expectEqual(k == 0, ev.in.buttons.left);
+        try testing.expectEqual(k < 2, t.clicks.behind);
+    }
 }
 
 test "translate: a full frame drops what does not fit and counts it" {

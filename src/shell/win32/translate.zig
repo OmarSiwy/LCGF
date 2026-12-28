@@ -145,6 +145,8 @@ pub const Translator = struct {
     /// Held state, kept from message to message: viewport, scale, pointer, buttons, keys, mods.
     /// The per-frame part (wheel, text, events) collects the messages since the last `frame`.
     in: Input = .{},
+    /// The button changes `frame` has yet to hand out.
+    clicks: Input.Clicks = .{},
     /// The client area in physical pixels, from `WM_SIZE`; `in.viewport` is it in logical
     /// pixels, at `in.scale`.
     client: [2]f32 = .{ 800, 600 },
@@ -228,7 +230,9 @@ pub const Translator = struct {
             .mousemove, .lbuttondown, .lbuttonup, .rbuttondown, .rbuttonup, .mbuttondown, .mbuttonup => {
                 const p = words(m.lparam);
                 t.in.pointer = .{ @as(f32, @floatFromInt(p[0])) / t.in.scale, @as(f32, @floatFromInt(p[1])) / t.in.scale };
+                const was = t.in.buttons;
                 t.in.buttons = .{ .left = m.wparam & mk_left != 0, .right = m.wparam & mk_right != 0, .middle = m.wparam & mk_middle != 0 };
+                if (t.in.buttons != was) t.clicks.note(&t.in);
             },
             // Positive: the wheel turned away from the user, which scrolls toward the start
             // (`Input.wheel`). Tilting right scrolls toward the end, so it is negated. lParam is
@@ -413,6 +417,7 @@ pub const Translator = struct {
         @memcpy(o.names[0..t.n_names], t.names[0..t.n_names]);
         @memcpy(o.ends[0..t.n_files], t.ends[0..t.n_files]);
         ev.in = t.in;
+        t.clicks.step(&ev.in);
         ev.in.text = o.text[0..t.n_text];
         ev.in.events = o.events[0..t.n_events];
         ev.composition = .{ .text = o.preedit[0..t.composition.len], .range = t.composition.range };
@@ -925,6 +930,25 @@ test "drop: dropped paths reach one frame, at the drop point" {
     _ = t.frame(&ev);
     try testing.expectEqual(@as(usize, 0), ev.files.count());
     try testing.expect(!ev.files.drop and !ev.files.hover);
+}
+
+test "translate: a click between two frames is a press, a release, then the move after it" {
+    var t: Translator = .init(.{ .text = &.{}, .events = &.{} });
+    var ev: Events = .{};
+    const at = struct {
+        fn lp(x: isize, y: isize) isize {
+            return (y << 16) | x;
+        }
+    }.lp;
+    t.feed(.{ .msg = @backingInt(Wm.lbuttondown), .wparam = mk_left, .lparam = at(10, 20) });
+    t.feed(.{ .msg = @backingInt(Wm.lbuttonup), .wparam = 0, .lparam = at(10, 20) });
+    t.feed(.{ .msg = @backingInt(Wm.mousemove), .wparam = 0, .lparam = at(300, 20) });
+    for ([_]f32{ 10, 10, 300 }, 0..) |x, k| {
+        try testing.expect(t.frame(&ev));
+        try testing.expectEqual(x, ev.in.pointer[0]);
+        try testing.expectEqual(k == 0, ev.in.buttons.left);
+        try testing.expectEqual(k < 2, t.clicks.behind);
+    }
 }
 
 test "appearance: dark mode and the accent colour become theme tokens" {

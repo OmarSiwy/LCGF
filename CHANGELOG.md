@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- A click whose press and release arrived between two polls was lost: the held state never showed it. The first click on a window that was still starting, and any click during a slow frame, did nothing. A press followed by a move in one poll also landed where the pointer had gone, not where the button went down. The X11, Wayland, Win32, macOS and web shells now hand out the changes one step a poll, each at its place (`Input.Clicks`, src/core/input.zig), and do not sleep while more is owed; Android and iOS already did so for taps. A frame's input is the same as before when no button went both ways and the pointer did not move after it.
+
 ## 0.5.0 — 2026-12-03
 
 [v0.5.0](https://github.com/OmarSiwy/LCGF/releases/tag/v0.5.0) ([v0.3.4...v0.5.0](https://github.com/OmarSiwy/LCGF/compare/v0.3.4...v0.5.0)): the kit's loop ids, integer sliders and disabled groups; a faster software renderer, text breaking, shaping and distance fields; four crashes fixed; and the contracts of the public API stated in its doc comments. No API breaks: `kit.slider` takes `value: anytype` instead of `*f32`, which every existing call still passes.

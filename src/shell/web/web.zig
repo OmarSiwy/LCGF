@@ -53,6 +53,8 @@ pub fn Web(comptime host: type) type {
 
         /// Held state and what arrived since the last `poll`.
         in: Input = .{},
+        /// The button changes `poll` has yet to hand out.
+        clicks: Input.Clicks = .{},
         /// Time of the previous frame, seconds; `time` sets `in.dt` from it.
         last: f64 = -1,
         /// False after `close` (the page is going away): `poll` gives no more frames.
@@ -121,6 +123,7 @@ pub fn Web(comptime host: type) type {
             };
             const held: u8 = @bitCast(s.in.buttons);
             s.in.buttons = @bitCast(if (down) held | bit else held & ~bit);
+            if (@as(u8, @bitCast(s.in.buttons)) != held) s.clicks.note(&s.in);
         }
 
         /// Modifier keys held, from any event's shiftKey, ctrlKey, altKey and metaKey.
@@ -231,6 +234,7 @@ pub fn Web(comptime host: type) type {
             s.polls += 1;
             s.dropGone();
             ev.in = s.in;
+            s.clicks.step(&ev.in);
             ev.in.text = s.text[0..s.text_len];
             ev.in.events = s.events[0..s.event_len];
             ev.in.contacts = s.contacts[0..s.contact_len];
@@ -243,8 +247,10 @@ pub fn Web(comptime host: type) type {
             s.in.scroll = .{ 0, 0 };
             s.gone = s.lifting;
             s.lifting = @splat(false);
-            // A lifted contact leaves the input at the next poll: make sure there is one.
-            if (std.mem.indexOfScalar(bool, &s.gone, true) != null) host.schedule(0, .once);
+            // A lifted contact leaves the input at the next poll, and the rest of a click is in
+            // it: make sure there is one.
+            const lifted = std.mem.indexOfScalar(bool, &s.gone, true) != null;
+            if (lifted or s.clicks.behind) host.schedule(0, .once);
             return true;
         }
 

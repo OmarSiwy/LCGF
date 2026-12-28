@@ -511,6 +511,7 @@ pub const Win32 = struct {
     /// the last frame meanwhile. Live resizing needs the host to build frames from WM_TIMER
     /// in that loop (as GPUI does), which breaks "the host owns the loop"; add it if asked.
     pub fn wait(w: *Win32, seconds: f32, pace: Pace) void {
+        if (w.t.clicks.behind) return;
         const ms = translate.waitMs(seconds, pace, w.hz);
         if (ms == 0) return;
         _ = MsgWaitForMultipleObjectsEx(0, null, ms, qs_allinput, mwmo_inputavailable);

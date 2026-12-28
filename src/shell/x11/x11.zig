@@ -779,6 +779,8 @@ pub const Window = struct {
     scale: f32 = 1,
     /// Held state, updated as events arrive.
     held: Input = .{},
+    /// The button changes `poll` has yet to hand out.
+    clicks: Input.Clicks = .{},
     /// Per-frame state being gathered, and the one `poll` last handed out (its slices stay valid
     /// until the next `poll`).
     frames: [2]PerFrame = .{ .{}, .{} },
@@ -953,6 +955,7 @@ pub const Window = struct {
                     7 => f.wheel[0] -= @floatFromInt(@intFromBool(down)),
                     else => {},
                 }
+                if (m[1] >= 1 and m[1] <= 3) w.clicks.note(in);
             },
             wire.configure_notify => {
                 w.width = wire.get(u16, m, 20);
@@ -1140,6 +1143,7 @@ pub const Window = struct {
         w.held.scale = w.scale;
         const f = &w.frames[w.cur];
         ev.in = w.held;
+        w.clicks.step(&ev.in);
         ev.in.wheel = f.wheel;
         ev.in.text = f.text[0..f.text_len];
         ev.in.events = f.events[0..f.events_len];
@@ -1421,7 +1425,7 @@ pub const Window = struct {
     /// frames are paced to a clock at the rate RandR gives for the display under the window
     /// (`refresh`), 60 Hz on a server without RandR 1.3.
     pub fn wait(w: *Window, seconds: f32, pace: Pace) void {
-        if (w.woken.load(.acquire)) return;
+        if (w.woken.load(.acquire) or w.clicks.behind) return;
         var s = seconds;
         if (pace == .display) s = @max(s, @as(f32, @floatCast(w.last_present + w.refresh - now())));
         w.conn.waitReadable(s);
@@ -2731,6 +2735,30 @@ test "x11: two windows on one connection get their own input and frames" {
     try testing.expectEqual(app_a.theme.panel, try pixel(&a, 80, 290));
     try testing.expectEqual(app_b.theme.panel, try pixel(&b, 80, 290));
     try testing.expect(app_a.builds > 0 and app_b.builds > 0);
+
+    // The release above seen, then a click on B and a move that all arrive before B's next
+    // poll: pressed, released, moved.
+    for (0..2000) |_| {
+        try testing.expect(b.poll(&ev_b));
+        if (!ev_b.in.buttons.left and !b.clicks.behind) break;
+        c.waitReadable(0.005);
+    } else return error.InputNeverArrived;
+    const click = [_]u8{ wire.button_press, wire.button_release };
+    const size = wire.fake_input_size;
+    for (click) |kind| _ = c.send(size, wire.fakeInput, .{ xtest, kind, 1, root, 0, 0 });
+    _ = c.send(size, wire.fakeInput, .{ xtest, wire.motion_notify, 0, root, 490, 90 });
+    try c.sync();
+    for (0..2000) |_| {
+        try c.pump();
+        if (b.held.pointer[0] == 70) break;
+        c.waitReadable(0.005);
+    } else return error.InputNeverArrived;
+    for ([_][2]f32{ .{ 50, 60 }, .{ 50, 60 }, .{ 70, 90 } }, 0..) |at, k| {
+        try testing.expect(b.poll(&ev_b));
+        try testing.expectEqual(at, ev_b.in.pointer);
+        try testing.expectEqual(k == 0, ev_b.in.buttons.left);
+        try testing.expectEqual(k < 2, b.clicks.behind);
+    }
 
     // Closing A ends A's frames only.
     try requestClose(c, &a);
