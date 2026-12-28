@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### New
+
+- An application ends its own window: `f.ctx.platform.close = true` in `build` (its Quit command, say), and `lcgf_app.run` and `shell_iface.run` return after that frame. Before, only the window's own close button ended them.
+- An App with `pub fn closing(*App) bool` is asked before the user's close ends the window; false keeps it open and builds a frame at once, to ask about unsaved work. A shell takes the request back with the optional `keepOpen` (src/shell/iface.zig); X11, Wayland, Win32 and macOS have it. A host with a loop of its own may call it too. An App without `closing` closes as before. Test "loop: a close the application refuses builds a frame at once; its own ends the loop".
+
 ### Fixed
 
 - A click whose press and release arrived between two polls was lost: the held state never showed it. The first click on a window that was still starting, and any click during a slow frame, did nothing. A press followed by a move in one poll also landed where the pointer had gone, not where the button went down. The X11, Wayland, Win32, macOS and web shells now hand out the changes one step a poll, each at its place (`Input.Clicks`, src/core/input.zig), and do not sleep while more is owed; Android and iOS already did so for taps. A frame's input is the same as before when no button went both ways and the pointer did not move after it.

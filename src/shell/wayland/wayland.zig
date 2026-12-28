@@ -398,6 +398,14 @@ pub const Wayland = struct {
         return w.pollWindows((ev)[0..1]) and !w.windows[0].closed;
     }
 
+    /// The user's request to close the main window taken back: false when there was none, or the
+    /// connection failed.
+    pub fn keepOpen(w: *Wayland) bool {
+        const asked = w.windows[0].closed and !w.closed;
+        w.windows[0].closed = false;
+        return asked;
+    }
+
     /// Drains the socket and fills `evs[k]` for window slot `k`. The pointer's events go to the
     /// window it is over, the keyboard's (and typed, pasted and composed text) to the one with
     /// keyboard focus, the fingers to the one the last finger went down on; a device with no

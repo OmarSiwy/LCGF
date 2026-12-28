@@ -37,6 +37,10 @@
 //!
 //!        `ctx.waker` alone does not interrupt a sleep, and `wake` alone does not make
 //!        `needsFrame` say yes; post both.
+//!   fn keepOpen(*S) bool                       optional
+//!        After `poll` answered false: true when that was only the user's request to close (the
+//!        window's button, the window manager), which is now taken back, so `poll` goes on. False
+//!        when the window or its connection is gone.
 //!
 //! `run` is the whole host loop over these calls, for the common case.
 //!
@@ -101,7 +105,8 @@ pub fn check(comptime S: type) void {
 
 /// Diagonal: the host loop for the common case. Polls, builds a frame only when one is needed
 /// (`needsFrame`), applies and presents it, then sleeps as long as the scheduler allows. Returns
-/// when the shell has no more frames. `app` is anything with `fn build(*App, *Frame, *const
+/// when the shell has no more frames, or the frame says the application is done
+/// (`Platform.close`). `app` is anything with `fn build(*App, *Frame, *const
 /// Events) void`. Each line is one public call: copy the body to put your own work, shaper or
 /// renderer into the loop.
 pub fn run(shell: anytype, ctx: *context.Context, app: anytype) void {
@@ -114,6 +119,7 @@ pub fn run(shell: anytype, ctx: *context.Context, app: anytype) void {
             const out = f.end(.{});
             shell.apply(&out.platform);
             shell.present(&out);
+            if (out.platform.close) return;
         }
         shell.wait(scheduler.wake(ctx, &ev.in), scheduler.pace(ctx));
     }

@@ -69,6 +69,7 @@
 //!
 //!   fn ready(p: *P) void            optional: waits for the next frame's turn before `poll`
 //!   fn poll(p: *P, ev: *Events) Polled           the shell's events since the last poll
+//!   fn keepOpen(p: *P) bool         a close the user asked for taken back (shell_iface)
 //!   fn apply(p: *P, platform: *const lcgf.context.Platform) void   cursor, IME, title
 //!   fn wait(p: *P, seconds: f32, pace: scheduler.Pace) void        asleep until an event
 //!   fn wake(p: *P) void                          from any thread: `wait` returns
@@ -460,14 +461,17 @@ pub fn Gpu(comptime P: type) type {
             var waiting_since_not_shown = false;
             gw.ctx = ctx;
             registry.shell = .{ .ptr = w, .wake = wakeP };
-            // tidy: allow(unbounded-loop) the event loop: it ends when the window closes or
-            // `clock` says
+            // tidy: allow(unbounded-loop) the event loop: it ends when the window closes, the
+            // application is done or `clock` says
             while (true) {
                 // Not after `poll`: what it reads would be as old as the wait by the time it
                 // is drawn.
                 if (@hasDecl(P, "ready")) w.ready();
                 const polled = w.poll(&ev);
-                if (polled == .closed) break;
+                if (polled == .closed) {
+                    if (app_mod.stays(App, app, w, ctx)) continue;
+                    break;
+                }
                 const exposed = polled == .exposed;
                 if (follows and !std.meta.eql(styled, ev.in.appearance)) {
                     styled = ev.in.appearance;
@@ -493,6 +497,7 @@ pub fn Gpu(comptime P: type) type {
                         else => return e,
                     }
                 }
+                if (ctx.platform.close) break;
                 const left = clock.left();
                 if (!(left > 0)) break;
                 // The platform's `begin` paces the next frame.

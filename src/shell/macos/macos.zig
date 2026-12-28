@@ -595,6 +595,15 @@ pub const Macos = struct {
         return m.t.frame(ev) and !quit;
     }
 
+    /// The user's request to close the window, or to quit, taken back: the window stays until
+    /// `deinit`, and the application was told not to terminate.
+    pub fn keepOpen(m: *Macos) bool {
+        const asked = m.t.closed or quit;
+        m.t.closed = false;
+        quit = false;
+        return asked;
+    }
+
     /// The refresh rate of the window's display (`maximumFramesPerSecond`, macOS 12); 60 when
     /// AppKit does not say.
     fn hz(m: *const Macos) f64 {

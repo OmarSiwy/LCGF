@@ -346,6 +346,13 @@ pub const Win32 = struct {
         return w.t.frame(ev);
     }
 
+    /// The user's request to close taken back: the window stays until `deinit`.
+    pub fn keepOpen(w: *Win32) bool {
+        const asked = w.t.closed;
+        w.t.closed = false;
+        return asked;
+    }
+
     pub fn apply(w: *Win32, p: *const Platform) void {
         const cursor = w.cursors[@backingInt(p.cursor)];
         // Shown now if the pointer is over the client area; WM_SETCURSOR keeps it there.

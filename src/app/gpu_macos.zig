@@ -241,6 +241,10 @@ pub const Window = struct {
         return if (p.m.poll(ev)) .ready else .closed;
     }
 
+    pub fn keepOpen(p: *Window) bool {
+        return p.m.keepOpen();
+    }
+
     pub fn apply(p: *Window, platform: *const context.Platform) void {
         p.m.apply(platform);
     }

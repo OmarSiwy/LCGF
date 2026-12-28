@@ -144,6 +144,10 @@ pub const Window = struct {
         return if (exposed) .exposed else .ready;
     }
 
+    pub fn keepOpen(p: *Window) bool {
+        return p.w.keepOpen();
+    }
+
     pub fn apply(p: *Window, platform: *const context.Platform) void {
         p.w.apply(platform);
     }

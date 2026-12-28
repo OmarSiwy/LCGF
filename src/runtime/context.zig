@@ -74,6 +74,7 @@ pub const Status = bitpack struct(u8) {
 pub const Cursor = types.Cursor;
 
 /// Effects the host should apply, returned as data instead of called back.
+// tidy: allow(bool-heavy-struct) one a frame, never an array of them
 pub const Platform = struct {
     cursor: Cursor = .arrow,
     /// Show the on-screen keyboard / enable IME, anchored at `ime_rect`.
@@ -92,6 +93,9 @@ pub const Platform = struct {
     /// The UI asks for the clipboard's text (`keyboard.Clipboard.paste`). The shell types it
     /// into a later frame, a `.text` event and `Input.text`, for the widget focused then.
     paste: bool = false,
+    /// The application is done (its own Quit: `f.ctx.platform.close = true`): the loop that runs
+    /// it shows this frame, then ends as it does when the user closes the window.
+    close: bool = false,
 };
 
 pub const Purpose = @import("../interact/keyboard.zig").Purpose;

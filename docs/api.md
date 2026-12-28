@@ -3598,9 +3598,8 @@ Fields: `nodes`, `texts`, `customs`, `strings`, `depth`, `anims`, `tweens`, `fli
 - `fn ok(s: Status) bool`
 
 ### `Platform` (struct)
-Effects the host should apply, returned as data instead of called back.
 
-Fields: `cursor`, `wants_text`, `ime_rect`, `purpose`, `surrounding`, `selection`, `clipboard`, `paste`
+Fields: `cursor`, `wants_text`, `ime_rect`, `purpose`, `surrounding`, `selection`, `clipboard`, `paste`, `close`
 
 
 ### `Output` (struct)

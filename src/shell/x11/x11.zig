@@ -786,6 +786,8 @@ pub const Window = struct {
     frames: [2]PerFrame = .{ .{}, .{} },
     cur: u1 = 0,
     is_open: bool = true,
+    /// It is not open because the user asked the window manager to close it; the window is there.
+    asked: bool = false,
     /// An Expose arrived: the window's pixels have to be sent again.
     damaged: bool = false,
     presented_size: [2]u16 = .{ 0, 0 },
@@ -916,6 +918,15 @@ pub const Window = struct {
         _ = c.send(wire.window_size, wire.onWindow, .{ wire.op.destroy_window, w.id });
         c.flush() catch {};
         w.is_open = false;
+        w.asked = false;
+    }
+
+    /// The user's request to close taken back: false when there was none, and the window is gone.
+    pub fn keepOpen(w: *Window) bool {
+        const asked = w.asked and w.conn.err == null;
+        w.is_open = w.is_open or asked;
+        w.asked = false;
+        return asked;
     }
 
     /// A new scale: the viewport and the held pointer are logical pixels, so both follow.
@@ -978,7 +989,10 @@ pub const Window = struct {
                 in.mods = .{};
             },
             wire.expose => w.damaged = true,
-            wire.destroy_notify => w.is_open = false,
+            wire.destroy_notify => {
+                w.is_open = false;
+                w.asked = false;
+            },
             wire.selection_notify => {
                 const a = w.conn.atoms;
                 if (wire.get(u32, m, 12) == a.CLIPBOARD and wire.get(u32, m, 20) == a.LCGF_PASTE) w.paste_ready = true;
@@ -987,7 +1001,10 @@ pub const Window = struct {
             wire.client_message => {
                 const a = w.conn.atoms;
                 w.xdnd(m);
-                if (wire.get(u32, m, 8) == a.WM_PROTOCOLS and wire.get(u32, m, 12) == a.WM_DELETE_WINDOW) w.is_open = false;
+                if (wire.get(u32, m, 8) == a.WM_PROTOCOLS and wire.get(u32, m, 12) == a.WM_DELETE_WINDOW and w.is_open) {
+                    w.is_open = false;
+                    w.asked = true;
+                }
             },
             else => {},
         }
@@ -2760,7 +2777,12 @@ test "x11: two windows on one connection get their own input and frames" {
         try testing.expectEqual(k < 2, b.clicks.behind);
     }
 
-    // Closing A ends A's frames only.
+    // A close the application refuses, then one it does not: A's frames only.
+    try requestClose(c, &a);
+    try testing.expect(!a.poll(&ev_a));
+    try testing.expect(a.keepOpen());
+    try testing.expect(!a.keepOpen());
+    try testing.expect(a.poll(&ev_a));
     try requestClose(c, &a);
     try testing.expect(!a.poll(&ev_a));
     a.close();

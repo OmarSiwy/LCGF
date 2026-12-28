@@ -91,7 +91,9 @@ Read it top to bottom:
   widget keeps no state of its own.
 - `f.animate` returns this frame's value of a spring that moves toward `target`.
 
-Run it with `zig build run`.
+Run it with `zig build run`. The window ends when the user closes it, or when a frame sets
+`f.ctx.platform.close = true`. Give `App` a `pub fn closing(app: *App) bool` to be asked first:
+return false to keep the window open, for unsaved work.
 
 {: .tip }
 There is no event callback, no widget object and no retained tree. `build` runs again whenever

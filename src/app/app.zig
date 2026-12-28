@@ -282,6 +282,10 @@ pub const Options = struct {
 /// and may have `pub fn images(*App) []const Image` (at most `images_max`; the software shells
 /// and the GPU draw them, the macOS shell, on Metal, not yet).
 ///
+/// It ends the window itself by setting `f.ctx.platform.close` in `build`, and is asked before
+/// the user closes it when it has `pub fn closing(*App) bool`: false keeps the window open (to
+/// ask about unsaved work, say), and the next frame is built at once.
+///
 /// An `App` whose window is a page of its own (a `ComptimeUi`) with the frame in a region of
 /// it has both of:
 ///
@@ -522,6 +526,9 @@ const X11 = if (builtin.os.tag == .linux) struct {
     gpa: std.mem.Allocator,
     pub fn poll(s: @This(), ev: *Events) bool {
         return s.w.poll(ev);
+    }
+    pub fn keepOpen(s: @This()) bool {
+        return s.w.keepOpen();
     }
     pub fn apply(s: @This(), p: anytype) void {
         s.w.apply(p);
@@ -793,7 +800,13 @@ pub fn loop(
     const paging = &Kept.paging;
     canvases.ctx = ctx;
     var ev: Events = .{};
-    while (shell.poll(&ev)) {
+    // tidy: allow(unbounded-loop) the event loop: it ends when the window closes, the
+    // application is done or `clock` says
+    while (true) {
+        if (!shell.poll(&ev)) {
+            if (stays(App, app, shell, ctx)) continue;
+            break;
+        }
         if (follows and !std.meta.eql(styled, ev.in.appearance)) {
             styled = ev.in.appearance;
             app.theme = lcgf.theme.widgets(&lcgf.theme.forAppearance(ev.in.appearance));
@@ -824,10 +837,23 @@ pub fn loop(
                 shell.presentWith(&out, g, textures.shown(tw.on()));
             } else shell.present(&out);
         }
+        if (ctx.platform.close) break;
         const left = clock.left();
         if (!(left > 0)) break;
         shell.wait(@min(scheduler.wake(ctx, &ev.in), left), scheduler.pace(ctx));
     }
+}
+
+/// Whether the window stays although `shell.poll` answered false: the user asked to close it and
+/// `app.closing` says not yet. The next frame is built, input or none, so what the application
+/// asks the user first is on it.
+// tidy: allow-fn(large-generic-function) one instance per shell a program can open
+pub fn stays(comptime App: type, app: *App, shell: anytype, ctx: *context.Context) bool {
+    if (!@hasDecl(App, "closing")) return false;
+    if (!@hasDecl(@TypeOf(shell.*), "keepOpen")) return false;
+    if (!shell.keepOpen() or app.closing()) return false;
+    ctx.waker.post();
+    return true;
 }
 
 const log = std.log.scoped(.lcgf_app);
@@ -886,6 +912,58 @@ test {
     _ = replay;
     if (has_gpu) _ = gpu_window;
     inline for (gpu_first) |first| _ = first;
+}
+
+test "loop: a close the application refuses builds a frame at once; its own ends the loop" {
+    const Editor = struct {
+        asked: u32 = 0,
+        builds: u32 = 0,
+        pub fn closing(a: *@This()) bool {
+            a.asked += 1;
+            return false; // unsaved work: the next frame asks the user
+        }
+        pub fn build(a: *@This(), f: *lcgf.frame.Frame, _: *const Events) void {
+            a.builds += 1;
+            f.ctx.platform.close = a.asked > 0; // answered
+        }
+    };
+    // The user asks to close at the second poll; nothing else ever changes.
+    const Asking = struct {
+        polls: u32 = 0,
+        kept: u32 = 0,
+        pub fn poll(s: *@This(), ev: *Events) bool {
+            s.polls += 1;
+            ev.* = .{};
+            return s.polls != 2;
+        }
+        pub fn keepOpen(s: *@This()) bool {
+            s.kept += 1;
+            return true;
+        }
+        pub fn apply(_: *@This(), _: *const context.Platform) void {}
+        pub fn present(_: *@This(), _: *const context.Output) void {}
+        pub fn wait(_: *@This(), _: f32, _: scheduler.Pace) void {}
+    };
+    const limits: context.Limits = .{ .nodes = 16, .texts = 4 };
+    const Static = struct {
+        const n = context.Context.requiredBytes(limits);
+        var bytes: [n]u8 align(lcgf.mem.column_align) = undefined;
+    };
+    var ctx = try context.Context.init(&Static.bytes, limits);
+    const io = testing.io;
+    const gpa = testing.allocator;
+    var tw = try text.WindowOf(false).open(&.{}, .{ .quads = 16 }, &.{}, false, gpa, io);
+    defer tw.close();
+    var app: Editor = .{};
+    var shell: Asking = .{};
+    const t0 = std.Io.Timestamp.now(io, .awake);
+    const clock: Clock = .{ .io = io, .t0 = t0, .seconds = 60 };
+    const none: Glyphs = .{ .quads = &.{}, .first = &.{}, .count = &.{} };
+    try loop(Editor, &app, &shell, &ctx, clock, none, &tw);
+    try testing.expectEqual(1, app.asked);
+    try testing.expectEqual(1, shell.kept);
+    try testing.expectEqual(2, app.builds);
+    try testing.expectEqual(3, shell.polls);
 }
 
 /// An application with one image of its own, drawn on a node, and a line of text.
