@@ -22,6 +22,7 @@ const imports = struct {
     extern "lcgf" fn gpu_frame_end(pass: u32) void;
     extern "lcgf" fn shell_ime(on: bool, x0: f32, y0: f32, x1: f32, y1: f32, purpose: u32) void;
     extern "lcgf" fn shell_paste() void;
+    extern "lcgf" fn shell_title(ptr: [*]const u8, len: usize) void;
 };
 
 /// The page, as web.zig's `host`.
@@ -37,6 +38,9 @@ const host = struct {
     }
     pub fn paste() void {
         imports.shell_paste();
+    }
+    pub fn title(text: []const u8) void {
+        imports.shell_title(text.ptr, text.len);
     }
     pub fn ime(on: bool, r: lcgf.types.Rect, purpose: lcgf.keyboard.Purpose) void {
         imports.shell_ime(on, r.x0, r.y0, r.x1, r.y1, @backingInt(purpose));

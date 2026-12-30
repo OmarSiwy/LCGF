@@ -93,10 +93,44 @@ pub const Platform = struct {
     /// The UI asks for the clipboard's text (`keyboard.Clipboard.paste`). The shell types it
     /// into a later frame, a `.text` event and `Input.text`, for the widget focused then.
     paste: bool = false,
+    /// The window's title from now on, UTF-8 (`Title`): what a document's window is named
+    /// after. Empty leaves the title it has. Valid until the next `begin`.
+    title: []const u8 = "",
     /// The application is done (its own Quit: `f.ctx.platform.close = true`): the loop that runs
     /// it shows this frame, then ends as it does when the user closes the window.
     close: bool = false,
 };
+
+/// The title a shell gave its window last, as its hash: `Platform.title` says one each frame,
+/// and the window is told when it is another.
+pub const Title = struct {
+    hash: u64 = 0,
+
+    /// Most bytes a window is titled with; more is cut before the code point that crosses it.
+    pub const max = 255;
+
+    /// What to title the window with now: null when the frame names no title or the same as before.
+    pub fn next(t: *Title, title: []const u8) ?[]const u8 {
+        if (title.len == 0) return null;
+        const hash = std.hash.Wyhash.hash(1, title);
+        if (hash == t.hash) return null;
+        t.hash = hash;
+        var n = @min(title.len, max);
+        while (n < title.len and n > 0 and title[n] & 0xc0 == 0x80) n -= 1;
+        return title[0..n];
+    }
+};
+
+test "a window is titled when the title is another one, cut at a code point" {
+    var t: Title = .{};
+    try std.testing.expectEqual(null, t.next(""));
+    try std.testing.expectEqualStrings("a.txt", t.next("a.txt").?);
+    try std.testing.expectEqual(null, t.next("a.txt"));
+    try std.testing.expectEqual(null, t.next(""));
+    try std.testing.expectEqualStrings("b.txt", t.next("b.txt").?);
+    const long = @as([254]u8, @splat('x')) ++ "\u{20ac}".*;
+    try std.testing.expectEqualStrings(long[0..254], t.next(&long).?);
+}
 
 pub const Purpose = @import("../interact/keyboard.zig").Purpose;
 

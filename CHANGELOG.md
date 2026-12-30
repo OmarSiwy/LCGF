@@ -4,6 +4,7 @@
 
 ### New
 
+- An application titles its window: `f.ctx.platform.title = "amp.txt"` in `build` (what the window shows now, each frame or when it changes), and the X11, Wayland, Win32, macOS and web shells give it to the window when it is another one (`context.Title`). Before, a window kept the title it was opened with, so two windows of one application could not be told apart in a task bar. Test "x11: the title the frame names is the window's, until another one".
 - An application ends its own window: `f.ctx.platform.close = true` in `build` (its Quit command, say), and `lcgf_app.run` and `shell_iface.run` return after that frame. Before, only the window's own close button ended them.
 - An App with `pub fn closing(*App) bool` is asked before the user's close ends the window; false keeps it open and builds a frame at once, to ask about unsaved work. A shell takes the request back with the optional `keepOpen` (src/shell/iface.zig); X11, Wayland, Win32 and macOS have it. A host with a loop of its own may call it too. An App without `closing` closes as before. Test "loop: a close the application refuses builds a frame at once; its own ends the loop".
 

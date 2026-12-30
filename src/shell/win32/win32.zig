@@ -153,6 +153,7 @@ extern "user32" fn GetDpiForWindow(HWND) callconv(.winapi) u32;
 extern "user32" fn AdjustWindowRectExForDpi(*RECT, style: u32, menu: BOOL, ex_style: u32, dpi: u32) callconv(.winapi) BOOL;
 extern "user32" fn SetWindowPos(HWND, after: ?HWND, x: i32, y: i32, w: i32, h: i32, flags: u32) callconv(.winapi) BOOL;
 extern "user32" fn LoadCursorW(instance: ?HINSTANCE, name: usize) callconv(.winapi) ?HANDLE;
+extern "user32" fn SetWindowTextW(HWND, text: [*:0]const u16) callconv(.winapi) BOOL;
 extern "user32" fn SetCursor(?HANDLE) callconv(.winapi) ?HANDLE;
 extern "user32" fn OpenClipboard(?HWND) callconv(.winapi) BOOL;
 extern "user32" fn CloseClipboard() callconv(.winapi) BOOL;
@@ -203,6 +204,7 @@ pub const Win32 = struct {
     background: Color = .rgb(0, 0, 0),
     /// The effects of the last frame, as `apply` received them.
     applied: Platform = .{},
+    title: context.Title = .{},
     /// The system cursors, by `Platform.cursor` (`translate.cursor_ids`), and the one shown
     /// over the client area.
     cursors: [translate.cursor_ids.len]?HANDLE = @splat(null),
@@ -360,6 +362,14 @@ pub const Win32 = struct {
         w.cursor = cursor;
         if (p.clipboard.len > 0) w.copy(p.clipboard);
         if (p.paste) w.paste();
+        if (w.title.next(p.title)) |title| {
+            var units: [context.Title.max:0]u16 = undefined;
+            // Text that is no UTF-8 names nothing: the window keeps its title.
+            if (std.unicode.utf8ToUtf16Le(&units, title)) |n| {
+                units[n] = 0;
+                _ = SetWindowTextW(w.hwnd, units[0..n :0]);
+            } else |_| {}
+        }
         w.ime(p);
         w.applied = p.*;
     }

@@ -22,6 +22,7 @@
 //!   fn present(*const Output) void          draw the frame (WebGPU or the 2D canvas)
 //!   fn cursor(Cursor) void                  show this cursor over the canvas (CSS `cursor`)
 //!   fn clipboard([]const u8) void           put this text on the clipboard
+//!   fn title([]const u8) void               title the page's tab
 //!   fn paste() void                         read the clipboard; its text arrives as `typed`
 //!   fn ime(wants: bool, rect: Rect, purpose: Purpose) void
 //!        text input on (at `rect`, CSS pixels, with the keyboard for `purpose`) or off
@@ -65,6 +66,7 @@ pub fn Web(comptime host: type) type {
         wakes: u32 = 0,
         /// The cursor the canvas shows, as last applied.
         cursor: Cursor = .arrow,
+        title: context.Title = .{},
         /// Text input as last applied: whether the hidden input has focus, and where.
         ime: struct { wants: bool = false, rect: types.Rect = .{}, purpose: Purpose = .normal } = .{},
         /// What the IME is composing (held until it commits or cancels), UTF-8.
@@ -274,6 +276,7 @@ pub fn Web(comptime host: type) type {
             if (p.cursor != s.cursor) host.cursor(p.cursor);
             s.cursor = p.cursor;
             if (p.clipboard.len > 0) host.clipboard(p.clipboard);
+            if (s.title.next(p.title)) |text| host.title(text);
             if (p.paste) host.paste();
             // Text input: shell.js focuses a hidden <textarea> at `ime_rect` while a widget
             // wants text, so the IME's candidate window and the on-screen keyboard (its
@@ -331,6 +334,12 @@ const Page = struct {
     pub fn clipboard(text: []const u8) void {
         copied = text;
         copies += 1;
+    }
+    var titled: []const u8 = "";
+    var titles: u32 = 0;
+    pub fn title(text: []const u8) void {
+        titled = text;
+        titles += 1;
     }
     var pastes: u32 = 0;
     pub fn paste() void {
@@ -494,6 +503,15 @@ test "web: a frame's copy reaches the page once; frames without one copy nothing
     try testing.expectEqualStrings("copied text", Page.copied);
     shell.apply(&.{});
     try testing.expectEqual(@as(u32, 1), Page.copies);
+}
+
+test "web: the page is titled once for a title" {
+    var shell: Web(Page) = .{};
+    Page.titles = 0;
+    for (0..2) |_| shell.apply(&.{ .title = "amp" });
+    shell.apply(&.{});
+    try testing.expectEqualStrings("amp", Page.titled);
+    try testing.expectEqual(@as(u32, 1), Page.titles);
 }
 
 test "web: a frame's paste asks the page to read the clipboard, once" {

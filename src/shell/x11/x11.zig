@@ -807,6 +807,7 @@ pub const Window = struct {
     glyphs: Glyphs,
     background: Color = .rgb(0, 0, 0),
     applied: Platform = .{},
+    title: context.Title = .{},
     /// The window's XIM input context (0: none yet), whether it has the IME's focus, and where
     /// the spot was last put, in physical pixels.
     ic: u16 = 0,
@@ -1193,6 +1194,12 @@ pub const Window = struct {
     pub fn apply(w: *Window, p: *const Platform) void {
         w.applied = p.*;
         w.applyIme(p);
+        if (w.title.next(p.title)) |title| {
+            const c = w.conn;
+            const name = .{ w.id, c.atoms._NET_WM_NAME, c.atoms.UTF8_STRING, 8, title };
+            _ = c.send(wire.changePropertySize(title.len), wire.changeProperty, name);
+            c.flush() catch {}; // tidy: allow(swallowed-error) the next poll finds the server gone
+        }
         if (p.paste) w.requestPaste();
         if (p.clipboard.len > 0) {
             const c = w.conn;
@@ -2094,6 +2101,24 @@ test "x11: a host's scale override is used in place of the server's, and can be 
     c.overrideScale(null);
     try testing.expectEqual(@as(?f32, null), c.scale_override);
     try testing.expect(c.scale_stale);
+}
+
+test "x11: the title the frame names is the window's, until another one" {
+    const display = try testDisplay();
+    const c = &Fixture.conn;
+    try c.open(display, "");
+    defer c.close();
+    var w: Window = undefined;
+    try w.open(c, 100, 100, "first", Fixture.buffers);
+    defer w.close();
+    const other = "ota.txt \u{2013} amp";
+    for ([_][2][]const u8{ .{ "", "first" }, .{ other, other }, .{ "", other } }) |x| {
+        w.apply(&.{ .title = x[0] });
+        const name = .{ w.id, c.atoms._NET_WM_NAME, false, 64 };
+        const r = try c.reply(c.send(wire.get_property_size, wire.getProperty, name));
+        try testing.expectEqualStrings(x[1], r[32..][0..wire.get(u32, r, 16)]);
+    }
+    try testing.expectEqual(@as(u32, 0), c.errors);
 }
 
 test "x11: the cursor the frame asks for is the one the server shows" {

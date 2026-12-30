@@ -33,6 +33,9 @@ export function shell(page) {
         shell_paste() {
             page.paste();
         },
+        shell_title(ptr, len) {
+            document.title = ui.str(ptr, len);
+        },
         shell_clipboard(ptr, len) {
             // Decoded now: the bytes are only valid during the call. writeText is asynchronous
             // and may be refused (no focus, no permission); the copy is then lost, as in a

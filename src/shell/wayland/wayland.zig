@@ -244,6 +244,7 @@ pub const Window = struct {
     configured: bool = false,
     /// The compositor closed it (toplevel close, popup_done).
     closed: bool = false,
+    title: context.Title = .{},
     /// Size from the last role configure not yet acked; 0 lets the client choose.
     pending: [2]i32 = .{ 0, 0 },
     /// Size in logical pixels.
@@ -467,6 +468,11 @@ pub const Wayland = struct {
     pub fn applyWindow(w: *Wayland, k: u32, p: *const Platform) void {
         const s = &w.seat;
         const surface = w.windows[k].surface;
+        // A popup has no title of its own.
+        const win = &w.windows[k];
+        if (!win.popup and win.role != 0) if (win.title.next(p.title)) |title| {
+            w.request(win.role, op.toplevel_set_title, .{title});
+        };
         if (w.cursor_device == 0 and s.pointer != 0 and w.globals.get(.wp_cursor_shape_manager_v1) != 0) {
             w.cursor_device = w.new(.cursor_device);
             w.request(w.globals.get(.wp_cursor_shape_manager_v1), op.cursor_manager_get_pointer, .{ w.cursor_device, s.pointer });

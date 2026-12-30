@@ -470,6 +470,7 @@ pub const Macos = struct {
     background: Color = .rgb(0, 0, 0),
     /// The effects of the last frame, as `apply` received them.
     applied: Platform = .{},
+    title: context.Title = .{},
     /// The system cursors, by `Platform.cursor` (`translate.cursor_names`); shared objects
     /// AppKit owns.
     cursors: [translate.cursor_names.len]Id = undefined,
@@ -626,6 +627,13 @@ pub const Macos = struct {
         // Shown now if the pointer is over the view; `cursorUpdate:` shows it on the way in.
         m.applyCursor(p.cursor, m.t.in.pointer[0] >= 0);
         if (p.clipboard.len > 0) copy(p.clipboard);
+        if (m.title.next(p.title)) |title| {
+            std.debug.assert(title.len <= context.Title.max);
+            var text: [context.Title.max:0]u8 = undefined;
+            @memcpy(text[0..title.len], title);
+            text[title.len] = 0;
+            msg(void, m.window, "setTitle:", .{objc.string(text[0..title.len :0])});
+        }
         m.applied = p.*;
     }
 

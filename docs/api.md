@@ -3599,8 +3599,16 @@ Fields: `nodes`, `texts`, `customs`, `strings`, `depth`, `anims`, `tweens`, `fli
 
 ### `Platform` (struct)
 
-Fields: `cursor`, `wants_text`, `ime_rect`, `purpose`, `surrounding`, `selection`, `clipboard`, `paste`, `close`
+Fields: `cursor`, `wants_text`, `ime_rect`, `purpose`, `surrounding`, `selection`, `clipboard`, `paste`, `title`, `close`
 
+
+### `Title` (struct)
+The title a shell gave its window last, as its hash: `Platform.title` says one each frame, and the window is told when it is another.
+
+Fields: `hash`
+
+- `max = 255`: Most bytes a window is titled with; more is cut before the code point that crosses it.
+- `fn next(t: *Title, title: []const u8) ?[]const u8`: What to title the window with now: null when the frame names no title or the same as before.
 
 ### `Output` (struct)
 What a frame produced.
@@ -7862,7 +7870,7 @@ The web shell: a `<canvas>` in a browser page.
 
 ### `Web(..)` (generic struct)
 
-Fields: `in`, `clicks`, `last`, `open`, `woken`, `polls`, `wakes`, `cursor`, `ime`, `composing`, `composition`, `pixels`, `text`, `text_len`, `events`, `event_len`, `contacts`, `contact_len`, `lifting`, `gone`, `dropped`
+Fields: `in`, `clicks`, `last`, `open`, `woken`, `polls`, `wakes`, `cursor`, `title`, `ime`, `composing`, `composition`, `pixels`, `text`, `text_len`, `events`, `event_len`, `contacts`, `contact_len`, `lifting`, `gone`, `dropped`
 
 - `max_text = 256`
 - `max_events = 64`
