@@ -98,6 +98,9 @@ application with a `draw` takes it, and `LCGF_RENDER=gpu` takes it for any appli
 Windows tries Direct3D 12 in a Win32 window, then software. macOS opens an AppKit window drawn
 with Metal.
 
+The window says once in the log (`std.log`, scope `lcgf_app`, level `info`) which of these it is,
+and why it passed one over: `no GPU window on Wayland: NoLoader`, then `software window on Wayland`.
+
 Your code does not change between these. In a software window `draw` is never called and
 `Surface.live()` returns `false`, so `build` can show something else in its place.
 

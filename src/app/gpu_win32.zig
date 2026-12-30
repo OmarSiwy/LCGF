@@ -375,9 +375,11 @@ pub fn runApp(comptime App: type, app: *App, want: gpu_loop.Want, clock: anytype
         .first = want.first,
         .count = want.count,
     };
-    S.shell.init(.{ .title = S.title[0..units :0], .size = want.size }, bufs) catch return false;
+    S.shell.init(.{ .title = S.title[0..units :0], .size = want.size }, bufs) catch |e|
+        return gpu_loop.refused("Windows", e);
     defer S.shell.deinit();
-    S.gw.open(.{ .w = &S.shell }, want.room) catch return false;
+    S.gw.open(.{ .w = &S.shell }, want.room) catch |e|
+        return gpu_loop.refused("Windows", e);
     defer S.gw.close();
     want.ctx.trackDamageWhole();
     const run: Loop.Run = .{

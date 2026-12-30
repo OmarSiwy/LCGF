@@ -361,6 +361,7 @@ pub fn run(comptime App: type, app: *App, init: std.process.Init, comptime optio
                 .count = &B.count,
             });
             defer shell.deinit();
+            log.info("software window", .{});
             return loop(App, app, &shell, &ctx, clock, glyphs, &tw);
         },
         .macos => {
@@ -435,6 +436,7 @@ fn runSoftwareLinux(
         const bufs: wl.Wayland.Buffers = .{ .glyphs = &B.glyphs, .first = &B.first, .count = &B.count };
         var shell = try wl.Wayland.connect(fd, .{ .title = options.title, .size = size }, bufs);
         defer shell.deinit();
+        log.info("software window on Wayland", .{});
         return loop(App, app, &shell, ctx, clock, glyphs, tw);
     }
     if (env.display.len == 0) return error.NoDisplay;
@@ -454,6 +456,7 @@ fn runSoftwareLinux(
     try w.open(conn, @intCast(options.size[0]), @intCast(options.size[1]), options.title, bufs);
     defer w.close();
     var shell: X11 = .{ .w = &w, .pixels = &pixels, .gpa = gpa };
+    log.info("software window on X11", .{});
     return loop(App, app, &shell, ctx, clock, glyphs, tw);
 }
 

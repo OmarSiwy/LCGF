@@ -181,7 +181,8 @@ pub fn runApp(comptime App: type, app: *App, want: gpu_loop.Want, clock: anytype
         var conn: x11.Connection = .{};
         var gw: Loop.Window = undefined;
     };
-    S.conn.open(want.display, want.auth) catch return false;
+    const on = "X11";
+    S.conn.open(want.display, want.auth) catch |e| return gpu_loop.refused(on, e);
     defer S.conn.close();
     var w: x11.Window = undefined;
     const bufs: x11.Window.Buffers = .{
@@ -194,9 +195,12 @@ pub fn runApp(comptime App: type, app: *App, want: gpu_loop.Want, clock: anytype
     const height: u16 = @intCast(want.size[1]);
     try w.open(&S.conn, width, height, want.title, bufs);
     defer w.close();
-    S.gw.open(.{ .w = &w, .display = want.display }, want.room) catch return false;
+    S.gw.open(.{ .w = &w, .display = want.display }, want.room) catch |e|
+        return gpu_loop.refused(on, e);
     defer S.gw.close();
-    if (!want.cpu and S.gw.p.x.setup.device.isCpu()) return false;
+    const device = &S.gw.p.x.setup.device;
+    if (!want.cpu and device.isCpu()) return gpu_loop.refused(on, error.OnlyCpuDevice);
+    gpu_loop.opened(on, device.name());
     want.ctx.trackDamageWhole();
     const run: Loop.Run = .{
         .ctx = want.ctx,

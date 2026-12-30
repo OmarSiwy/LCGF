@@ -304,9 +304,11 @@ pub fn runApp(comptime App: type, app: *App, want: gpu_loop.Want, clock: anytype
         .first = want.first,
         .count = want.count,
     };
-    S.m.init(options, bufs) catch return false;
+    S.m.init(options, bufs) catch |e|
+        return gpu_loop.refused("macOS", e);
     defer S.m.deinit();
-    S.gw.open(&S.m, room) catch return false;
+    S.gw.open(&S.m, room) catch |e|
+        return gpu_loop.refused("macOS", e);
     defer S.gw.close();
     want.ctx.trackDamageWhole();
     const run: Loop.Run = .{

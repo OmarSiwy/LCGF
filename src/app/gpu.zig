@@ -189,6 +189,20 @@ pub const Want = struct {
     count: []u32,
 };
 
+const log = std.log.scoped(.lcgf_app);
+
+/// `runApp`'s answer when it could not open a GPU window on `server`: false, with the reason in
+/// the log, so that a window that draws on the CPU says why.
+pub fn refused(comptime server: []const u8, why: anyerror) bool {
+    log.info("no GPU window on {s}: {t}", .{ server, why });
+    return false;
+}
+
+/// Says in the log that the window draws on GPU `device`, on `server`.
+pub fn opened(comptime server: []const u8, device: []const u8) void {
+    log.info("GPU window on {s}: {s}", .{ server, device });
+}
+
 /// The shell's events since the last poll (`P.poll`).
 pub const Polled = enum {
     /// The window closed, or its connection broke.

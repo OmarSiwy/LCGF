@@ -285,7 +285,9 @@ pub fn runApp(comptime App: type, app: *App, want: gpu_loop.Want, clock: anytype
         var shell: wl.Wayland = undefined;
         var gw: Loop.Window = undefined;
     };
-    const fd = wl.wire.connect(want.runtime_dir, want.wayland) catch return false;
+    const on = "Wayland";
+    const fd = wl.wire.connect(want.runtime_dir, want.wayland) catch |e|
+        return gpu_loop.refused(on, e);
     const size: [2]f32 = .{ @floatFromInt(want.size[0]), @floatFromInt(want.size[1]) };
     const bufs: wl.Wayland.Buffers = .{
         .glyphs = want.quads,
@@ -293,11 +295,13 @@ pub fn runApp(comptime App: type, app: *App, want: gpu_loop.Want, clock: anytype
         .count = want.count,
     };
     const options: wl.Wayland.Options = .{ .title = want.title, .size = size };
-    S.shell = wl.Wayland.connect(fd, options, bufs) catch return false;
+    S.shell = wl.Wayland.connect(fd, options, bufs) catch |e| return gpu_loop.refused(on, e);
     defer S.shell.deinit();
-    S.gw.open(.{ .w = &S.shell }, want.room) catch return false;
+    S.gw.open(.{ .w = &S.shell }, want.room) catch |e| return gpu_loop.refused(on, e);
     defer S.gw.close();
-    if (!want.cpu and S.gw.p.g.device.isCpu()) return false;
+    const device = &S.gw.p.g.device;
+    if (!want.cpu and device.isCpu()) return gpu_loop.refused(on, error.OnlyCpuDevice);
+    gpu_loop.opened(on, device.name());
     want.ctx.trackDamageWhole();
     const run: Loop.Run = .{
         .ctx = want.ctx,
