@@ -361,6 +361,10 @@ pub fn run(comptime App: type, app: *App, init: std.process.Init, comptime optio
                 .count = &B.count,
             });
             defer shell.deinit();
+            var pool: sw.bands.Pool = undefined;
+            drawThreads(&pool, init.io);
+            defer pool.deinit();
+            shell.gfx.pool = &pool;
             log.info("software window", .{});
             return loop(App, app, &shell, &ctx, clock, glyphs, &tw);
         },
@@ -425,6 +429,9 @@ fn runSoftwareLinux(
 ) !void {
     const B = Buffers(options);
     const glyphs: Glyphs = .{ .quads = &B.glyphs, .first = &B.first, .count = &B.count };
+    var pool: sw.bands.Pool = undefined;
+    drawThreads(&pool, clock.io);
+    defer pool.deinit();
     wayland: {
         if (env.wayland.len == 0) break :wayland;
         const wl = @import("wayland");
@@ -436,6 +443,7 @@ fn runSoftwareLinux(
         const bufs: wl.Wayland.Buffers = .{ .glyphs = &B.glyphs, .first = &B.first, .count = &B.count };
         var shell = try wl.Wayland.connect(fd, .{ .title = options.title, .size = size }, bufs);
         defer shell.deinit();
+        shell.gfx.pool = &pool;
         log.info("software window on Wayland", .{});
         return loop(App, app, &shell, ctx, clock, glyphs, tw);
     }
@@ -456,8 +464,23 @@ fn runSoftwareLinux(
     try w.open(conn, @intCast(options.size[0]), @intCast(options.size[1]), options.title, bufs);
     defer w.close();
     var shell: X11 = .{ .w = &w, .pixels = &pixels, .gpa = gpa };
+    w.gfx.pool = &pool;
     log.info("software window on X11", .{});
     return loop(App, app, &shell, ctx, clock, glyphs, tw);
+}
+
+/// Threads a software window draws with at most. Eight draw a 1920 x 1080 frame of a dense canvas
+/// in a quarter of one's time, since each walks the whole list; more would gain less.
+const draw_threads = 8;
+
+/// Starts `pool` with a thread a CPU, `draw_threads` at most, for a window whose large repaints
+/// (a pan, a dragged divider, a dialog's backdrop) take one of them longer than a refresh. They
+/// sleep between frames, and through a frame that changes little (`sw.Setup.draw`).
+fn drawThreads(pool: *sw.bands.Pool, io: std.Io) void {
+    const cpus: u32 = @intCast(std.Thread.getCpuCount() catch 1);
+    // `init` leaves a pool of this thread alone when it cannot start the others.
+    pool.init(io, @min(cpus, draw_threads)) catch |e| log.info("drawing on one thread: {t}", .{e});
+    std.debug.assert(pool.count >= 1);
 }
 
 /// The window on the GPU when the build has one (`gpu_first`, then `gpu_window`) and

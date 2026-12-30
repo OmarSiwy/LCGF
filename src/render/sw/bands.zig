@@ -56,7 +56,9 @@ pub const Pool = struct {
         pool.* = .{ .io = io, .count = if (builtin.single_threaded) 1 else std.math.clamp(count, 1, max_threads) };
         if (builtin.single_threaded) return;
         for (pool.workers[0 .. pool.count - 1], 0..) |*w, i| {
-            w.* = std.Thread.spawn(.{ .stack_size = 1 << 18 }, worker, .{pool}) catch |err| {
+            // The default stack: only the pages used are backed, and libc takes a program's
+            // thread-local bytes (256 KB of std's own in a safe build) out of it.
+            w.* = std.Thread.spawn(.{}, worker, .{pool}) catch |err| {
                 pool.count = @intCast(i + 1);
                 pool.deinit();
                 return err;

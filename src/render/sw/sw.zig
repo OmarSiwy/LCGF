@@ -462,6 +462,9 @@ pub const Setup = struct {
     /// walks every row.
     bins: []canvas.Bin = &.{},
 
+    /// Pixels a thread is woken for: about 20 us of drawing, twice what waking it takes.
+    const band_pixels = 1 << 16;
+
     /// Draws `list` over `fb`, which holds the last frame: only the rects of `list.damage` (all
     /// of `fb` unless the context tracks damage, `Context.trackDamage`), each cleared and drawn.
     pub fn draw(s: *Setup, fb: *Framebuffer, list: *const DrawList, glyphs: iface.Glyphs, background: Color, scale: f32) void {
@@ -471,8 +474,10 @@ pub const Setup = struct {
             if (r[2] == 0 or r[3] == 0) continue;
             const job: Band = .{ .gfx = &s.gfx, .fb = fb, .box = .{ r[0], r[1], r[0] + r[2], r[1] + r[3] }, .list = list, .background = background };
             // One band a thread: every band walks the whole list, so more bands cost more than
-            // the balance they buy.
-            const n = if (s.pool) |pool| pool.count else 1;
+            // the balance they buy. A small rect (a hovered row, a caret) is drawn before the
+            // other threads are awake.
+            const wide = 1 + @as(u64, r[2]) * r[3] / band_pixels;
+            const n: u32 = if (s.pool) |pool| @intCast(@min(pool.count, wide)) else 1;
             var m: usize = 0;
             for (0..list.cmd_len) |i| {
                 if (m == s.bins.len) break;
