@@ -3678,6 +3678,7 @@ Fields: `ctx`, `in`
 - `fn custom(f: *Frame, id: Id, style: Style, data: u64) Node`: Reserves a rect that the caller draws itself.
 - `fn customRow(f: *Frame, id: Id, row: anytype, data: u64) Node`: `custom` from a row (`openRow`).
 - `fn canvas(f: *Frame, id: Id, style: Style, shapes: *const canvas_mod.Instances, o: CanvasOptions) Node`: A node that draws `o.ranges` of `shapes` under `o.camera` with `o.palette`: a `canvas` command in paint order, clipped to the node.
+- `fn setCanvas(f: *Frame, n: Node, s: *const canvas_mod.Instances, o: CanvasOptions) void`: Canvas node `n` of this frame drawn with shapes `s` and `o`, in place of what `canvas` gave it.
 - `fn interact(f: *Frame, node: Node, sense: Sense) Response`: Makes `node` interactive and reports what happened to it this frame.
 - `fn drag(f: *const Frame, id: Id) [2]f32`: Pointer movement this frame while `id` is dragged; zero otherwise.
 - `fn lastRect(f: *const Frame, id: Id) Rect`: Where `id` was laid out last frame.

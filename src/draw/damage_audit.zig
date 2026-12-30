@@ -529,22 +529,37 @@ test "audit: a canvas node whose camera changes" {
         }
         fn build(f: *Audit.Frame, i: usize) void {
             _ = f.open(Id.from("bg"), Audit.bg);
-            _ = f.canvas(.from("sheet"), .{ .size = .{ .px(100), .px(60) }, .fill = .rgb(20, 20, 40) }, &shapes, .{ .camera = cams[i % cams.len], .ranges = &.{shapes.since(0)} });
+            const o: @import("../runtime/frame.zig").CanvasOptions = .{ .camera = cams[i % cams.len], .ranges = &.{shapes.since(0)} };
+            // Drawn at last frame's camera, then, once the node has answered its input, at this one's.
+            var before = o;
+            before.camera = cams[(i + cams.len - 1) % cams.len];
+            const n = f.canvas(.from("sheet"), .{ .size = .{ .px(100), .px(60) }, .fill = .rgb(20, 20, 40) }, &shapes, if (late) before else o);
+            if (late) f.setCanvas(n, &shapes, o);
             f.close();
         }
+        var late = false;
     };
     var carver: mem.Carver = .{ .buf = &S.inst };
     S.shapes = .init(&carver, 4, 0, 1, .{});
     _ = S.shapes.rect(.{ 5, 5 }, .{ 40, 25 }, .{ .color = .rgb(255, 200, 0), .fill = true, .stroke = false });
     _ = S.shapes.segment(.{ 0, 0 }, .{ 60, 40 }, .{ .color = .rgb(0, 255, 255), .width = 3 });
-    const r = try Audit.runWith(struct {
+    const Run = struct {
         pub const setup = S.setup;
         pub const build = S.build;
         fn end(f: *Audit.Frame, _: usize) Audit.context.Output {
             return f.end(.{});
         }
-    }, 6);
-    try testing.expectEqual(@as(?usize, null), r.stale);
+    };
+    var damaged: [2]Region = undefined;
+    for (&damaged, [_]bool{ false, true }) |*d, late| {
+        S.late = late;
+        const r = try Audit.runWith(Run, 10);
+        try testing.expectEqual(@as(?usize, null), r.stale);
+        d.* = r.damage;
+    }
+    // The camera a frame ends with is the one it draws, and damages, whichever way it was given.
+    try testing.expectEqual(damaged[0], damaged[1]);
+    try testing.expectEqual(1, damaged[1].count());
 }
 
 test "audit: trackDamageWhole and trackDamage report the same region for the same frames" {

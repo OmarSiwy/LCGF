@@ -298,26 +298,35 @@ pub const Frame = struct {
     /// canvas node over it (a float) or more ranges. Everything passed is the caller's and
     /// must outlive the frame's drawing, and a subtree `reuse` keeps draws it again as it was.
     pub fn canvas(f: *Frame, id: Id, style: Style, shapes: *const canvas_mod.Instances, o: CanvasOptions) Node {
+        const n = f.custom(id, style, 0);
+        f.setCanvas(n, shapes, o);
+        return n;
+    }
+
+    /// Canvas node `n` of this frame drawn with shapes `s` and `o`, in place of what `canvas` gave
+    /// it. For a host whose camera or shapes answer the node's own input (`interact` after the
+    /// node is made): a pan built from this frame's pointer is in this frame, not the next. Asserts
+    /// that `n` is a canvas node of this frame. Everything passed must outlive the frame's drawing.
+    pub fn setCanvas(f: *Frame, n: Node, s: *const canvas_mod.Instances, o: CanvasOptions) void {
         const ctx = f.ctx;
         std.debug.assert(ctx.canvas_hook != null);
+        std.debug.assert(n.ix() < f.tree().len);
         const view = extern struct { origin: [2]i64, scale: f32, offset: [2]f32, revision: u32, len: u32, verts: u32 }{
             .origin = o.camera.origin,
             .scale = o.camera.scale,
             .offset = o.camera.offset,
-            .revision = shapes.revision,
-            .len = shapes.len,
-            .verts = shapes.vert_len,
+            .revision = s.revision,
+            .len = s.len,
+            .verts = s.vert_len,
         };
         var h = std.hash.Wyhash.init(3);
         h.update(std.mem.asBytes(&view));
         h.update(std.mem.sliceAsBytes(o.ranges));
         h.update(std.mem.sliceAsBytes(o.overrides));
         h.update(std.mem.sliceAsBytes(o.palette.layers));
-        const key = h.final();
-        const n = f.custom(id, style, key);
         const k = f.tree().c.custom[n.ix()];
-        ctx.canvasRows()[0][k] = .{ .stamp = ctx.frame, .instances = shapes, .camera = o.camera, .ranges = o.ranges, .palette = o.palette, .overrides = o.overrides };
-        return n;
+        ctx.customs[ctx.cur].c.data[k] = h.final();
+        ctx.canvasRows()[0][k] = .{ .stamp = ctx.frame, .instances = s, .camera = o.camera, .ranges = o.ranges, .palette = o.palette, .overrides = o.overrides };
     }
 
     // ---- queries: input is asked for, never delivered ----------------------
