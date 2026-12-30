@@ -449,6 +449,35 @@ test "audit: a node removed in the last row, and one added in a new last row" {
     try testing.expectEqual(@as(?usize, null), r.stale);
 }
 
+test "audit: rows that come and go before others damage what they covered, not what follows" {
+    const S = struct {
+        // Rows of a list, then a big panel after it in the tree; the list changes every fourth
+        // frame, and between two changes a catcher of clicks over it all comes and goes.
+        const rows = [_]usize{ 3, 5, 4, 4, 1, 6, 0, 2 };
+        fn build(f: *Audit.Frame, i: usize) void {
+            _ = f.open(Id.from("bg"), Audit.bg);
+            _ = f.open(Id.from("list"), .{ .float = true, .size = .{ .px(30), .px(96) } });
+            for (0..rows[(i / 4) % rows.len]) |k| {
+                const shade: u8 = @intCast(40 * k + 10 * ((i / 4) % 3));
+                _ = f.leaf(Id.from("row").with(@intCast(k)), .{ .size = .{ .px(30), .px(10) }, .fill = .rgb(shade, 90, 0) });
+            }
+            f.close();
+            _ = f.leaf(Id.from("panel"), .{ .float = true, .offset = .{ 40, 10 }, .size = .{ .px(100), .px(80) }, .fill = .rgb(0, 0, 90) });
+            _ = f.leaf(Id.from("dot"), .{ .float = true, .offset = .{ 60, 20 }, .size = .{ .px(8), .px(8) }, .fill = .white });
+            if (i % 4 == 1) _ = f.leaf(Id.from("catcher"), .{ .float = true, .size = .{ .px(Audit.fb_w), .px(Audit.fb_h) } });
+            f.close();
+        }
+    };
+    for (2..8 * S.rows.len) |frames| {
+        const res = try Audit.run(S.build, frames);
+        try testing.expectEqual(null, res.stale);
+        // The list's column, and never the panel beside it.
+        const box = res.damage.bounds();
+        try testing.expect(box[2] <= 30);
+        if (frames % 4 != 1) try testing.expectEqual(0, res.rects); // the catcher, or nothing
+    }
+}
+
 test "audit: a rounded quad whose radius changes" {
     const r = try Audit.run(struct {
         fn build(f: *Audit.Frame, i: usize) void {

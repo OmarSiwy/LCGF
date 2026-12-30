@@ -3,7 +3,8 @@
 //!
 //!   1. hash each node's paint inputs (rect, visible rect, look, text, custom data) into a column
 //!   2. compare the column against last frame's, `lanes` rows per step: a row is dirty when its
-//!      hash changed or it exists in only one of the two frames
+//!      hash changed or it exists in only one of the two frames. Rows added or removed in the
+//!      middle move the ones after them, which are compared with where they were (`splitOf`)
 //!   3. union the old and new visible rects of the dirty rows into a `Region` of a few rects
 //!   4. after `paint.emit`, keep only the quads that touch the region (`cull`)
 //!   5. hand the region to the renderer in `DrawList.damage`, with the scissor rects to clip to
@@ -136,9 +137,10 @@ comptime {
 
 /// Writes, for every node of `t`, a hash of what painting it reads: its rect, its visible
 /// (clipped) rect, its look, and the text run or custom draw it owns. Two frames that paint a
-/// node identically give it the same hash. `out` has at least `t.len` rows. `strings` is the
-/// storage `tx`'s spans index, as passed to `paint.emit`. Asserts that `out` has at least
-/// `t.len` rows.
+/// node identically give it the same hash, and a node that paints nothing (a container, the
+/// catcher of clicks outside a menu) has one hash wherever it is. `out` has at least `t.len`
+/// rows. `strings` is the storage `tx`'s spans index, as passed to `paint.emit`. Asserts that
+/// `out` has at least `t.len` rows.
 pub fn hashNodes(t: *const Tree, tx: *const Texts, cu: *const Customs, strings: []const u8, out: []u32) void {
     hashInto(t, tx, cu, strings, out, null);
 }
@@ -152,8 +154,14 @@ inline fn hashInto(t: *const Tree, tx: *const Texts, cu: *const Customs, strings
     std.debug.assert(out.len >= t.len);
     const c = &t.c;
     for (0..t.len) |i| {
+        // `paint.emit`'s own test for a node with no quad; what it owns is a side list's.
+        const look = &c.look[i];
+        const coloured = ((look.fill | look.border_color) >> 24) != 0;
+        const owns = (c.text[i] & c.custom[i]) != types.none;
+        const paints = simd.orB(coloured, owns);
         if (@TypeOf(bounds) != @TypeOf(null)) {
-            const b = geometry.nodeBounds(t, i);
+            const all: @Vector(4, bool) = @splat(paints);
+            const b: [4]f32 = @select(f32, all, @as(V4, geometry.nodeBounds(t, i)), no_box);
             inline for (0..4) |k| bounds[k][i] = b[k];
         }
         const x = &t.x;
@@ -173,7 +181,8 @@ inline fn hashInto(t: *const Tree, tx: *const Texts, cu: *const Customs, strings
             .clip = geometry.nodeClip(t, i),
             .paints = @intFromBool(t.participation(@intCast(i)).paint),
         };
-        out[i] = @truncate(std.hash.Wyhash.hash(0, std.mem.asBytes(&row)));
+        const hash: u32 = @truncate(std.hash.Wyhash.hash(0, std.mem.asBytes(&row)));
+        out[i] = simd.selU(paints, hash, 0);
     }
     // Side lists: one row per run or draw that exists, folded into its node's hash.
     for (0..tx.len) |k| {
@@ -229,14 +238,17 @@ pub const Folds = struct {
 };
 
 /// Damage state across frames: two generations of the per-node hash, written alternately, as
-/// prototype/ui.zig `Context.trees` keeps two trees. Rows are compared by index, so a node that
-/// moves to another row counts as changed in both rows.
+/// prototype/ui.zig `Context.trees` keeps two trees. Rows are compared by index, from the ends
+/// inwards when the frames have different counts: rows that came or went in one place change
+/// nothing for the rows after them. A node that otherwise moves to another row counts as changed
+/// in both.
 pub const Damage = struct {
     cap: u32,
     gen: [2]Gen,
     /// The generation the next `frame` writes; the other one is last frame's.
     cur: u1 = 0,
-    /// 1 for a row to repaint, 0 otherwise, for rows [0, padded(max(len, last len))).
+    /// 1 for a row to repaint, 0 otherwise, for rows [0, padded(max(len, last len))): those of
+    /// the longer of the two frames.
     dirty: []u32,
     /// The dirty rows, in order, `dirty_len` of them (one spare row for the filtering write).
     list: []u32,
@@ -282,40 +294,82 @@ pub const Damage = struct {
         // Layer 0 leaves a hash as it was; an empty slice loops no time.
         for (folds.layer, now.hash[0..folds.layer.len]) |l, *h| h.* ^= @as(u32, l) *% 0x9E3779B1;
         if (folds.spanned) |sp| sp.fold(tx, now.hash);
-        const both = simd.u(@min(now.len, last.len));
-        const either = simd.u(@max(now.len, last.len));
-        var count: simd.U = @splat(0);
+        const both = @min(now.len, last.len);
+        const either = @max(now.len, last.len);
         var i: usize = 0;
-        while (i < simd.padded(@max(now.len, last.len))) : (i += W) {
+        while (i < simd.padded(either)) : (i += W) {
             const row = simd.iota + simd.u(@intCast(i));
-            const changed = (simd.loadU(now.hash, i) != simd.loadU(last.hash, i)) | !(row < both);
-            const d: simd.U = @intFromBool(changed & (row < either));
-            simd.storeU(dm.dirty, i, d);
-            count += d;
+            const differ = simd.loadU(now.hash, i) != simd.loadU(last.hash, i);
+            const changed = differ | !(row < simd.u(both));
+            simd.storeU(dm.dirty, i, @intFromBool(changed & (row < simd.u(either))));
         }
+        // Rows came or went: `gap` rows from `split` on are the longer frame's alone, and its row
+        // r after them was the shorter one's row r - gap.
+        const gap = either - both;
+        const split = dm.shift(now, last);
+        const after = split + gap;
 
         // The dirty rows as a list, then their rects (`now.vis`, written by `hashInto`) into the
         // region. A row that exists in one frame only adds that frame's rect; the other is
         // masked to an empty box.
         var w: u32 = 0;
-        for (0..@max(now.len, last.len)) |r| w = simd.emit(u32, dm.list, w, @intCast(r), dm.dirty[r] != 0);
+        for (0..either) |r| w = simd.emit(u32, dm.list, w, @intCast(r), dm.dirty[r] != 0);
         dm.dirty_len = w;
-        std.debug.assert(w == @reduce(.Add, count));
         dm.region = .empty;
         for (dm.list[0..w]) |r| {
             inline for (.{ last, now }) |g| {
+                const short = g.len < either;
+                const moved = simd.andB(short, r >= after);
+                const at = r - simd.selU(moved, gap, 0);
+                const exists = simd.orB(simd.orB(!short, moved), r < split);
                 // Loaded whether or not the row exists (the columns have `cap` rows), so the
                 // select is a blend: a select whose operand is loaded only for it compiles to
                 // branches.
-                const box: V4 = .{ g.vis[0][r], g.vis[1][r], g.vis[2][r], g.vis[3][r] };
-                const in: @Vector(4, bool) = @splat(r < g.len);
+                const box: V4 = .{ g.vis[0][at], g.vis[1][at], g.vis[2][at], g.vis[3][at] };
+                const in: @Vector(4, bool) = @splat(exists);
                 dm.region.add(@select(f32, in, box, no_box));
             }
         }
         dm.cur ^= 1;
         return w;
     }
+
+    /// `dirty` for frames of different lengths, from the row `splitOf` gives, which it returns: the
+    /// rows only the longer one has, and those after them against where they were. The length for
+    /// frames of one length, which is most of them: so out of line.
+    noinline fn shift(dm: *Damage, now: *const Gen, last: *const Gen) u32 {
+        if (now.len == last.len) return now.len;
+        const long, const short = if (now.len > last.len) .{ now, last } else .{ last, now };
+        std.debug.assert(long.len > short.len);
+        const split = splitOf(long.hash[0..long.len], short.hash[0..short.len]);
+        const after = split + long.len - short.len;
+        @memset(dm.dirty[split..after], 1);
+        const was = short.hash[split..short.len];
+        for (long.hash[after..long.len], was, dm.dirty[after..long.len]) |a, b, *d| {
+            d.* = @intFromBool(a != b);
+        }
+        return split;
+    }
 };
+
+/// Where to take rows out of the longer of two frames' hash columns so that the fewest of the
+/// others differ: the row before which both are compared by index, and after which the longer
+/// one's rows are `gap` further on. Every split's count follows from the one before it.
+fn splitOf(long: []const u32, short: []const u32) u32 {
+    const gap = long.len - short.len;
+    std.debug.assert(gap > 0);
+    var best: u32 = 0;
+    var least: i64 = 0;
+    var differ: i64 = 0; // against the split at row 0
+    for (short, long[0..short.len], long[gap..], 1..) |s, before, behind, k| {
+        differ += @as(i64, @intFromBool(s != before)) - @intFromBool(s != behind);
+        const better = differ < least;
+        best = simd.selU(better, @intCast(k), best);
+        least = @min(least, differ);
+    }
+    std.debug.assert(best <= short.len);
+    return best;
+}
 
 /// Adds to `into` the painted area of every quad of `d` whose texture `changed` names (bit k:
 /// `types.Texture` k; a texture past 127 never), so a host whose image changed its pixels and
