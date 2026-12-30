@@ -16,6 +16,7 @@ Measured in ReleaseSafe on a Ryzen 9 3950X, in a 1920 x 1080 window of a headles
 
 - The software windows draw large repaints with up to eight threads (`sw.bands`, which no window used): panning took 23 ms a frame, now 6. A small repaint stays on one (`sw.Setup.draw`).
 - `Frame.lastRect` looks first in the rows after its last answer: a frame that asks for its nodes in the order it builds them pays O(1) for each, not a scan of the tree. Test "lastRect: the same answer in any order, near its last one or far from it".
+- A GPU window of an App with no `draw` does not reserve the memory only `draw` uses: 64 MB of the GPU's and 26 MB of the process's.
 
 ### Fixed
 

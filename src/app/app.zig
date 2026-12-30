@@ -505,9 +505,15 @@ fn runGpu(
     if (pickGpu(env) == .software) return .software;
     const c = options.canvas;
     const want: GpuWant = .{
+    var room: @FieldType(GpuWant, "room") = .{ .canvas_rows = c.rows, .canvas_verts = c.verts };
+    // `draw` alone places anything in the arena and the staging.
+    if (!@hasDecl(App, "draw")) {
+        room.gpu_bytes = 1 << 16;
+        room.staging_bytes = 1 << 12;
+    }
         .title = options.title,
         .size = options.size,
-        .room = .{ .canvas_rows = c.rows, .canvas_verts = c.verts },
+        .room = room,
         .display = env.display,
         .auth = env.auth,
         .wayland = env.wayland,
