@@ -463,8 +463,8 @@ const RolesApp = struct {
     pub fn build(app: *RolesApp, f: *Frame, _: *const iface.Events) void {
         const lcgf = @import("lcgf");
         const th = w.Theme.default;
-        const depth = f.ctx.depth;
-        defer std.debug.assert(f.ctx.depth == depth); // every open is closed
+        const opened = f.ctx.depth;
+        defer std.debug.assert(f.ctx.depth == opened); // every open is closed
         _ = f.open(.from("page"), .{ .dir = .y, .size = .{ .fill, .fill }, .gap = 4 });
         lcgf.widgets_tabs.open(f, &th, &.{.from("tab-a")}, &app.tab, &.{"A"});
         _ = lcgf.widgets_tabs.panel(f, &th, app.tab, 0);
