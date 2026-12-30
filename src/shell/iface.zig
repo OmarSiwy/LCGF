@@ -41,6 +41,10 @@
 //!        After `poll` answered false: true when that was only the user's request to close (the
 //!        window's button, the window manager), which is now taken back, so `poll` goes on. False
 //!        when the window or its connection is gone.
+//!   fn ready(*S) void                          optional
+//!        Before `poll`: blocks until the display is due another frame, at once when none is on
+//!        its way to it. Every pointer event of a refresh is then answered by one frame, built
+//!        from the newest, where the loop would else build one an event.
 //!
 //! `run` is the whole host loop over these calls, for the common case.
 //!
@@ -112,7 +116,7 @@ pub fn check(comptime S: type) void {
 pub fn run(shell: anytype, ctx: *context.Context, app: anytype) void {
     comptime check(@TypeOf(shell.*));
     var ev: Events = .{};
-    while (shell.poll(&ev)) {
+    while (next(shell, &ev)) {
         if (ctx.needsFrame(&ev.in)) {
             var f = ctx.begin(&ev.in);
             app.build(&f, &ev);
@@ -123,6 +127,12 @@ pub fn run(shell: anytype, ctx: *context.Context, app: anytype) void {
         }
         shell.wait(scheduler.wake(ctx, &ev.in), scheduler.pace(ctx));
     }
+}
+
+/// `poll`, once the display is due another frame where the shell can tell.
+fn next(shell: anytype, ev: *Events) bool {
+    if (@hasDecl(@TypeOf(shell.*), "ready")) shell.ready();
+    return shell.poll(ev);
 }
 
 const testing = std.testing;

@@ -80,7 +80,8 @@ const Quad = lcgf.draw_list.Quad;
 const sw = lcgf.render_sw;
 const font = lcgf.render_sw_font;
 const Events = lcgf.shell_iface.Events;
-const Event = lcgf.input.Input.Event;
+const Input = lcgf.input.Input;
+const Event = Input.Event;
 /// The window's text: real fonts at the window's scale (src/app/text.zig).
 pub const text = @import("text.zig");
 const TextService = text.Text;
@@ -504,13 +505,13 @@ fn runGpu(
     std.debug.assert(ctx.limits.damage);
     if (pickGpu(env) == .software) return .software;
     const c = options.canvas;
-    const want: GpuWant = .{
     var room: @FieldType(GpuWant, "room") = .{ .canvas_rows = c.rows, .canvas_verts = c.verts };
     // `draw` alone places anything in the arena and the staging.
     if (!@hasDecl(App, "draw")) {
         room.gpu_bytes = 1 << 16;
         room.staging_bytes = 1 << 12;
     }
+    const want: GpuWant = .{
         .title = options.title,
         .size = options.size,
         .room = room,
@@ -556,6 +557,11 @@ const X11 = if (builtin.os.tag == .linux) struct {
     w: *@import("x11").Window,
     pixels: *std.ArrayList(u32),
     gpa: std.mem.Allocator,
+    /// `loop`'s: the window's own.
+    hold: bool = false,
+    pub fn ready(s: @This()) void {
+        s.w.ready();
+    }
     pub fn poll(s: @This(), ev: *Events) bool {
         return s.w.poll(ev);
     }
@@ -571,6 +577,7 @@ const X11 = if (builtin.os.tag == .linux) struct {
         glyphs: lcgf.render_iface.Glyphs,
         images: []const sw.Image,
     ) void {
+        s.w.hold = s.hold;
         s.w.presentWith(out, glyphs, images);
     }
     pub fn wait(s: @This(), seconds_: f32, pace: scheduler.Pace) void {
@@ -832,9 +839,13 @@ pub fn loop(
     const paging = &Kept.paging;
     canvases.ctx = ctx;
     var ev: Events = .{};
+    const Shell = @TypeOf(shell.*);
+    var chain: Chain = .{};
     // tidy: allow(unbounded-loop) the event loop: it ends when the window closes, the
     // application is done or `clock` says
     while (true) {
+        // Not after `poll`: what it reads would be as old as the wait by the time it is drawn.
+        if (@hasDecl(Shell, "ready")) shell.ready();
         if (!shell.poll(&ev)) {
             if (stays(App, app, shell, ctx)) continue;
             break;
@@ -866,6 +877,7 @@ pub fn loop(
                     textures.frame(ctx, images, out.draw, glyphs);
                 // An App with images keeps its list whole (`run`): culled here, with them.
                 if (@hasDecl(App, "images")) textures.damage(&ctx.draw);
+                if (@hasField(Shell, "hold")) shell.hold = chain.holds(ctx, &ev.in);
                 shell.presentWith(&out, g, textures.shown(tw.on()));
             } else shell.present(&out);
         }
@@ -887,6 +899,40 @@ pub fn stays(comptime App: type, app: *App, shell: anytype, ctx: *context.Contex
     ctx.waker.post();
     return true;
 }
+
+/// Which frames are shown: of the ones the answer to a click or a key takes, the last. Its frame
+/// often owes another at once (the settle frame, a `Wake` the application posted because what the
+/// click changed is laid out in the next one); shown one a refresh, an answer of three frames came
+/// three refreshes late, in pieces.
+pub const Chain = struct {
+    /// Frames held since one was shown.
+    held: u32 = 0,
+    pointer: [2]f32 = Input.outside,
+    buttons: @FieldType(Input, "buttons") = .{},
+
+    /// Frames built one after the other and shown as one, at most.
+    pub const max = 4;
+
+    /// Whether the frame just built from `in` is not shown yet, because it owes another. Never
+    /// one the pointer or the wheel moved: the next comes with the next refresh anyway, and a
+    /// slow build would drag behind the hand. Nor one no input asked for, but the window's first:
+    /// an application that animates by posting a `Wake` in every frame has each shown, one a
+    /// refresh.
+    pub fn holds(c: *Chain, ctx: *const context.Context, in: *const Input) bool {
+        const typed = in.events.len != 0 or in.text.len != 0;
+        const clicked = !std.meta.eql(c.buttons, in.buttons);
+        const moved = !std.meta.eql(c.pointer, in.pointer);
+        const rolled = !std.meta.eql(in.wheel, .{ 0, 0 }) or !std.meta.eql(in.scroll, .{ 0, 0 });
+        c.pointer = in.pointer;
+        c.buttons = in.buttons;
+        const answers = typed or clicked or c.held > 0 or ctx.frame == 1;
+        const owes = scheduler.pace(ctx) == .once;
+        const hold = answers and owes and !moved and !rolled and c.held + 1 < max;
+        c.held = if (hold) c.held + 1 else 0;
+        std.debug.assert(c.held < max);
+        return hold;
+    }
+};
 
 const log = std.log.scoped(.lcgf_app);
 /// A `custom` command reached the window and `sayCustom` said so.
@@ -996,6 +1042,97 @@ test "loop: a close the application refuses builds a frame at once; its own ends
     try testing.expectEqual(1, shell.kept);
     try testing.expectEqual(2, app.builds);
     try testing.expectEqual(3, shell.polls);
+}
+
+test "loop: the frames a key's answer takes are shown as one; others are each shown" {
+    const App = struct {
+        /// Frames `build` still asks for, one after the other.
+        owes: u32 = 2,
+        builds: u32 = 0,
+        done: u32,
+        pub fn build(a: *@This(), f: *lcgf.frame.Frame, _: *const Events) void {
+            a.builds += 1;
+            if (a.owes > 0) f.ctx.waker.post();
+            a.owes -|= 1;
+            f.ctx.platform.close = a.builds == a.done;
+        }
+    };
+    const Holding = struct {
+        hold: bool = false,
+        held: u32 = 0,
+        shown: u32 = 0,
+        readied: u32 = 0,
+        /// The pointer, a pixel further each poll.
+        moving: bool = false,
+        x: f32 = 0,
+        /// A key goes down before the first poll.
+        key: bool = true,
+        const pressed = [_]Event{.{ .kind = .press, .code = 0x2a }};
+        pub fn ready(s: *@This()) void {
+            s.readied += 1;
+        }
+        pub fn poll(s: *@This(), ev: *Events) bool {
+            s.x += @floatFromInt(@intFromBool(s.moving));
+            ev.* = .{ .in = .{
+                .pointer = if (s.moving) .{ s.x, 0 } else Input.outside,
+                .events = if (s.key) &pressed else &.{},
+            } };
+            s.key = false;
+            return true;
+        }
+        pub fn apply(_: *@This(), _: *const context.Platform) void {}
+        pub fn present(_: *@This(), _: *const context.Output) void {}
+        pub fn presentWith(
+            s: *@This(),
+            _: *const context.Output,
+            _: lcgf.render_iface.Glyphs,
+            _: []const sw.Image,
+        ) void {
+            s.held += @intFromBool(s.hold);
+            s.shown += @intFromBool(!s.hold);
+        }
+        pub fn wait(_: *@This(), _: f32, _: scheduler.Pace) void {}
+    };
+    const limits: context.Limits = .{ .nodes = 16, .texts = 4 };
+    const Static = struct {
+        const n = context.Context.requiredBytes(limits);
+        var bytes: [n]u8 align(lcgf.mem.column_align) = undefined;
+    };
+    const io = testing.io;
+    const gpa = testing.allocator;
+    var tw = try text.WindowOf(false).open(&.{}, .{ .quads = 16 }, &.{}, false, gpa, io);
+    defer tw.close();
+    const clock: Clock = .{ .io = io, .t0 = .now(io, .awake), .seconds = 60 };
+    var quads: [16]Quad = undefined;
+    var runs: [2][4]u32 = undefined;
+    const none: Glyphs = .{ .quads = &quads, .first = &runs[0], .count = &runs[1] };
+    // Three frames for one answer.
+    var ctx = try context.Context.init(&Static.bytes, limits);
+    var app: App = .{ .done = 3 };
+    var shell: Holding = .{};
+    try loop(App, &app, &shell, &ctx, clock, none, &tw);
+    try testing.expectEqual(1, shell.shown);
+    try testing.expectEqual(2, shell.held);
+    try testing.expectEqual(3, shell.readied);
+    // One that never ends: `Chain.max` for the key, then every frame, as without one.
+    ctx = try context.Context.init(&Static.bytes, limits);
+    app = .{ .owes = 1 << 20, .done = Chain.max + 5 };
+    shell = .{};
+    try loop(App, &app, &shell, &ctx, clock, none, &tw);
+    try testing.expectEqual(1 + 5, shell.shown);
+    // No key: the window opens with its layout settled.
+    ctx = try context.Context.init(&Static.bytes, limits);
+    app = .{ .done = 3 };
+    shell = .{ .key = false };
+    try loop(App, &app, &shell, &ctx, clock, none, &tw);
+    try testing.expectEqual(2, shell.held);
+    // Under a moving pointer each is shown.
+    ctx = try context.Context.init(&Static.bytes, limits);
+    ctx.track_pointer = true;
+    app = .{ .owes = 1 << 20, .done = 6 };
+    shell = .{ .moving = true };
+    try loop(App, &app, &shell, &ctx, clock, none, &tw);
+    try testing.expectEqual(6, shell.shown);
 }
 
 /// An application with one image of its own, drawn on a node, and a line of text.

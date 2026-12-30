@@ -286,6 +286,7 @@ pub const PopupOptions = struct {
     pub const flip_y = 8;
 };
 
+// tidy: allow(bool-heavy-struct) one connection a program, its flags read where they are set
 pub const Wayland = struct {
     conn: wire.Conn,
     kinds: [max_objects]Kind = @splat(.free),
@@ -326,6 +327,11 @@ pub const Wayland = struct {
     presents: u32 = 0,
     /// Frames `present` could not show because the compositor still held both buffers.
     dropped: u32 = 0,
+    /// The host builds another frame at once: `present` draws into the store and shows nothing,
+    /// and the next `present` shows both.
+    hold: bool = false,
+    /// Seconds the last frame took from its `poll` to its last pixel (`ready`).
+    took: f64 = 0,
     /// The compositor takes XRGB8888 dma-bufs of the LINEAR modifier (`shareDmabuf`).
     dmabuf_linear: bool = false,
     /// Shared buffers (`shareDmabuf`) the compositor holds: attached and not released.
@@ -546,9 +552,40 @@ pub const Wayland = struct {
         w.gfx.draw(&store, out.draw, glyphs, w.background, win.scale);
         const r = lcgf.damage.Region.scissor(out.draw.damage.bounds(), px, win.scale);
         win.shm.drew(.{ r[0], r[1], r[0] + r[2], r[1] + r[3] });
+        w.took = w.clock() - win.in.time;
+        if (w.hold) return;
+        const u = win.shm.unshown;
+        if (u[0] >= u[2] or u[1] >= u[3]) return w.tick(k);
         // The compositor holds both buffers: the frame waits in the store for a release.
         win.shm.pending = !w.show(win);
         w.dropped += @intFromBool(win.shm.pending);
+    }
+
+    /// Asks when window `k`'s next frame is due and shows nothing new: the frame changed no
+    /// pixel. The compositor draws nothing for it, and `ready` still paces the host.
+    pub fn tick(w: *Wayland, k: u32) void {
+        const win = &w.windows[k];
+        if (!win.configured or win.closed or w.closed or win.frame != 0) return;
+        win.frame = w.new(.frame);
+        w.request(win.surface, op.surface_frame, .{win.frame});
+        w.request(win.surface, op.surface_commit, .{});
+        w.flush();
+    }
+
+    /// Waits until the display has shown the last frame (its frame callback), at most
+    /// `display_limit` seconds for a window that is hidden: before `poll`, so that a frame is
+    /// built once a refresh, from input as new as the display can show, however fast the
+    /// pointer reports. At once while no frame is on its way, and after one that took longer than
+    /// a refresh, which is not to wait for the next as well.
+    pub fn ready(w: *Wayland) void {
+        if (!w.framePending() or w.took > slow_frame) return;
+        const until = w.clock() + display_limit;
+        w.settle(0);
+        while (w.framePending() and !w.closed) {
+            const left = until - w.clock();
+            if (!(left > 0)) return;
+            w.settle(@intFromFloat(@ceil(left * 1000)));
+        }
     }
 
     /// Commits the store's picture in a buffer the compositor does not hold, after copying in
@@ -796,6 +833,9 @@ pub const Wayland = struct {
             if (!w.framePending()) return;
         }
     }
+
+    /// A refresh at 60 Hz, seconds: what a frame may take (`took`) for `ready` to pace the next.
+    const slow_frame = 1.0 / 60.0;
 
     /// The longest a `.display` wait blocks for a frame callback.
     pub const display_limit = 0.1;

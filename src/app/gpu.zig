@@ -68,6 +68,8 @@
 //!   fn canvasUploaded(p: *const P) ?usize        canvas bytes the last `present` wrote
 //!
 //!   fn ready(p: *P) void            optional: waits for the next frame's turn before `poll`
+//!   fn tick(p: *P) void             optional: a frame that changed nothing: no picture, but
+//!       `ready` waits for the display as after one, so input alone builds one frame a refresh
 //!   fn poll(p: *P, ev: *Events) Polled           the shell's events since the last poll
 //!   fn keepOpen(p: *P) bool         a close the user asked for taken back (shell_iface)
 //!   fn apply(p: *P, platform: *const lcgf.context.Platform) void   cursor, IME, title
@@ -473,6 +475,7 @@ pub fn Gpu(comptime P: type) type {
             var styled: ?lcgf.input.Input.Appearance = null;
             var ev: Events = .{};
             var waiting_since_not_shown = false;
+            var chain: app_mod.Chain = .{};
             gw.ctx = ctx;
             registry.shell = .{ .ptr = w, .wake = wakeP };
             // tidy: allow(unbounded-loop) the event loop: it ends when the window closes, the
@@ -492,12 +495,21 @@ pub fn Gpu(comptime P: type) type {
                     app.theme = lcgf.theme.widgets(&lcgf.theme.forAppearance(ev.in.appearance));
                     w.setBackground(app.theme.panel);
                 }
+                const builds = gw.stats.builds;
                 if (comptime page.composes(App)) {
                     if (gw.paging.wants(ctx, &ev.in)) buildPage(App, app, gw, run, &ev);
                 } else if (ctx.needsFrame(&ev.in)) build(App, app, gw, run, &ev);
+                const built = gw.stats.builds != builds;
+                // Its rows and damage stay owed: the frame that completes it shows both.
+                if (built and chain.holds(ctx, &ev.in) and !ctx.platform.close) continue;
                 const owed = anyDirty() or app_mod.canvases.owed();
-                const due = gw.rows != null or owed or exposed or waiting_since_not_shown;
-                if (due and (w.kept() != null or gw.rows != null)) {
+                const redraw = owed or exposed or waiting_since_not_shown;
+                // A frame that changed nothing on the window sends it no picture; its rows wait
+                // for one that does.
+                const same = @hasDecl(P, "tick") and !redraw and gw.owed.count() == 0;
+                if (same) {
+                    if (built) w.tick();
+                } else if ((built or redraw) and (w.kept() != null or gw.rows != null)) {
                     if (present(App, app, gw)) |_| {
                         waiting_since_not_shown = false;
                     } else |e| switch (e) {
@@ -605,13 +617,21 @@ pub fn Gpu(comptime P: type) type {
         /// The glyphs of `list` with the handles they sample: the service's `placed`, its atlas
         /// owed an upload, or the bundled font's.
         fn textGlyphs(gw: *Window, run: Run, list: *const DrawList, placed: ?text.Frame) Glyphs {
+            std.debug.assert(run.first.len == run.count.len);
             if (placed) |p| {
                 var glyphs = p.glyphs;
                 glyphs.texture = @fromBackingInt(handle_text);
                 // Canvas glyphs sample the label atlas when the App has one, else the font's.
                 const canvas_handle: u16 = if (p.labels != null) handle_labels else handle_font;
                 glyphs.canvas = @fromBackingInt(canvas_handle);
+                // What a frame built and not shown changed in the atlases is still to upload.
+                const before = gw.text_dirty;
                 gw.text_dirty = p;
+                if (before) |b| {
+                    const now = &gw.text_dirty.?;
+                    if (b.dirty) |d| now.dirty = d.with(p.dirty);
+                    if (b.labels_dirty) |d| now.labels_dirty = d.with(p.labels_dirty);
+                }
                 return glyphs;
             }
             var glyphs = text.bitmapGlyphs(run.ctx, list, run.quads, run.first, run.count);

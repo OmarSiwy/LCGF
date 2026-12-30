@@ -219,6 +219,12 @@ pub const Window = struct {
         return p.w.background;
     }
 
+    /// The turn of a frame that changed nothing: the compositor is asked when the next one is
+    /// due and gets no buffer.
+    pub fn tick(p: *Window) void {
+        p.w.tick(0);
+    }
+
     /// Waits for the last frame's callback and a free image, before the loop reads the input:
     /// the frame is then built from input as new as the display can show. At once while no
     /// frame is on its way.
@@ -453,6 +459,9 @@ test "wayland gpu T2: surface frames build nothing, upload no rows, redraw only 
     var app: SurfaceApp = .{};
     try fx.run(&app, seconds(0.3));
     try fx.expectSize(.{ 200, 100 });
+    // The settle frame changed no pixel: its rows go up with the next picture.
+    app.plot.redraw();
+    try fx.run(&app, seconds(0.1));
     const builds = app.builds;
     const rows = fx.gw.stats.row_bytes;
     const outside = try fx.pixel(30, 30);

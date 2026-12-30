@@ -2988,6 +2988,7 @@ Fields: `w`, `h`, `pixels`, `sky`, `sky_len`, `dirty`
 
 Fields: `x`, `y`, `w`, `h`, `offset`, `bytes_per_row`
 
+- `fn with(u: Upload, next: ?Upload) Upload`: The region that holds both: `next`, taken after `u`, when `u` was not uploaded.
 
 ### `Cache` (struct)
 The atlas plus its glyph table: one row per image in the atlas.

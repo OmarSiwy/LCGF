@@ -793,6 +793,13 @@ pub const Window = struct {
     presented_size: [2]u16 = .{ 0, 0 },
     /// Clock time of the last `present`, for `wait`'s display pacing.
     last_present: f64 = 0,
+    /// Clock time the next frame may be built at (`ready`): a refresh after the input of the
+    /// last one was read.
+    due: f64 = 0,
+    /// The host builds another frame at once: `presentWith` draws and shows nothing, and the
+    /// next one shows both (`owed`: what the frames held drew).
+    hold: bool = false,
+    owed: lcgf.damage.Region = .empty,
     /// Seconds between frames of the display under the window's centre, read again at the end
     /// of the `pump` after the window moves or the screen changes.
     refresh: f32 = wire.refresh_default,
@@ -1278,10 +1285,15 @@ pub const Window = struct {
         w.gfx.draw(&w.fb, out.draw, glyphs, w.background, w.scale);
         // What `draw` redrew: the damage rects (`Context.trackDamage`), else the whole frame.
         // The pixmap keeps the rest from earlier frames.
+        for (0..lcgf.damage.max_rects) |k| w.owed.add(out.draw.damage.rect(@intCast(k)));
+        w.due = w.t0 + w.held.time + w.refresh;
+        if (w.hold) return;
+        const drew = w.owed;
+        w.owed = .empty;
         var boxes: [lcgf.damage.max_rects][4]u32 = undefined;
         var len: usize = 0;
         for (0..lcgf.damage.max_rects) |k| {
-            const r = lcgf.damage.Region.scissor(out.draw.damage.rect(@intCast(k)), .{ width, rows }, w.scale);
+            const r = lcgf.damage.Region.scissor(drew.rect(@intCast(k)), .{ width, rows }, w.scale);
             boxes[len] = .{ r[0], r[1], r[0] + r[2], r[1] + r[3] };
             len += @intFromBool(r[2] != 0 and r[3] != 0);
         }
@@ -1453,6 +1465,17 @@ pub const Window = struct {
         var s = seconds;
         if (pace == .display) s = @max(s, @as(f32, @floatCast(w.last_present + w.refresh - now())));
         w.conn.waitReadable(s);
+    }
+
+    /// Before `poll`: sleeps until a refresh after the input of the last frame was read, so that
+    /// one frame a refresh is built however fast the pointer reports. At once when the last
+    /// frame is older, or took longer.
+    pub fn ready(w: *Window) void {
+        const left = w.due - now();
+        if (!(left > 0)) return;
+        std.debug.assert(left <= w.refresh + 1);
+        const ns: isize = @intFromFloat(left * std.time.ns_per_s);
+        _ = linux.nanosleep(&.{ .sec = 0, .nsec = @min(ns, std.time.ns_per_s - 1) }, null);
     }
 
     /// Reads `refresh` for where the window's centre is now. With one CRTC or none the place

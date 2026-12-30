@@ -206,6 +206,22 @@ pub const Atlas = struct {
         offset: usize,
         /// Row pitch of the source: the atlas width.
         bytes_per_row: u32,
+
+        /// The region that holds both: `next`, taken after `u`, when `u` was not uploaded.
+        pub fn with(u: Upload, next: ?Upload) Upload {
+            const n = next orelse return u;
+            std.debug.assert(u.bytes_per_row == n.bytes_per_row);
+            const x = @min(u.x, n.x);
+            const y = @min(u.y, n.y);
+            return .{
+                .x = x,
+                .y = y,
+                .w = @max(u.x + u.w, n.x + n.w) - x,
+                .h = @max(u.y + u.h, n.y + n.h) - y,
+                .offset = @as(usize, y) * u.bytes_per_row + x,
+                .bytes_per_row = u.bytes_per_row,
+            };
+        }
     };
 
     /// Texture coordinates of `r`: left, top, right, bottom in 0..1 (a quad's `uv`).
@@ -615,5 +631,12 @@ test "dirty bounds grow with each put and reset on take" {
     const img: [6]u8 = @splat(1);
     a.put(.{ .x = 3, .y = 2, .w = 3, .h = 2 }, &img);
     a.put(.{ .x = 8, .y = 5, .w = 2, .h = 3 }, &img);
-    try std.testing.expectEqual(Atlas.Upload{ .x = 3, .y = 2, .w = 7, .h = 6, .offset = 2 * 16 + 3, .bytes_per_row = 16 }, a.takeDirty().?);
+    const both: Atlas.Upload = .{ .x = 3, .y = 2, .w = 7, .h = 6, .offset = 2 * 16 + 3, .bytes_per_row = 16 };
+    try std.testing.expectEqual(both, a.takeDirty().?);
+    // Taken apart, as by two frames shown as one: the first's region with the second's.
+    a.put(.{ .x = 8, .y = 5, .w = 2, .h = 3 }, &img);
+    const first = a.takeDirty().?;
+    try std.testing.expectEqual(first, first.with(null));
+    a.put(.{ .x = 3, .y = 2, .w = 3, .h = 2 }, &img);
+    try std.testing.expectEqual(both, first.with(a.takeDirty()));
 }

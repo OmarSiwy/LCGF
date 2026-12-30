@@ -968,6 +968,72 @@ test "wayland: display pacing waits for the frame callback, and not forever" {
     try testing.expect(slept >= Wayland.display_limit * 0.9 and slept < 2);
 }
 
+test "wayland: one frame a refresh, and none for a frame that changes nothing" {
+    const damage_limits: context.Limits = .{ .nodes = 64, .texts = 16, .damage = true };
+    const Store = struct {
+        const bytes = context.Context.requiredBytes(damage_limits);
+        var ctx_buffer: [bytes]u8 align(lcgf.mem.column_align) = undefined;
+    };
+    var ctx = try context.Context.init(&Store.ctx_buffer, damage_limits);
+    ctx.trackDamage();
+    var shell, var fake = Fixture.pair();
+    defer shell.deinit();
+    defer fake.deinit();
+    var ev: Events = .{};
+    fake.start(&shell, &core_globals);
+    try testing.expect(shell.poll(&ev));
+    fake.configure(&shell, 64, 64);
+    try testing.expect(shell.poll(&ev));
+    const Draw = struct {
+        fn frame(w: *Wayland, c: *context.Context, e: *Events, color: Color) void {
+            _ = w.poll(e);
+            var f = c.begin(&e.in);
+            _ = f.leaf(.none, .{ .size = .{ .px(64), .px(64) }, .fill = color });
+            const out = f.end(.{});
+            w.present(&out);
+        }
+    };
+    const red: Color = .rgb(255, 0, 0);
+    const blue: Color = .rgb(0, 0, 255);
+    // Nothing on its way to the display: no wait.
+    shell.ready();
+    Draw.frame(&shell, &ctx, &ev, red);
+    // The display has not shown it: a window nobody sees is waited for `display_limit`.
+    fake.hold_frames = true;
+    fake.pump(&shell);
+    const t0 = shell.clock();
+    shell.ready();
+    const slept = shell.clock() - t0;
+    try testing.expect(slept >= Wayland.display_limit * 0.9);
+    try testing.expect(slept < 2);
+    fake.hold_frames = false;
+    fake.send(fake.held_frame, 0, .{@as(u32, 0)});
+    fake.send(1, 1, .{fake.held_frame});
+    fake.flush();
+    shell.ready();
+    try testing.expect(!shell.framePending());
+    // The same picture again: the compositor is asked for the next turn and gets no buffer.
+    fake.logged = 0;
+    Draw.frame(&shell, &ctx, &ev, red);
+    try testing.expect(shell.framePending());
+    fake.pump(&shell);
+    try testing.expect(fake.sent(.surface, 3) != null); // frame
+    try testing.expectEqual(null, fake.sent(.surface, 1)); // attach
+    try testing.expectEqual(1, shell.presents);
+    shell.ready();
+    // Held: drawn, not shown until the frame after it, which changes nothing more.
+    shell.hold = true;
+    Draw.frame(&shell, &ctx, &ev, blue);
+    fake.pump(&shell);
+    try testing.expectEqual(red, fake.pixel(10, 10));
+    try testing.expect(!shell.framePending());
+    shell.hold = false;
+    Draw.frame(&shell, &ctx, &ev, blue);
+    fake.pump(&shell);
+    try testing.expectEqual(blue, fake.pixel(10, 10));
+    try testing.expectEqual(2, shell.presents);
+}
+
 test "wayland: settle does not sleep past a frame callback that already came" {
     var ctx = try Fixture.ctx();
     var app: example.App = .{};
