@@ -187,6 +187,8 @@ pub const Context = struct {
     text_input_node: u32 = types.none,
     status: Status = .{},
     frame: u32 = 0,
+    /// The row of last frame's tree `Frame.lastRect` answered from last: where it looks first.
+    asked: u32 = 0,
     /// Frames still owed after the last input change.
     settle: u32 = 0,
     last_stamp: u64 = 0,

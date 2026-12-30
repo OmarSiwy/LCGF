@@ -9,6 +9,12 @@
 - An application ends its own window: `f.ctx.platform.close = true` in `build` (its Quit command, say), and `lcgf_app.run` and `shell_iface.run` return after that frame. Before, only the window's own close button ended them.
 - An App with `pub fn closing(*App) bool` is asked before the user's close ends the window; false keeps it open and builds a frame at once, to ask about unsaved work. A shell takes the request back with the optional `keepOpen` (src/shell/iface.zig); X11, Wayland, Win32 and macOS have it. A host with a loop of its own may call it too. An App without `closing` closes as before. Test "loop: a close the application refuses builds a frame at once; its own ends the loop".
 
+### Changed
+
+Measured in ReleaseSafe on a Ryzen 9 3950X, in a 1920 x 1080 window of a headless sway at 60 Hz, with a pointer that reports 1,000 times a second, on Schemify with 4,096 transistors open.
+
+- `Frame.lastRect` looks first in the rows after its last answer: a frame that asks for its nodes in the order it builds them pays O(1) for each, not a scan of the tree. Test "lastRect: the same answer in any order, near its last one or far from it".
+
 ### Fixed
 
 - Rows that came or went before others in the tree damaged everything after them: scrolling a list by a wheel notch redrew the window beside it. When two frames have different counts of nodes, damage compares the rows from both ends (src/draw/damage.zig, `splitOf`). And a node that paints nothing damages nothing: opening or closing a menu redrew the whole window for the transparent node that catches the clicks outside it. A wheel notch over a list beside a dense canvas took 30 ms in software, now 1; opening a menu 31 ms, now 2. Test "audit: rows that come and go before others damage what they covered, not what follows".

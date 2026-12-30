@@ -344,12 +344,24 @@ pub const Frame = struct {
         return f.ctx.inter.drag(id);
     }
 
-    /// Where `id` was laid out last frame. A zero rect if it did not exist. Scans the id
-    /// column (SIMD, O(n)); prefer `heldRect` inside widgets.
+    /// Where `id` was laid out last frame. A zero rect if it did not exist. O(1) for a frame that
+    /// asks for its nodes as it builds them, last frame's order: it looks in the `asked_rows`
+    /// rows from its last answer on first. Else it scans the id column (SIMD, O(n)).
     pub fn lastRect(f: *const Frame, id: Id) Rect {
         const prev = f.prevTree();
-        return rowRect(prev, simd.find(prev.c.id, prev.len, @backingInt(id)));
+        const key = @backingInt(id);
+        const from = @min(f.ctx.asked, prev.len);
+        const near = prev.c.id[from..@min(from + asked_rows, prev.len)];
+        const at = if (key != 0) std.mem.findScalar(u32, near, key) else null;
+        const all = prev.c.id;
+        const row = if (at) |k| from + @as(u32, @intCast(k)) else simd.find(all, prev.len, key);
+        if (row != none) f.ctx.asked = row;
+        return rowRect(prev, row);
     }
+
+    /// Rows `lastRect` looks at before it scans them all: a node's own children, a row or two of
+    /// a list.
+    const asked_rows = 32;
 
     /// Last frame's rect of the widget the pointer is holding. O(1): the interaction step
     /// already knows its row. A zero rect if nothing is held.
@@ -1367,6 +1379,27 @@ fn twoButtons(f: *Frame) [2]Response {
     f.tree().seal(0);
     passes.run(f.tree(), f.texts(), f.in.viewport);
     return .{ ra, rb };
+}
+
+test "lastRect: the same answer in any order, near its last one or far from it" {
+    const rows = 100;
+    const Fx = Fixture(.{ .nodes = 128, .texts = 1, .customs = 1, .strings = 16, .depth = 4 });
+    var ctx = try Fx.context();
+    const in: Input = .{ .viewport = .{ 200, 2000 } };
+    const id: Id = .from("row");
+    var f = ctx.begin(&in);
+    for (0..rows) |k| _ = f.leaf(id.with(@intCast(k)), .{ .size = .{ .px(10), .px(10) } });
+    _ = f.end(.{});
+    f = ctx.begin(&in);
+    var k: u32 = 0;
+    // As built, then backwards, then jumps past the rows it looks in first.
+    for ([_]u32{ 1, rows - 1, 37 }) |step| for (0..rows) |_| {
+        const y: f32 = @floatFromInt(10 * k);
+        try testing.expectEqual(Rect{ .x1 = 10, .y0 = y, .y1 = y + 10 }, f.lastRect(id.with(k)));
+        try testing.expectEqual(Rect{}, f.lastRect(id.with(rows + k)));
+        k = (k + step) % rows;
+    };
+    _ = f.end(.{});
 }
 
 test "interact, drag, lastRect, heldRect: answers from last frame's geometry" {
