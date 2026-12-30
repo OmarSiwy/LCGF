@@ -10,6 +10,7 @@
 const std = @import("std");
 pub const loader = @import("loader.zig");
 pub const c = loader.c;
+pub const icd = @import("icd.zig");
 pub const device = @import("device.zig");
 pub const swapchain = @import("swapchain.zig");
 pub const pass = @import("pass.zig");
@@ -29,6 +30,7 @@ pub const text_repro = @import("text_repro.zig");
 test {
     std.testing.refAllDecls(@This());
     std.testing.refAllDecls(loader);
+    std.testing.refAllDecls(icd);
     std.testing.refAllDecls(device);
     std.testing.refAllDecls(swapchain);
     std.testing.refAllDecls(pass);

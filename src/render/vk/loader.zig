@@ -11,6 +11,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const icd = @import("icd.zig");
 pub const c = @import("vk_c");
 
 pub const Error = error{ NoLoader, MissingFunction, VulkanTooOld, MissingExtension, MissingLayer, InitializationFailed, OutOfMemory, DeviceLost, SurfaceLost, OutOfDate, ZeroExtent, Unknown };
@@ -48,12 +49,12 @@ pub fn load(comptime T: type, get: anytype, handle: anytype) Error!T {
 pub const GlobalFns = struct {
     vkEnumerateInstanceVersion: c.PFN_vkEnumerateInstanceVersion,
     vkEnumerateInstanceExtensionProperties: c.PFN_vkEnumerateInstanceExtensionProperties,
-    vkEnumerateInstanceLayerProperties: c.PFN_vkEnumerateInstanceLayerProperties,
     vkCreateInstance: c.PFN_vkCreateInstance,
 };
 
-/// The platform loader, opened by name. The process keeps one copy of it however many times
-/// it is opened (the dynamic linker counts references).
+/// The platform loader, opened by name, or the best of the system's drivers itself where there
+/// is no loader to be found (`icd`). The process keeps one copy of it however many times it is
+/// opened (the dynamic linker counts references).
 pub const Library = struct {
     handle: *anyopaque,
     getInstanceProcAddr: c.PFN_vkGetInstanceProcAddr,
@@ -68,9 +69,14 @@ pub const Library = struct {
     pub fn open() Error!Library {
         const handle = for (names) |name| {
             if (std.c.dlopen(name, .{ .NOW = true })) |h| break h;
-        } else return error.NoLoader;
+        } else return if (comptime icd.listed) icd.open() else error.NoLoader;
         errdefer _ = std.c.dlclose(handle);
         const sym = std.c.dlsym(handle, "vkGetInstanceProcAddr") orelse return error.NoLoader;
+        return of(handle, sym);
+    }
+
+    /// The library in `handle`, which is then `close`'s, whose vkGetInstanceProcAddr is `sym`.
+    pub fn of(handle: *anyopaque, sym: *anyopaque) Error!Library {
         const get: c.PFN_vkGetInstanceProcAddr = @ptrCast(@alignCast(sym));
         return .{ .handle = handle, .getInstanceProcAddr = get, .fns = try load(GlobalFns, get, @as(c.VkInstance, null)) };
     }
@@ -95,9 +101,12 @@ pub const Library = struct {
     }
 
     pub fn hasLayer(lib: *const Library, name: []const u8) bool {
+        // The loader's alone: a driver opened without it (`icd`) may not have the function.
+        const get = lib.getInstanceProcAddr.?(null, "vkEnumerateInstanceLayerProperties");
+        const list: c.PFN_vkEnumerateInstanceLayerProperties = @ptrCast(get);
         var props: [64]c.VkLayerProperties = undefined;
         var n: u32 = props.len;
-        _ = lib.fns.vkEnumerateInstanceLayerProperties.?(&n, &props);
+        _ = (list orelse return false)(&n, &props);
         for (props[0..n]) |p| if (std.mem.eql(u8, std.mem.sliceTo(&p.layerName, 0), name)) return true;
         return false;
     }

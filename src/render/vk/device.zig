@@ -20,7 +20,7 @@ pub const Pick = struct {
 };
 
 /// Higher is better; 0 never wins over a qualifying device.
-fn kindRank(t: c.VkPhysicalDeviceType) u32 {
+pub fn kindRank(t: c.VkPhysicalDeviceType) u32 {
     return switch (t) {
         c.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU => 5,
         c.VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU => 4,

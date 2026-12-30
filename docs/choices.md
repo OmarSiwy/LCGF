@@ -87,6 +87,10 @@ Vulkan build (the default) tries these in order and falls through when one canno
 3. An X11 window drawn with Vulkan, when `DISPLAY` is set.
 4. The software window, on Wayland or X11.
 
+Vulkan needs the GPU's driver and nothing else. Where `libvulkan` is not installed, or not where
+programs look (NixOS), LCGF reads the drivers' manifests (`/run/opengl-driver`, `/etc` and `/usr`,
+each `share/vulkan/icd.d`) and opens the best driver itself.
+
 A Vulkan device that is a CPU (lavapipe, when the GPU's driver is missing or does not load) is
 passed over in 2 and 3: LCGF's software window draws a UI in a fraction of its time. An
 application with a `draw` takes it, and `LCGF_RENDER=gpu` takes it for any application.
